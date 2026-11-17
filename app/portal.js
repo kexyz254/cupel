@@ -92,7 +92,7 @@ async function api(method, path, body) {
   catch (e) { throw new Error('Could not reach Cupel. Check your connection and try again.'); }
   let j = {}; try { j = await res.json(); } catch (e) { /* not JSON */ }
   if (res.status === 401 && t) { clearSession(); setTimeout(render, 0); throw new Error('Your session ended. Sign in again.'); }
-  if (!res.ok) throw new Error(j.error || ('Request failed (' + res.status + ')'));
+  if (!res.ok) { const err = new Error(j.error || ('Request failed (' + res.status + ')')); if (j.checks) err.checks = j.checks; throw err; }
   return j;
 }
 async function config() { if (!S.config) S.config = await api('GET', '/config'); return S.config; }
@@ -122,9 +122,8 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('input', (e) => {
   const f = e.target.closest('form[data-draft]'); if (!f) return;
-  const d = {}; for (const el of f.querySelectorAll('textarea[name], input[type=text][name]')) d[el.name] = el.value;
+  const d = { _at: Date.now() }; for (const el of f.querySelectorAll('textarea[name], input[type=text][name]')) d[el.name] = el.value;
   store.set('cupel.draft.' + f.dataset.draft, d);
-  const n = f.querySelector('.draftnote'); if (n) n.textContent = 'Draft saved on this device ' + new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + '.';
 });
 // clicking the tab or sub-tab you are already on refreshes it (the hash does not change, so no hashchange fires)
 document.addEventListener('click', (e) => {
@@ -155,7 +154,7 @@ function tabsFor(me) {
 function renderWho() {
   const w = $('#who');
   if (S.session && S.me) {
-    w.innerHTML = '<span><b>' + esc(S.me.profile.full_name) + '</b> <span class="email">' + esc(S.me.profile.email) + '</span></span><button class="btn sm quiet" data-act="signout">Sign out</button>';
+    w.innerHTML = '<span class="ws">Workspace</span><span><b>' + esc(S.me.profile.full_name) + '</b> <span class="email">' + esc(S.me.profile.email) + '</span></span><button class="btn sm quiet" data-act="signout">Sign out</button>';
   } else {
     w.innerHTML = '<a href="/verify">Verify a passport</a>' + (location.pathname.startsWith('/verify') ? ' <a class="btn sm" href="/app">Sign in</a>' : '');
   }
@@ -171,15 +170,19 @@ function render() {
 async function renderNow() {
   lastPath = location.pathname;
   if (location.pathname.startsWith('/verify')) { $('#tabs').classList.add('hide'); renderWho(); return renderVerify(); }
+  if (!S.session && location.hash.startsWith('#start/')) { store.set('cupel.next', location.hash); S.pending = decodeURIComponent(location.hash.slice(7)); }
   if (!S.session || S.authMode === 'newpw' || S.authMode === 'invite') { $('#tabs').classList.add('hide'); renderWho(); return renderAuth(); }
+  const next = store.get('cupel.next');
+  if (next && location.hash !== next) { store.del('cupel.next'); S.pending = null; location.hash = next; return; }
+  if (next) { store.del('cupel.next'); S.pending = null; }
   if (!S.me) {
     main('<div class="wrap loading">Loading your account</div>');
     try { S.me = await api('GET', '/me'); } catch (e) { if (!S.session) return renderNow(); renderWho(); return main(errBox(e)); }
   }
   renderWho();
   const ts = tabsFor(S.me); const [tab, sub] = parseHash();
-  const cur = ts.find((x) => x[0] === tab) ? tab : 'overview';
-  $('#tabrow').innerHTML = ts.map((x) => '<a href="#' + x[0] + '" role="tab" aria-selected="' + (x[0] === cur) + '">' + esc(x[1]) + (x[2] ? '<span class="count">' + x[2] + '</span>' : '') + '</a>').join('');
+  const cur = tab === 'start' ? 'start' : ts.find((x) => x[0] === tab) ? tab : 'overview';
+  $('#tabrow').innerHTML = ts.map((x) => '<a href="#' + x[0] + '" role="tab" aria-selected="' + (x[0] === cur || (cur === 'start' && x[0] === 'expert')) + '">' + esc(x[1]) + (x[2] ? '<span class="count">' + x[2] + '</span>' : '') + '</a>').join('');
   $('#tabs').classList.remove('hide');
   main('<div class="wrap loading">Loading</div>');
   try { await VIEWS[cur](sub); } catch (e) { main(errBox(e)); }
@@ -209,6 +212,8 @@ function renderAuth() {
       (up ? '<p class="muted" style="font-size:14px">By creating an account you agree that Cupel stores your name, email and the work you submit to run assessments and client projects.</p>'
           : '<div class="actions"><button class="linkish" data-act="authmode" data-mode="reset">Forgot your password?</button></div>');
   }
+  const pend = S.pending ? '<div class="notice" style="margin-bottom:14px"><b>Next: your assessment.</b> Sign in, or create an account, and the preflight steps open straight away.' + (m === 'signup' || m === 'checkemail' ? ' If we email you a confirmation link, open it on this device.' : '') + '</div>' : '';
+  card = pend + card;
   main('<div class="wrap auth"><div class="auth-l"><canvas id="authG" aria-hidden="true"></canvas><h1>Your Cupel workspace</h1>' +
     '<p class="lede">Assessments, blind reviews, client projects and invoices, each recorded with who did what and when.</p>' +
     '<dl><div><dt>Experts</dt><dd>Take an assessment, then hold a passport anyone can check.</dd></div><div><dt>Reviewers</dt><dd>Score submissions without seeing who wrote them.</dd></div>' +
@@ -270,7 +275,7 @@ window.addEventListener('popstate', () => { if (location.pathname !== lastPath) 
 // ---------- overview ----------
 VIEWS.overview = async () => {
   const me = S.me; const roles = me.roles; const todo = [];
-  if (me.expert && me.expert.status === 'assessment_pending') todo.push(['act', 'Your assessment is ready', 'Read the brief, write your answers and submit when you are done. Drafts save on this device.', '#expert', 'Open the assessment']);
+  if (me.expert && me.expert.status === 'assessment_pending') todo.push(['act', 'Your assessment is open', 'Write your answers, run the checks and submit within 7 days of starting. Drafts save to your account as you type.', '#expert', 'Open the assessment']);
   if (me.reviews_pending) todo.push(['act', me.reviews_pending + (me.reviews_pending === 1 ? ' review is' : ' reviews are') + ' waiting for you', 'Score each criterion against its written anchors, note your evidence, then submit.', '#review', 'Open reviews']);
   if (roles.includes('admin')) {
     const ov = await api('GET', '/admin/overview'); const q = ov.queue;
@@ -279,7 +284,7 @@ VIEWS.overview = async () => {
       [q.unmatched_payments, 'payment(s) to match to invoices', '#admin/payments'], [q.agents_pending, 'agent(s) in evaluation', '#agents']];
     items.filter((i) => i[0] > 0).forEach((i) => todo.push(['wait', i[0] + ' ' + i[1], '', i[2], 'Open']));
   }
-  if (!me.expert) todo.push(['info', 'Get verified as an expert', 'Apply, take a two-part written assessment, and two reviewers score it without seeing your name. A pass earns a passport clients can check.', '#expert', 'Apply']);
+  if (!me.expert) todo.push(['info', 'Get verified', 'Choose one of 12 assessments, specialist or generalist. Preflight, write, run the checks, submit; two reviewers score it without seeing your name. A pass earns a passport clients can check.', '#expert', 'Choose an assessment']);
   if (!me.orgs.length) todo.push(['info', 'Bring work to Cupel', 'Set up your organisation to request a task audit or pilot, accept quotes, review deliverables and pay invoices.', '#client', 'Set up an organisation']);
   const passports = me.passports.length ? '<h2>Your passports</h2><div class="tblwrap"><table class="tbl"><thead><tr><th>Code</th><th>Domain</th><th>Level</th><th>Status</th><th>Expires</th></tr></thead><tbody>' +
     me.passports.map((p) => '<tr><td>' + verifyLink(p.code) + '</td><td>' + esc(p.domain) + '</td><td>' + esc(p.level === 'senior' ? 'Senior' : 'Verified') + '</td><td>' + stamp(p.status) + '</td><td>' + fmtDate(p.expires_at) + '</td></tr>').join('') + '</tbody></table></div>' : '';
@@ -292,7 +297,43 @@ VIEWS.overview = async () => {
 FORMS.profile = async (f, v) => { await api('PATCH', '/me', { full_name: v.full_name }); await after('Name saved.'); };
 ACTS.pwreset = async () => { await idp('POST', '/recover', { email: S.me.profile.email }); toast('A reset link is on its way to ' + S.me.profile.email + '.'); };
 
-// ---------- expert: application and assessments ----------
+// ---------- expert: assessments (2.1: self-start with preflight, account drafts, automated checks) ----------
+const TRACKS = [['specialist', 'Specialist', 'Deep expertise in one field.'], ['generalist', 'Generalist', 'No specialist degree needed: careful reading, checking and judgement.']];
+const hours = (m) => (Math.round(Number(m || 0) / 6) / 10) + ' hours';
+function catalogHtml(cat, busy) {
+  const dn = Object.fromEntries((cat.domains || []).map((d) => [d.id, d.name]));
+  return TRACKS.map(([id, label, blurb]) => {
+    const ts = (cat.templates || []).filter((t) => ((t.brief && t.brief.track) || 'specialist') === id);
+    if (!ts.length) return '';
+    return '<h3 style="margin:22px 0 2px">' + esc(label) + ' assessments</h3><p class="muted" style="margin:0 0 6px">' + esc(blurb) + '</p><div class="cat">' +
+      ts.map((t) => '<div class="catrow"><div><b>' + esc(t.title) + '</b><span class="muted"> ' + esc(dn[t.domain_id] || '') + ', about ' + hours(t.brief && t.brief.minutes) + '</span></div>' +
+        (busy ? '<span class="muted" style="font-size:14px">Finish your open assessment first</span>' : '<a class="btn sm" href="#start/' + encodeURIComponent(t.code) + '">Start</a>') + '</div>').join('') + '</div>';
+  }).join('');
+}
+function checksHtml(c, title) {
+  if (!c || (!c.hard && !c.flags)) return '';
+  const li = (cls, sym, x) => '<li class="' + cls + '"><span aria-hidden="true">' + sym + '</span> ' + esc(x.message) + '</li>';
+  const hard = (c.hard || []).map((x) => li('ck-hard', '✖', x)).join(''); const flags = (c.flags || []).map((x) => li('ck-flag', '!', x)).join('');
+  const info = (c.info || []).filter((x) => x.id !== 'words').map((x) => li('ck-info', '·', x)).join('');
+  const verdict = (c.hard || []).length ? '<b class="ck-bad">' + c.hard.length + ' problem' + (c.hard.length === 1 ? '' : 's') + ' to fix before submitting.</b>' : '<b class="ck-ok">Ready to submit.</b>' + ((c.flags || []).length ? ' ' + c.flags.length + ' note' + (c.flags.length === 1 ? '' : 's') + ' for you and the reviewers.' : ' No flags.');
+  return '<div class="checks"><h4>' + esc(title || 'Automated checks') + '</h4><p>' + verdict + '</p><ul>' + hard + flags + info + '</ul></div>';
+}
+function hintHtml(h, locked) {
+  if (!h || h.found === undefined) return locked === false ? '<div class="checks"><h4>Answer-key hint</h4><p class="muted">Appears after you submit your own scores, so it cannot anchor your review.</p></div>' : '';
+  return '<div class="checks"><h4>Answer-key hint</h4><p><b>' + esc(h.found) + ' of ' + esc(h.of) + '</b> planted issues matched in the answer; this suggests <b>' + esc(h.suggested) + '</b> on ' + esc(h.criterion_name || h.criterion) + '.' +
+    (h.duplicate_of_another ? ' <b class="ck-bad">The answers are identical to another submission.</b>' : '') + '</p><p class="muted" style="font-size:13.5px">' + esc(h.note || '') + '</p>' +
+    '<details><summary>Item by item</summary><ul>' + (h.detail || []).map((d) => '<li class="' + (d.found ? 'ck-info' : 'ck-flag') + '">' + esc(d.id) + (d.ref ? ' (item ' + esc(d.ref) + (d.located ? '' : ', not labelled') + ')' : '') + ': ' + (d.found ? 'matched "' + esc((d.evidence || []).join('", "')) + '"' : 'not matched') + '</li>').join('') + '</ul></details></div>';
+}
+function briefHtml(b) {
+  return (b.who ? '<p>' + esc(b.who) + '</p>' : '') +
+    (b.good && b.good.length ? '<h3 style="margin-top:14px">What good work looks like</h3><ul>' + b.good.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : '') +
+    (b.policy ? '<div class="notice" style="margin:14px 0">' + [b.policy.ai, b.policy.nda, b.policy.privacy].filter(Boolean).map(esc).join(' ') + '</div>' : '');
+}
+function preflightBoxes(prefix) {
+  return CupelKit.PREFLIGHT.map((x) => '<label class="check"><input type="checkbox" name="' + prefix + x.id + '" required> ' + esc(x.text) + '</label>').join('');
+}
+function readPreflight(v, prefix) { const o = {}; for (const x of CupelKit.PREFLIGHT) o[x.id] = v[prefix + x.id] === 'on'; return o; }
+function sinceText(iso) { if (!iso) return ''; const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000)); return m < 90 ? m + ' minutes ago' : m < 2880 ? Math.round(m / 60) + ' hours ago' : Math.round(m / 1440) + ' days ago'; }
 VIEWS.expert = async () => {
   const me = S.me;
   const appForm = (e) => '<form data-form="apply"><div class="grid">' +
@@ -300,62 +341,149 @@ VIEWS.expert = async () => {
     '<label class="fld">Links to your work<textarea name="links" placeholder="One https link per line: repositories, papers, profiles">' + esc(e ? e.links.join('\n') : '') + '</textarea><small>Up to five. Public work only.</small></label>' +
     '<label class="fld">Hours a week you could give<input type="number" name="hours" min="0" max="80" value="' + esc(e && e.hours_per_week != null ? e.hours_per_week : '') + '"></label>' +
     '</div><p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit">' + (e ? 'Save details' : 'Apply') + '</button></div></form>';
-  if (!me.expert) {
-    return main('<div class="wrap"><div class="head"><div><h1>Get verified</h1><p>Cupel verifies experts on written work, not on CVs. The steps:</p></div></div>' +
-      '<ol style="max-width:70ch;padding-left:22px"><li>Apply with your field and links to your work.</li><li>Cupel sets you an assessment in that field: find the defects in a real task, then design one of your own.</li><li>Two reviewers score it independently against a published rubric, without seeing your name.</li><li>A pass earns a passport with an expiry date that clients can check.</li></ol>' +
-      '<div class="slip st-info" style="max-width:820px">' + appForm(null) + '</div></div>');
-  }
-  const list = await api('GET', '/expert/assignments');
+  const [list, cat] = await Promise.all([me.expert ? api('GET', '/expert/assignments') : Promise.resolve([]), catalog()]);
+  const busy = list.some((a) => a.status === 'assigned');
   const e = me.expert;
-  main('<div class="wrap"><div class="head"><div><h1>Assessments</h1><p>' + stamp(e.status) + ' ' + esc(e.headline) + '</p></div></div>' +
-    (list.length ? list.map(assignmentSlip).join('') : empty(e.status === 'applicant' ? 'Thanks for applying. Cupel reviews applications and sets an assessment in your field; it appears here when it is ready.' : 'No assessments yet.')) +
-    '<details style="margin-top:28px"><summary>Your application details</summary><div class="slip">' + appForm(e) + '</div></details></div>');
+  const intro = '<div class="head"><div><h1>Assessments</h1><p>' + (e ? stamp(e.status) + ' ' + esc(e.headline) : 'Cupel verifies people on written work, not CVs. Choose an assessment: preflight, write, run the checks, submit. Two reviewers score it without seeing your name; a pass earns a passport.') + '</p></div></div>';
+  main('<div class="wrap">' + intro + (list.length ? list.map(assignmentSlip).join('') : '') +
+    '<h2>' + (list.length ? 'Start another assessment' : 'Choose an assessment') + '</h2>' + catalogHtml(cat, busy) +
+    (e ? '<details style="margin-top:28px"><summary>Your profile details</summary><div class="slip">' + appForm(e) + '</div></details>'
+       : '<details style="margin-top:28px"><summary>Not ready to start? Register your interest instead</summary><div class="slip"><p class="muted">Tell us your field and Cupel can set an assessment for you. You will still confirm the preflight before it opens.</p>' + appForm(null) + '</div></details>') + '</div>');
   for (const a of list) {
-    const f = $('form[data-draft="' + a.id + '"]'); const d = store.get('cupel.draft.' + a.id);
-    if (f && d) for (const [k, val] of Object.entries(d)) { const el = f.querySelector('[name="' + k + '"]'); if (el && !el.value) el.value = val; }
+    const f = $('form[data-draft="' + a.id + '"]'); if (!f) continue;
+    const local = store.get('cupel.draft.' + a.id); const server = a.draft;
+    const useLocal = local && (!server || (local._at && local._at > Date.parse(server.updated_at)));
+    const src = useLocal ? local : server ? Object.assign({ links: (server.links || []).join('\n') }, Object.fromEntries(Object.entries(server.answers || {}).map(([k, val]) => ['part:' + k, val]))) : null;
+    if (src) for (const [k, val] of Object.entries(src)) { const el = f.querySelector('[name="' + k + '"]'); if (el && !el.value && typeof val === 'string') el.value = val; }
+    const n = f.querySelector('.draftnote'); if (n && server) n.textContent = 'Draft saved to your account ' + fmtTime(server.updated_at) + '.';
   }
 };
-function briefHtml(b) {
-  return (b.who ? '<p>' + esc(b.who) + '</p>' : '') +
-    (b.good && b.good.length ? '<h3 style="margin-top:14px">What good work looks like</h3><ul>' + b.good.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : '') +
-    (b.policy ? '<div class="notice" style="margin:14px 0">' + [b.policy.ai, b.policy.nda, b.policy.privacy].filter(Boolean).map(esc).join(' ') + '</div>' : '');
-}
 function assignmentSlip(a) {
   const b = a.brief || {}; const parts = b.parts || [];
-  const head = '<div class="slip-h"><div><h3>' + esc(a.title) + '</h3><p>' + esc(a.domain) + ', version ' + esc(a.version) + (a.due_at ? '. Due ' + fmtDate(a.due_at) : '') + '</p></div>' + stamp(a.status) + '</div>';
+  const head = '<div class="slip-h"><div><h3>' + esc(a.title) + '</h3><p>' + esc(a.domain) + ', version ' + esc(a.version) + (a.started_at ? '. Started ' + sinceText(a.started_at) : '') + (a.due_at ? '. Due ' + fmtDate(a.due_at) : '') + '</p></div>' + stamp(a.status) + '</div>';
   const rubric = '<details><summary>How it is scored</summary><ul>' + (a.rubric || []).map((c) => '<li>' + esc(c.name) + ', ' + esc(c.weight) + '%' + (c.objective ? ' (must reach 2 of 4)' : '') + '</li>').join('') + '</ul></details>';
+  if (a.status === 'assigned' && !a.preflight_done) {
+    return '<div class="slip st-act">' + head + '<section><h3>Preflight</h3><p>Cupel set this assessment for you. Before you open it, confirm the rules. About ' + hours(b.minutes) + ' in total; you can save drafts and come back.</p>' + briefHtml(b) + rubric +
+      '<form data-form="preflight" data-id="' + esc(a.id) + '"><div style="display:grid;gap:8px;margin-top:10px">' + preflightBoxes('pf:') + '</div><p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit">Confirm and open the assessment</button></div></form></section></div>';
+  }
   if (a.status === 'assigned') {
     return '<div class="slip st-act">' + head + '<section>' + briefHtml(b) + rubric + '</section>' +
       '<form data-form="submitAssessment" data-id="' + esc(a.id) + '" data-draft="' + esc(a.id) + '">' +
       parts.map((p) => '<section class="part"><h3>' + esc(p.title) + (p.minutes ? ' <span class="muted" style="font-weight:500;font-size:15px">about ' + esc(p.minutes) + ' minutes</span>' : '') + '</h3><p>' + esc(p.prompt) + '</p>' +
         (p.material ? '<pre class="mat" tabindex="0">' + esc(p.material) + '</pre>' : '') +
         '<label class="fld">' + esc(p.answerLabel || 'Your answer') + '<textarea class="tall" name="part:' + esc(p.id) + '" required></textarea></label></section>').join('') +
-      '<section><label class="fld">Links to code or notes<textarea name="links" placeholder="One https link per line"></textarea></label>' +
+      '<section><label class="fld">Links to code or notes' + (parts.some((p) => p.linksRequired) ? ' (required)' : '') + '<textarea name="links" placeholder="One https link per line"></textarea></label>' +
       '<div style="display:grid;gap:8px;margin-top:12px"><label class="check"><input type="checkbox" name="own_work" required> This is my own work, written for this assessment.</label>' +
       '<label class="check"><input type="checkbox" name="no_confidential" required> It contains nothing from employer, client or platform work that I must keep confidential.</label></div>' +
-      '<p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit" data-confirm="Submit your assessment? You cannot change it afterwards.">Submit assessment</button><span class="muted draftnote" style="font-size:14px">Drafts save on this device as you type.</span></div></section></form></div>';
+      '<div id="checks-' + esc(a.id) + '"></div>' +
+      '<p class="err" role="alert"></p><div class="actions"><button class="btn" type="button" data-act="runChecks" data-id="' + esc(a.id) + '">Run checks</button><button class="btn seal" type="submit" data-confirm="Submit your assessment? You cannot change it afterwards.">Submit assessment</button><span class="muted draftnote" style="font-size:14px">Drafts save to your account as you type.</span></div></section></form></div>';
   }
   const answers = a.submission ? '<details><summary>Your submitted answers</summary>' + parts.map((p) => '<h3 style="margin-top:12px">' + esc(p.title) + '</h3><div class="answer">' + esc(a.submission.answers[p.id] || '') + '</div>').join('') + '</details>' : '';
+  const ck = a.submission && a.submission.checks && a.submission.checks.flags ? checksHtml(a.submission.checks, 'Automated checks at submission') : '';
   let state = '';
   if (a.decision) {
     state = '<dl class="facts"><div><dt>Outcome</dt><dd>' + stamp(a.decision.outcome) + '</dd></div><div><dt>Weighted score</dt><dd class="num">' + esc(Number(a.decision.weighted_score).toFixed(2)) + ' of 4</dd></div><div><dt>Decided</dt><dd>' + fmtDate(a.decision.decided_at) + '</dd></div>' +
       (a.passport_code ? '<div><dt>Passport</dt><dd>' + verifyLink(a.passport_code) + '</dd></div>' : '') + '</dl>' +
       (a.decision.outcome === 'pass' && !a.passport_code ? '<p class="muted">Your passport is being issued.</p>' : '') +
-      (a.decision.outcome === 'fail' ? '<p class="muted">This attempt did not pass. You can ask Cupel for another assessment after three months.</p>' : '');
+      (a.decision.outcome === 'fail' ? '<p class="muted">This attempt did not pass. You can retake this assessment 90 days after the decision, and start a different one at any time.</p>' : '');
   } else {
     state = '<p>Submitted ' + fmtDate(a.submission && a.submission.submitted_at) + '. Two reviewers score it independently against the rubric. You will see the decision here.</p>';
   }
-  return '<div class="slip ' + slipCls(a.decision ? a.decision.outcome : a.status) + '">' + head + '<section>' + state + answers + rubric + '</section></div>';
+  return '<div class="slip ' + slipCls(a.decision ? a.decision.outcome : a.status) + '">' + head + '<section>' + state + ck + answers + rubric + '</section></div>';
+}
+function formAnswers(f) {
+  const answers = {}; for (const el of f.querySelectorAll('textarea[name^="part:"]')) answers[el.name.slice(5)] = el.value;
+  return { answers, links: lines(f.querySelector('textarea[name="links"]').value) };
 }
 FORMS.apply = async (f, v) => {
   await api('POST', '/expert/apply', { headline: v.headline, links: lines(v.links), hours_per_week: v.hours === '' ? null : Number(v.hours) });
-  await after('Application saved.');
+  await after('Details saved.');
+};
+FORMS.preflight = async (f, v) => { await api('POST', '/expert/assignments/' + f.dataset.id + '/preflight', { preflight: readPreflight(v, 'pf:') }); await after('Preflight confirmed. The assessment is open.'); };
+ACTS.runChecks = async (d) => {
+  const f = $('form[data-draft="' + d.id + '"]'); const box = document.getElementById('checks-' + d.id);
+  const er = f.querySelector('.err'); if (er) er.textContent = '';
+  const { answers, links } = formAnswers(f);
+  const r = await api('POST', '/expert/assignments/' + d.id + '/check', { answers, links });
+  box.innerHTML = checksHtml(r, 'Automated checks'); box.scrollIntoView({ block: 'nearest' });
 };
 FORMS.submitAssessment = async (f, v) => {
-  const answers = {}; for (const [k, val] of Object.entries(v)) if (k.startsWith('part:')) answers[k.slice(5)] = val;
-  await api('POST', '/expert/assignments/' + f.dataset.id + '/submit', { answers, links: lines(v.links), declarations: { own_work: v.own_work === 'on', no_confidential: v.no_confidential === 'on' } });
+  const { answers, links } = formAnswers(f);
+  try {
+    await api('POST', '/expert/assignments/' + f.dataset.id + '/submit', { answers, links, declarations: { own_work: v.own_work === 'on', no_confidential: v.no_confidential === 'on' } });
+  } catch (e) {
+    if (e.checks) { const box = document.getElementById('checks-' + f.dataset.id); if (box) { box.innerHTML = checksHtml(e.checks, 'Automated checks'); box.scrollIntoView({ block: 'nearest' }); } }
+    throw e;
+  }
   store.del('cupel.draft.' + f.dataset.id);
-  await after('Assessment submitted.');
+  await after('Assessment submitted. Two reviewers will score it.');
+};
+// drafts go to the account a few seconds after typing stops (and stay on this device as a backup)
+const draftT = {};
+document.addEventListener('input', (e) => {
+  const f = e.target.closest('form[data-draft]'); if (!f) return;
+  const id = f.dataset.draft; clearTimeout(draftT[id]);
+  draftT[id] = setTimeout(async () => {
+    const n = f.querySelector('.draftnote');
+    try { const { answers, links } = formAnswers(f); const r = await api('PUT', '/expert/assignments/' + id + '/draft', { answers, links }); if (n) n.textContent = 'Draft saved to your account ' + fmtTime(r.saved_at) + '.'; }
+    catch (x) { if (n) n.textContent = 'Saved on this device only: ' + x.message; }
+  }, 3000);
+});
+
+// ---------- start an assessment: preflight steps ----------
+const PF_STEPS = ['The assessment', 'About you', 'The rules', 'Your setup'];
+VIEWS.start = async (code) => {
+  const [cat, list] = await Promise.all([catalog(), S.me.expert ? api('GET', '/expert/assignments') : Promise.resolve([])]);
+  const t = (cat.templates || []).find((x) => x.code === code);
+  if (!t) return main('<div class="wrap">' + empty('That assessment does not exist. <a href="#expert">See all assessments</a>.') + '</div>');
+  const open = list.find((a) => a.status === 'assigned');
+  if (open) return main('<div class="wrap"><div class="head"><div><h1>' + esc(t.title) + '</h1></div></div><div class="notice">You have an assessment in progress (' + esc(open.title) + '). Finish or submit it first; you can then start this one.</div><div class="actions"><a class="btn seal" href="#expert">Open my assessment</a></div></div>');
+  if (!S.pf || S.pf.code !== code) S.pf = { code, step: 0, data: { headline: S.me.expert ? S.me.expert.headline : '', links: S.me.expert ? S.me.expert.links.join('\n') : '', hours: S.me.expert && S.me.expert.hours_per_week != null ? String(S.me.expert.hours_per_week) : '' } };
+  const st = S.pf.step; const b = t.brief || {}; const dom = (cat.domains || []).find((d) => d.id === t.domain_id) || {};
+  const due = new Date(Date.now() + 7 * 864e5);
+  const bar = '<ol class="pfbar">' + PF_STEPS.map((x, i) => '<li class="' + (i < st ? 'done' : i === st ? 'cur' : '') + '"><span>' + (i + 1) + '</span>' + esc(x) + '</li>').join('') + '</ol>';
+  let body = '';
+  if (st === 0) {
+    body = '<p>' + esc(b.who || '') + '</p><dl class="facts"><div><dt>Field</dt><dd>' + esc(dom.name || '') + '</dd></div><div><dt>Track</dt><dd>' + esc(b.track === 'generalist' ? 'Generalist' : 'Specialist') + '</dd></div><div><dt>Time</dt><dd>About ' + hours(b.minutes) + '</dd></div><div><dt>Deadline</dt><dd>7 days from the start</dd></div></dl>' +
+      (dom.restrictions ? '<div class="notice" style="margin:10px 0">' + esc(dom.restrictions) + '</div>' : '') +
+      '<h3>The parts</h3><ol>' + (b.parts || []).map((p) => '<li><b>' + esc(p.title.replace(/^Part \d+\.\s*/, '')) + '</b>, about ' + esc(p.minutes) + ' minutes. <span class="muted">' + esc(p.prompt.split('. ')[0]) + '.</span></li>').join('') + '</ol>' +
+      ((b.good || []).length ? '<h3>What good work looks like</h3><ul>' + b.good.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : '') +
+      '<h3>How it is scored</h3><ul>' + (t.rubric || []).map((c) => '<li>' + esc(c.name) + ', ' + esc(c.weight) + '%' + (c.objective ? ' (must reach 2 of 4)' : '') + '</li>').join('') + '</ul>' +
+      '<p class="muted">Two reviewers score each criterion from 0 to 4 against written anchors, without seeing your name. A weighted score of ' + esc((t.pass_rules && t.pass_rules.verified_min) || 2.6) + ' passes; ' + esc((t.pass_rules && t.pass_rules.senior_min) || 3.2) + ' earns a senior passport. Before you submit, automated checks look for empty parts, missing labelled sections, unusable links and pasted material.</p>';
+  } else if (st === 1) {
+    body = '<form data-form="pfStep" id="pfForm"><div class="grid"><label class="fld wide">Your field, in a few words<input type="text" name="headline" maxlength="300" required value="' + esc(S.pf.data.headline) + '" placeholder="For example: careful generalist, or numerical methods for fluid dynamics"></label>' +
+      '<label class="fld">Links to your work (optional)<textarea name="links" placeholder="One https link per line">' + esc(S.pf.data.links) + '</textarea></label><label class="fld">Hours a week you could give<input type="number" name="hours" min="0" max="80" value="' + esc(S.pf.data.hours) + '"></label></div><p class="err" role="alert"></p></form>';
+  } else if (st === 2) {
+    body = '<div class="notice" style="margin-bottom:12px">' + [b.policy && b.policy.ai, b.policy && b.policy.nda, b.policy && b.policy.privacy].filter(Boolean).map(esc).join('<br><br>') + '</div>' +
+      '<form data-form="pfStep" id="pfForm"><div style="display:grid;gap:8px">' + CupelKit.PREFLIGHT.filter((x) => x.id !== 'time_ok').map((x) => '<label class="check"><input type="checkbox" name="pf:' + x.id + '"' + (S.pf.data['pf:' + x.id] ? ' checked' : '') + ' required> ' + esc(x.text) + '</label>').join('') + '</div><p class="err" role="alert"></p></form>';
+  } else {
+    let storage = false; try { localStorage.setItem('cupel.t', '1'); localStorage.removeItem('cupel.t'); storage = true; } catch (x) { /* blocked */ }
+    const wide = window.innerWidth >= 700;
+    const row = (ok, txt) => '<li class="' + (ok ? 'ck-info' : 'ck-flag') + '"><span aria-hidden="true">' + (ok ? '✓' : '!') + '</span> ' + esc(txt) + '</li>';
+    body = '<div class="checks"><h4>Your setup</h4><ul>' + row(true, 'Drafts save to your account a few seconds after you stop typing, so you can switch devices.') +
+      row(storage, storage ? 'This browser also keeps a backup copy of your draft.' : 'This browser blocks storage: drafts still save to your account, but keep the tab open while you write.') +
+      row(navigator.onLine !== false, navigator.onLine !== false ? 'You are online.' : 'You seem to be offline: drafts save when you reconnect.') +
+      row(wide, wide ? 'Your screen is wide enough to read the material comfortably.' : 'A phone works, but a larger screen is easier for the material.') + '</ul></div>' +
+      '<h3>Your time plan</h3><ul>' + (b.parts || []).map((p) => '<li>' + esc(p.title.replace(/\..*$/, '')) + ': about ' + esc(p.minutes) + ' minutes</li>').join('') + '<li>Deadline: ' + fmtDate(due.toISOString()) + ' (7 days after you start)</li></ul>' +
+      '<form data-form="pfStart" id="pfForm"><label class="check"><input type="checkbox" name="pf:time_ok" required> ' + esc(CupelKit.PREFLIGHT.find((x) => x.id === 'time_ok').text) + '</label><p class="err" role="alert"></p></form>';
+  }
+  const nav = '<div class="actions">' + (st > 0 ? '<button class="btn" data-act="pfBack">Back</button>' : '') +
+    (st < 3 ? '<button class="btn seal" ' + (st === 0 ? 'data-act="pfNext"' : 'type="submit" form="pfForm"') + '>Next: ' + esc(PF_STEPS[st + 1].toLowerCase()) + '</button>' : '<button class="btn seal" type="submit" form="pfForm">Start the assessment</button>') + '</div>';
+  main('<div class="wrap"><p><a href="#expert">All assessments</a></p><div class="head"><div><h1>' + esc(t.title) + '</h1><p>Preflight: four short steps before the clock starts. Nothing is recorded until you press Start.</p></div></div>' + bar + '<div class="slip st-info pf">' + body + nav + '</div></div>');
+};
+ACTS.pfNext = async () => { S.pf.step = Math.min(3, S.pf.step + 1); await VIEWS.start(S.pf.code); window.scrollTo(0, 0); };
+ACTS.pfBack = async () => { S.pf.step = Math.max(0, S.pf.step - 1); await VIEWS.start(S.pf.code); window.scrollTo(0, 0); };
+FORMS.pfStep = async (f, v) => {
+  if (S.pf.step === 1) { if (String(v.headline || '').trim().length < 3) throw new Error('Describe your field in a few words.'); const bad = lines(v.links).filter((l) => !/^https:\/\//.test(l)); if (bad.length) throw new Error('Links must start with https://'); Object.assign(S.pf.data, { headline: v.headline.trim(), links: v.links || '', hours: v.hours || '' }); }
+  if (S.pf.step === 2) { for (const x of CupelKit.PREFLIGHT) if (x.id !== 'time_ok') { if (v['pf:' + x.id] !== 'on') throw new Error('Confirm every rule to continue.'); S.pf.data['pf:' + x.id] = true; } }
+  await ACTS.pfNext();
+};
+FORMS.pfStart = async (f, v) => {
+  const pf = {}; for (const x of CupelKit.PREFLIGHT) pf[x.id] = x.id === 'time_ok' ? v['pf:time_ok'] === 'on' : Boolean(S.pf.data['pf:' + x.id]);
+  if (!pf.time_ok) throw new Error('Confirm your time plan to start.');
+  const d = S.pf.data;
+  await api('POST', '/expert/start', { code: S.pf.code, preflight: pf, headline: d.headline, links: lines(d.links), hours_per_week: d.hours === '' ? null : Number(d.hours) });
+  S.pf = null; S.me = null; location.hash = '#expert'; toast('Your assessment has started. Drafts save to your account.');
 };
 
 // ---------- expert: project pods ----------
@@ -393,6 +521,7 @@ VIEWS.review = async (sub) => {
   const keyHtml = item.key ? (Array.isArray(item.key.defects) ? '<ol>' + item.key.defects.map((d) => '<li>' + esc(d.text) + '</li>').join('') + '</ol>' + (item.key.notes ? '<p class="muted">' + esc(item.key.notes) + '</p>' : '') : '<pre class="mat">' + esc(JSON.stringify(item.key, null, 2)) + '</pre>') : '<p class="muted">No answer key for this assessment.</p>';
   const left = '<div><h2 style="margin-top:0">Submission ' + short(item.assignment_id) + '</h2>' + parts.map((p) => '<div class="part"><h3>' + esc(p.title) + '</h3><details><summary>Prompt and material</summary><p>' + esc(p.prompt) + '</p>' + (p.material ? '<pre class="mat">' + esc(p.material) + '</pre>' : '') + '</details><div class="answer">' + esc((item.answers || {})[p.id] || '(no answer)') + '</div></div>').join('') +
     (item.links && item.links.length ? '<p>Links: ' + item.links.map((l) => '<a href="' + esc(l) + '" rel="noopener noreferrer" target="_blank">' + esc(l) + '</a>').join(', ') + '</p>' : '') +
+    checksHtml(item.checks, 'Automated checks') + hintHtml(item.hint, Boolean(locked)) +
     '<details><summary>Answer key (reviewers only)</summary>' + keyHtml + '</details></div>';
   const ev = (mine && mine.evidence) || {}; const sc = (mine && mine.scores) || {};
   const crit = (item.rubric || []).map((c) => '<div class="crit"><h4>' + esc(c.name) + ' <span class="muted" style="font-weight:500">' + esc(c.weight) + '%' + (c.objective ? ', must reach 2' : '') + '</span></h4>' +
@@ -437,8 +566,8 @@ VIEWS.client = async (sub) => {
     (org.projects.length ? org.projects.map((p) => projectSlip(p, owner, false)).join('') : empty('No projects yet. Send a request above and Cupel replies with a fixed quote.')) +
     '<h2>Invoices</h2>' + (org.invoices.length ? '<div class="tblwrap"><table class="tbl stack"><thead><tr><th>Invoice</th><th>For</th><th>Amount</th><th>Status</th><th>Issued</th><th></th></tr></thead><tbody>' +
       org.invoices.map((i) => '<tr><td class="code" data-label="Invoice">' + esc(i.number) + '</td><td data-label="For">' + esc(projTitle[i.project_id] || 'General') + '</td><td class="num" data-label="Amount">' + money(i.amount_cents, i.currency) + '</td><td data-label="Status">' + stamp(i.status) +
-        (i.payments.length ? '<div class="muted" style="font-size:13px">PayPal ' + esc(i.payments[0].provider_ref) + '</div>' : '') + '</td><td data-label="Issued">' + fmtDate(i.created_at) + '</td><td>' +
-        (i.status === 'issued' ? '<button class="btn sm seal" data-act="pay" data-number="' + esc(i.number) + '" data-currency="' + esc(i.currency) + '">Pay</button><div id="pp-' + esc(i.number) + '" style="min-width:220px;margin-top:8px"></div>' : '') + '</td></tr>').join('') + '</tbody></table></div>'
+        (i.payments.length ? '<div class="muted" style="font-size:13px">PayPal ' + esc(i.payments[0].provider_ref) + '</div>' : '') + claimLine(i) + '</td><td data-label="Issued">' + fmtDate(i.created_at) + '</td><td>' +
+        (i.status === 'issued' && !(i.claims || []).some((c) => c.status === 'open') ? '<button class="btn sm seal" data-act="pay" data-number="' + esc(i.number) + '" data-currency="' + esc(i.currency) + '" data-amount="' + esc(i.amount_cents) + '">Pay</button><div id="pp-' + esc(i.number) + '" style="min-width:220px;margin-top:8px"></div>' : '') + '</td></tr>').join('') + '</tbody></table></div>'
       : empty('No invoices yet.')) +
     '<p class="muted" style="font-size:14.5px">An invoice shows as paid only after PayPal confirms the payment to Cupel\'s server. Returning from PayPal is not enough on its own.</p>' +
     '<h2>Team</h2><div class="tblwrap"><table class="tbl stack"><thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead><tbody>' + org.members.map((m) => '<tr><td data-label="Name">' + esc(m.full_name) + '</td><td data-label="Email">' + esc(m.email) + '</td><td data-label="Role">' + stamp(m.role) + '</td></tr>').join('') + '</tbody></table></div>' +
@@ -469,9 +598,28 @@ function loadPayPal(clientId, currency) {
   if (!sdkLoads[src]) sdkLoads[src] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('PayPal did not load. Check your connection or try another browser.')); document.head.appendChild(s); });
   return sdkLoads[src];
 }
+function claimLine(i) {
+  const c = (i.claims || [])[0]; if (!c || i.status !== 'issued') return '';
+  if (c.status === 'open') return '<div class="muted" style="font-size:13px">Payment reported (' + esc(c.reference) + '): Cupel is checking it with PayPal.</div>';
+  if (c.status === 'rejected') return '<div class="err" style="font-size:13px">' + esc(c.note.replace(/^.*Rejected: /, 'Not found: ')) + '</div>';
+  return '';
+}
+function loadHostedButton(clientId) {
+  const src = 'https://www.paypal.com/sdk/js?client-id=' + encodeURIComponent(clientId) + '&components=hosted-buttons&disable-funding=venmo&currency=USD';
+  if (!sdkLoads[src]) sdkLoads[src] = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = () => rej(new Error('PayPal did not load. Check your connection or try another browser.')); document.head.appendChild(sc); });
+  return sdkLoads[src];
+}
 ACTS.pay = async (d) => {
   const box = document.getElementById('pp-' + d.number);
   const cfg = await config();
+  if (!cfg.paypal && cfg.paypal_button) {
+    // the PayPal button takes any amount: the client enters the invoice amount, then reports the transaction id
+    box.innerHTML = '<ol class="paysteps"><li>Enter <b>' + money(d.amount, d.currency) + '</b> exactly.</li><li>Put <b class="code">' + esc(d.number) + '</b> in the PayPal note.</li><li>Pay, then copy the transaction ID from PayPal\'s receipt into the box below.</li></ol><div id="ppb-' + esc(d.number) + '"></div>' +
+      '<form data-form="claim" data-number="' + esc(d.number) + '" style="margin-top:10px"><label class="fld">PayPal transaction ID<input type="text" name="reference" required minlength="4" maxlength="80" placeholder="For example 8AB12345CD6789012"></label><p class="err" role="alert"></p><button class="btn sm seal" type="submit">I have paid</button></form>';
+    try { await loadHostedButton(cfg.paypal_button.client_id); await window.paypal.HostedButtons({ hostedButtonId: cfg.paypal_button.id }).render('#ppb-' + d.number); }
+    catch (e) { document.getElementById('ppb-' + d.number).innerHTML = '<p class="muted" style="font-size:14px">The PayPal button did not load here. Use the Pay tab on cupel\'s site (<a href="/#pay">open it</a>), then report the transaction ID below.</p>'; }
+    return;
+  }
   if (!cfg.paypal) { box.innerHTML = '<p class="muted" style="font-size:14px">Online payment is not switched on yet. Reply to the invoice email and Cupel will arrange payment.</p>'; return; }
   box.innerHTML = '<p class="muted" style="font-size:14px">Loading PayPal</p>';
   await loadPayPal(cfg.paypal.client_id, d.currency);
@@ -486,6 +634,8 @@ ACTS.pay = async (d) => {
     onError: (err) => toast((err && err.message) || 'PayPal could not complete the payment.', true),
   }).render(box);
 };
+
+FORMS.claim = async (f, v) => { await api('POST', '/client/invoices/' + encodeURIComponent(f.dataset.number) + '/claim', { reference: v.reference.trim() }); await after('Thank you. Cupel checks the payment with PayPal and marks the invoice paid.'); };
 
 // ---------- AgentTrust ----------
 VIEWS.agents = async () => {
@@ -616,7 +766,8 @@ ADMIN.assessments = async () => {
     const issue = a.decision && a.decision.outcome === 'pass' && !a.passport_code ? '<div class="actions"><button class="btn seal" data-act="passport" data-id="' + esc(a.id) + '" data-confirm="Issue the passport?">Issue passport</button></div>' : '';
     const pstat = a.passport_code ? '<form data-form="passportStatus" data-code="' + esc(a.passport_code) + '" class="inline"><label class="fld" style="flex:0 0 160px">Passport status<select name="status">' + opt('active', 'Active') + opt('suspended', 'Suspended') + opt('revoked', 'Revoked') + '</select></label><label class="fld">Reason<input type="text" name="reason" required minlength="10"></label><button class="btn" type="submit" data-confirm="Change this passport\'s status? Clients checking the code see it at once.">Change status</button><p class="err" role="alert" style="flex-basis:100%"></p></form>' : '';
     return '<div class="slip ' + slipCls(a.decision ? a.decision.outcome : a.status) + '"><div class="slip-h"><div><h3>' + esc(a.expert_name) + ': ' + esc(a.title) + '</h3><p>Submission ' + short(a.id) + ', assigned ' + fmtDate(a.assigned_at) + (a.submitted_at ? ', submitted ' + fmtDate(a.submitted_at) : '') + '</p></div>' + stamp(a.status) + '</div>' +
-      (a.answers ? '<details><summary>Answers</summary>' + Object.entries(a.answers).map(([k, val]) => '<h3 style="margin-top:10px">' + esc(k) + '</h3><div class="answer">' + esc(val) + '</div>').join('') + '</details>' : '') +
+      '<p class="muted" style="font-size:14px">' + (a.origin === 'self' ? 'Started by the candidate' : 'Set by an administrator') + (a.preflight_done ? ', preflight confirmed' : ', preflight not yet confirmed') + (a.checks && a.checks.flags ? ', ' + a.checks.flags.length + ' check flag(s)' : '') + (a.hint && a.hint.found !== undefined ? ', key hint ' + a.hint.found + ' of ' + a.hint.of + ' (suggests ' + a.hint.suggested + ')' : '') + '.</p>' +
+      (a.answers ? '<details><summary>Answers</summary>' + Object.entries(a.answers).map(([k, val]) => '<h3 style="margin-top:10px">' + esc(k) + '</h3><div class="answer">' + esc(val) + '</div>').join('') + checksHtml(a.checks, 'Automated checks') + hintHtml(a.hint) + '</details>' : '') +
       (reviews || pickers || ag ? '<section>' + pickers + reviews + agreementHtml(ag) + (a.adjudication ? '<div class="notice">Adjudicated ' + fmtDate(a.adjudication.decided_at) + ': ' + esc(a.adjudication.notes) + '</div>' : '') + adj + decide + '</section>' : '') +
       (a.decision ? '<section><dl class="facts"><div><dt>Decision</dt><dd>' + stamp(a.decision.outcome) + '</dd></div><div><dt>Weighted score</dt><dd class="num">' + Number(a.decision.weighted_score).toFixed(3) + '</dd></div><div><dt>Passport</dt><dd>' + (a.passport_code ? verifyLink(a.passport_code) : 'none') + '</dd></div></dl>' + issue + pstat + '</section>' : '') + '</div>';
   }).join('');
@@ -665,12 +816,24 @@ ADMIN.payments = async () => {
   return '<div class="head"><div><h1>Payments</h1><p>Only payments PayPal has confirmed appear here: a completed capture, a capture fetched back from PayPal, or a webhook PayPal has signed.</p></div></div>' +
     '<h2>Verified payments</h2>' + (p.payments.length ? '<div class="tblwrap"><table class="tbl"><thead><tr><th>Invoice</th><th>Client</th><th>Amount</th><th>Status</th><th>PayPal capture</th><th>Verified</th></tr></thead><tbody>' +
       p.payments.map((x) => '<tr><td class="code">' + esc(x.invoice) + '</td><td>' + esc(x.org) + '</td><td class="num">' + money(x.amount_cents, x.currency) + '</td><td>' + stamp(x.status === 'verified' ? 'paid' : x.status) + '</td><td class="code">' + esc(x.provider_ref) + '</td><td>' + fmtTime(x.verified_at) + '</td></tr>').join('') + '</tbody></table></div>' : empty('No verified payments yet.')) +
+    '<h2>Payments reported by clients</h2><p class="muted">Paid through the PayPal button. Find the transaction in PayPal (Activity), check the amount and note, then confirm. The audit log records your name.</p>' +
+    ((p.claims || []).filter((c) => c.status === 'open').length ? (p.claims || []).filter((c) => c.status === 'open').map((c) => '<div class="slip st-act"><div class="slip-h"><div><h3>' + esc(c.org) + ': invoice <span class="code">' + esc(c.invoice) + '</span>, ' + money(c.amount_cents, c.currency) + '</h3><p>Reported by ' + esc(c.claimed_by) + ' ' + fmtTime(c.created_at) + '. PayPal transaction ID <span class="code">' + esc(c.reference) + '</span>' + (c.note ? '. Note: ' + esc(c.note) : '') + '</p></div></div>' +
+      '<form data-form="confirmPay" data-number="' + esc(c.invoice) + '" data-cents="' + esc(c.amount_cents) + '" data-currency="' + esc(c.currency) + '" class="inline"><label class="fld">PayPal transaction ID<input type="text" name="ref" required value="' + esc(c.reference) + '"></label><button class="btn seal" type="submit" data-confirm="Confirm you found this payment in PayPal for the full amount?">Confirm payment</button><p class="err" role="alert" style="flex-basis:100%"></p></form>' +
+      '<form data-form="rejectClaim" data-id="' + esc(c.id) + '" class="inline"><label class="fld">Or reject, with the reason the client will see<input type="text" name="reason" required minlength="5"></label><button class="btn" type="submit">Reject</button><p class="err" role="alert" style="flex-basis:100%"></p></form></div>').join('') : empty('No payments waiting for confirmation.')) +
+    '<details><summary>Record a payment you found in PayPal</summary><form data-form="confirmPay" class="inline"><label class="fld">Invoice number<input type="text" name="invoice" required></label><label class="fld">Amount<input type="text" name="amount" required placeholder="750"></label><label class="fld">PayPal transaction ID<input type="text" name="ref" required></label><button class="btn" type="submit" data-confirm="Record this payment? Check the amount in PayPal first.">Record payment</button><p class="err" role="alert" style="flex-basis:100%"></p></form></details>' +
     '<h2>Payments without an invoice</h2><p class="muted">For example deposits through the public pay button. Match each to an invoice; Cupel asks PayPal again before recording it.</p>' +
     (p.unmatched.length ? '<div class="tblwrap"><table class="tbl"><thead><tr><th>PayPal capture</th><th>Amount</th><th>Payer</th><th>Received</th><th>Match</th></tr></thead><tbody>' +
       p.unmatched.map((u) => '<tr><td class="code">' + esc(u.provider_ref) + '</td><td class="num">' + money(u.amount_cents, u.currency) + '</td><td>' + esc(u.payer_email || '') + '</td><td>' + fmtTime(u.received_at) + '</td><td>' +
         (u.matched_invoice ? 'Matched to <span class="code">' + esc(u.matched_invoice) + '</span>' : '<form data-form="reconcile" data-capture="' + esc(u.provider_ref) + '" class="inline"><input type="text" name="invoice" placeholder="Invoice number" required aria-label="Invoice number"><button class="btn sm" type="submit">Match</button><p class="err" role="alert" style="flex-basis:100%"></p></form>') + '</td></tr>').join('') + '</tbody></table></div>' : empty('Nothing to match.')) +
     '<details><summary>Match a PayPal capture by its id</summary><form data-form="reconcile" class="inline"><label class="fld">PayPal capture id<input type="text" name="capture" required></label><label class="fld">Invoice number<input type="text" name="invoice" required></label><button class="btn" type="submit">Check with PayPal and match</button><p class="err" role="alert" style="flex-basis:100%"></p></form></details>';
 };
+FORMS.confirmPay = async (f, v) => {
+  const number = f.dataset.number || v.invoice.trim();
+  const cents = f.dataset.cents ? Number(f.dataset.cents) : dollarsToCents(v.amount);
+  await api('POST', '/admin/invoices/' + encodeURIComponent(number) + '/confirm-payment', { provider_ref: v.ref.trim(), amount_cents: cents, currency: f.dataset.currency || 'USD', note: 'Checked in PayPal' });
+  await after('Payment recorded. The invoice is paid.');
+};
+FORMS.rejectClaim = async (f, v) => { await api('POST', '/admin/claims/' + f.dataset.id + '/reject', { reason: v.reason.trim() }); await after('Claim rejected. The client sees your reason.'); };
 FORMS.reconcile = async (f, v) => { await api('POST', '/admin/payments/reconcile', { invoice_number: v.invoice.trim(), capture_id: (f.dataset.capture || v.capture || '').trim() }); await after('Payment confirmed with PayPal and matched.'); };
 ADMIN.audit = async () => {
   const rows = await api('GET', '/admin/audit?limit=300');
@@ -686,7 +849,11 @@ async function boot() {
   if (h.includes('=')) {
     const p = new URLSearchParams(h);
     try {
-      if (p.get('confirmation_token')) { clearHash(); setSession(await idp('POST', '/verify', { token: p.get('confirmation_token'), type: 'signup' })); toast('Email confirmed. You are signed in.'); }
+      if (p.get('confirmation_token')) {
+        clearHash();
+        try { setSession(await idp('POST', '/verify', { token: p.get('confirmation_token'), type: 'signup' })); toast('Email confirmed. You are signed in.'); }
+        catch (e) { if (/password/i.test(e.message)) { clearSession(); S.invite = p.get('confirmation_token'); S.authMode = 'invite'; } else throw e; }
+      }
       else if (p.get('recovery_token')) { clearHash(); setSession(await idp('POST', '/verify', { token: p.get('recovery_token'), type: 'recovery' })); S.authMode = 'newpw'; }
       else if (p.get('invite_token')) { clearHash(); clearSession(); S.invite = p.get('invite_token'); S.authMode = 'invite'; }
       else if (p.get('email_change_token') && S.session) { clearHash(); await idp('PUT', '/user', { email_change_token: p.get('email_change_token') }, { token: await token() }); toast('Email address updated.'); }
