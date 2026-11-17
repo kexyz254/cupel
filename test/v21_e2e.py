@@ -106,7 +106,7 @@ try:
         check('admins see who started it, the preflight, the flags and the key hint', 'Started by the candidate' in txt and 'preflight confirmed' in txt and 'key hint 9 of 9' in txt, txt[:400])
         admin.screenshot(path=str(OUT / 'v21_admin_assessments.png'), full_page=False)
 
-        # ---- a client pays through the PayPal button; the admin confirms ----
+        # ---- a client pays through the PayPal payment link; the admin confirms ----
         client = person(); client.goto(BASE + '/app'); client.click('button[data-mode="signup"]')
         client.fill('form[data-form="signup"] input[name="name"]', 'Cal Client'); client.fill('form[data-form="signup"] input[name="email"]', 'cal@lab.test'); client.fill('form[data-form="signup"] input[name="password"]', PW)
         client.click('form[data-form="signup"] button[type="submit"]'); client.wait_for_selector('text=Check your email')
@@ -118,6 +118,7 @@ try:
         client.reload(); settle(client)
         client.click('button[data-act="pay"][data-number="INV-3001"]'); client.wait_for_selector('form[data-form="claim"]', timeout=8000)
         check('Pay shows the exact amount, the invoice number for the note, and the report box', '$750.00' in client.inner_text('#pp-INV-3001') and 'INV-3001' in client.inner_text('#pp-INV-3001'))
+        check('Pay opens Cupel\'s PayPal payment link', client.get_attribute('#pp-INV-3001 a[data-paylink]', 'href') == 'https://www.paypal.com/ncp/payment/QENTDUA933NDL')
         client.fill('form[data-form="claim"] input[name="reference"]', '8AB12345CD6789012'); client.click('form[data-form="claim"] button[type="submit"]'); settle(client)
         check('after reporting, the invoice says Cupel is checking it', 'checking it with PayPal' in client.inner_text('#main'))
         admin.evaluate("location.hash = '#admin/payments'"); settle(admin)

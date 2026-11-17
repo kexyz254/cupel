@@ -35,7 +35,7 @@ check('with no database configured the API answers 503, not a crash', r.status =
 r = await json(await fn(req('GET', '/api/health/db')));
 check('the deploy database check reports a missing database plainly', r.status === 503, r);
 r = await json(await fn(req('GET', '/api/config')));
-check('public config never exposes a PayPal secret, and offers the public PayPal button', r.status === 200 && !/secret/i.test(JSON.stringify(r.body)) && r.body.paypal_button && r.body.paypal_button.id === 'QENTDUA933NDL', r);
+check('public config never exposes a PayPal secret, and offers the public PayPal button', r.status === 200 && !/secret/i.test(JSON.stringify(r.body)) && r.body.paypal_button && r.body.paypal_button.id === 'QENTDUA933NDL' && r.body.paypal_link === 'https://www.paypal.com/ncp/payment/QENTDUA933NDL', r);
 const u = await mod.identityUser('Bearer good.token.value');
 check('a valid token resolves to the Identity user', u && u.sub === '00000000-0000-4000-8000-000000000099' && u.email === 'person@cupel.test', u);
 console.log(failed === 0 ? `ALL FUNCTION TESTS PASSED (${passed})` : `${failed} FAILED`);
