@@ -2,7 +2,7 @@
 'use strict';
 // Netlify Identity email links land on the site root with a token in the hash: hand them to the portal.
 if (/(confirmation|recovery|invite|email_change)_token=|access_token=/.test(location.hash) && location.protocol !== 'file:') { location.replace('/app' + location.hash); return; }
-const CONFIG = { contactEmail: 'peterndungumethu@gmail.com' };
+const CONFIG = { contactEmail: null }; // no public email address: people reach Cupel through the contact form
 const B = window.CUPEL_BANK, esc = CupelKit.esc, $ = s => document.querySelector(s);
 const ACCEPT = {
   'code-tasks': ['Repository tasks for coding agents: an instruction, hidden behavioural tests and a reference solution.', 'Accepted when the tests are deterministic, hermetic and block the shortcuts we name.'],
@@ -58,7 +58,7 @@ function saveDraft() {
 function packetBox(kind, text) {
   const addr = CONFIG.contactEmail; const subject = kind === 'app' ? 'Cupel application' : 'Cupel request';
   return '<div class="packet"><h3>' + (kind === 'app' ? 'Your submission is ready to send' : 'Your request is ready to send') + '</h3>' +
-    (addr ? '<p>Email it to <span class="addr">' + esc(addr) + '</span> with the subject "' + subject + '". Copy the text, then paste it into your message.</p>' : '<p>Copy the text and send it to the Cupel contact who invited you, with the subject "' + subject + '".</p>') +
+    (addr ? '<p>Email it to <span class="addr">' + esc(addr) + '</span> with the subject "' + subject + '". Copy the text, then paste it into your message.</p>' : '<p>It could not be sent just now. Copy the text and try again in a few minutes, or paste it into the <a href="#contact">contact form</a>.</p>') +
     '<div class="actions"><button class="btn seal" type="button" data-copy>Copy</button>' + (addr ? '<a class="btn" href="mailto:' + esc(addr) + '?subject=' + encodeURIComponent(subject) + '">Open an email</a>' : '') + '</div>' +
     '<label class="fld" style="margin-top:14px"><span>' + (kind === 'app' ? 'Submission' : 'Request') + '</span><textarea readonly>' + esc(text) + '</textarea></label><p class="saved">Nothing has been sent yet. Keep the whole text, including the lines from BEGIN to END: it carries everything you entered.</p></div>';
 }
@@ -166,6 +166,19 @@ function loadPayPal() {
   else loadPayPal();
   if (/[?&]paid=1/.test(location.search) || location.hash === '#paid') { const b = document.getElementById('paidBar'); if (b) b.classList.remove('hide'); }
 })();
+
+const cf = $('#contactForm');
+if (cf) cf.addEventListener('submit', async e => {
+  e.preventDefault(); const f = e.target; const err = $('#contactErr'); const out = $('#contactOut');
+  if (f.elements['bot-field'].value) return;
+  const o = {}; ['name', 'email', 'topic', 'message'].forEach(k => { o[k] = f.elements[k].value.trim(); });
+  const miss = []; if (!o.name) miss.push('your name'); if (!/^\S+@\S+\.\S+$/.test(o.email)) miss.push('a valid email'); if (o.message.length < 10) miss.push('a message');
+  if (miss.length) { err.textContent = 'Add ' + miss.join(', ') + ' first.'; return; }
+  err.textContent = ''; const btn = f.querySelector('button[type=submit]'); btn.disabled = true;
+  const sent = await netlifySend('contact', o); btn.disabled = false;
+  if (sent) { f.reset(); out.innerHTML = '<div class="packet"><h3>Message received</h3><p>Thank you. Peter replies within one working day, by email to ' + esc(o.email) + '.</p></div>'; }
+  else out.innerHTML = '<div class="packet"><h3>Not sent yet</h3><p>Your message could not be sent just now. Please try again in a few minutes.</p></div>';
+});
 
 let rz = 0; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawHero, 150); });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawHero);
