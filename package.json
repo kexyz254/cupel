@@ -1,0 +1,18 @@
+{
+  "name": "cupel-platform",
+  "version": "0.4.0",
+  "private": true,
+  "description": "Cupel: expert verification, managed expert pods and AgentTrust. Netlify Functions API over Netlify Database (PostgreSQL).",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "python3 build.py",
+    "test:db": "bash db/test/run.sh",
+    "test:api": "node test/api_test.mjs",
+    "test:function": "node test/function_test.mjs",
+    "dev": "node test/devserver.mjs"
+  },
+  "dependencies": {
+    "@netlify/database": "latest",
+    "pg": "^8.13.0"
+  }
+}

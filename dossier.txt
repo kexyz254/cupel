@@ -1,0 +1,1438 @@
+                                      SKILLGRID AI
+        MASTER PROJECT DOSSIER
+      Founding blueprint • Product requirements • Assessment engine • Technical
+                     architecture • Business strategy • Roadmap
+
+
+
+
+                     From hidden ability to verified economic opportunity.
+
+
+
+
+                 Version 1.0 | 3 November 2026 | Strategic founding document
+
+Prepared as a working blueprint for product development, validation and controlled
+                                    execution.
+
+
+
+
+CONFIDENTIAL WORKING DOCUMENT — Product concept and proposed specifications. Not a legal, accreditation, investment or certification
+opinion.
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                                  FOUNDING BLUEPRINT v1.0
+
+
+
+
+ Document control
+   Field                              Description
+
+   Project                            SkillGrid AI
+
+   Document                           Master Project Dossier and Assessment Engine Specification
+
+   Version                            1.0
+
+   Date                               3 November 2026
+
+   Status                             Founding blueprint — proposed, not yet validated in market
+
+   Initial launch categories          Graphic design, video editing, AI and automation
+
+   Full taxonomy                      11 categories defined in this document
+
+   Initial product                    Web-based assessment platform, skills passport and public talent profile
+
+   Development principle              Capital-efficient, software-first, evidence-led, modular and privacy-conscious
+
+
+
+ Important status note: Product features, targets, pricing, scores, timelines and market assumptions
+ in this dossier are proposals. They are not claims of existing deployments, customers, partnerships,
+ accreditation or validated demand.
+
+
+ Executive summary
+ SkillGrid AI is a proposed AI-powered skills assessment, verification and talent intelligence platform. It helps individuals
+ demonstrate practical abilities through real-world projects, receive transparent feedback, build evidence-backed skills
+ records and share a portable digital skills passport. Employers and organizations can discover talent through
+ demonstrated capability rather than relying exclusively on CVs and self-declared claims.
+
+ The central thesis is that a person's economic opportunities should not depend solely on formal credentials or previous
+ employment. Practical capability should be easier to demonstrate, evaluate, record and connect to paid opportunities.
+
+ SkillGrid is not intended to be merely a certificate generator, job board or generic learning platform. Its core asset is a
+ trustworthy evidence system linking a skill claim to a defined competency, practical task, submission, rubric, evaluation,
+ reviewer and date.
+
+ Recommended starting point: Build one excellent practical assessment, one credible evaluation
+ process and one trustworthy skills passport. Begin with graphic design, video editing, and
+ AI/automation; architect the platform for all eleven categories but expand only after assessment
+ quality is proven.
+
+ Strategic objectives
+  • Give individuals an accessible way to discover and demonstrate practical skills.
+
+  • Create assessment records that are transparent, portable, reviewable and linked to evidence.
+
+  • Help employers and clients find people based on demonstrated capability.
+
+  • Support continuous skill development through targeted feedback and reassessment.
+
+  • Build a scalable assessment and talent evidence network with open standards and responsible governance.
+
+
+
+
+Confidential working document • 3 November 2026                                                                                         Page 2
+SKILLGRID AI | MASTER PROJECT DOSSIER             FOUNDING BLUEPRINT v1.0
+
+
+
+
+ Contents
+ Placeholder for table of contents                                    0
+
+
+
+
+Confidential working document • 3 November 2026                    Page 3
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                                           FOUNDING BLUEPRINT v1.0
+
+
+
+
+ 1. Vision, mission and founding thesis
+ Vision
+ A world where people can demonstrate what they can do, build trusted records of their capabilities and access
+ opportunities based on evidence of performance.
+
+
+ Mission
+ Make practical human capability visible, measurable, verifiable and economically valuable.
+
+
+ Founding thesis
+ Traditional hiring and opportunity systems use degrees, job titles, references, interviews and portfolios as imperfect
+ signals of capability. SkillGrid adds a consistent evidence layer: standardized practical tasks, transparent rubrics,
+ evaluation provenance and portable records.
+
+
+ Positioning statement
+ SkillGrid AI is the evidence-backed skills passport and talent discovery network for demonstrated human
+ capability.
+
+
+ What SkillGrid is — and is not
+   SkillGrid is                                                                SkillGrid is not
+
+   A practical skills assessment and evidence platform                         A generic chatbot or course catalogue
+
+   A user-controlled skills passport                                           A guarantee of employment
+
+   A way for employers to discover demonstrated capabilities                   An automatic substitute for interviews or professional references
+
+   A platform for approved assessment credentials                              A government licence or academic degree
+
+   A potential talent and opportunity network                                  A promise that every user will earn money
+
+
+
+
+ 2. Problem definition and target users
+ Problem
+ Many people have practical abilities but lack formal qualifications, employment history, credible portfolios or affordable
+ ways to demonstrate their competence. Employers also face difficulty interpreting CVs, comparing candidates fairly and
+ distinguishing self-declared skills from demonstrated performance.
+
+
+ Initial user segments
+   Segment                        Pain point                                              Value offered
+
+   Self-taught talent             Skills are difficult to prove to clients or employers   Practical assessment and evidence-backed profile
+
+   Graduates and early-career     Limited work history                                    Demonstrable projects and structured feedback
+   people
+
+   Freelancers                    Trust barrier when pitching new clients                 Portable proof of selected capabilities
+
+   Career changers                Unclear skill gaps and next steps                       Competency feedback and reassessment
+
+   Employers and clients          CVs provide incomplete evidence                         Searchable profiles and assessment evidence
+
+   Training providers             Hard to measure practical learning outcomes             Assessment and cohort reporting
+
+
+
+
+Confidential working document • 3 November 2026                                                                                                    Page 4
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                                         FOUNDING BLUEPRINT v1.0
+
+
+
+
+ Primary value proposition
+ For individuals: demonstrate ability, understand gaps, build a trusted record and share it selectively. For employers:
+ discover and compare evidence of relevant capabilities. For training providers: measure practical outcomes against
+ consistent criteria.
+
+
+
+ 3. Product scope and modules
+   Module                         Purpose                                                    Primary outputs
+
+   SkillGrid Discover             Onboarding, experience capture and skills discovery        Initial skill map and assessment recommendations
+
+   SkillGrid Assess               Practical challenges, submissions and evaluation           Assessment results, feedback and evidence
+
+   SkillGrid Passport             Portable, user-controlled credential record                Verifiable skills passport and assessment history
+
+   SkillGrid Talent               Public profiles, search and opportunity matching           Talent discovery and opportunity connections
+
+   Assessor Console               Human review, calibration and appeals                      Review decisions and quality records
+
+   Organization Console           Employer and partner workflows                             Assessment requests, shortlists and analytics
+
+
+
+
+ Product principles
+  • Evidence over self-claims: important verified claims must link to assessment or work evidence.
+
+  • Transparency: show assessment task, version, rubric, method, date and limitations.
+
+  • User agency: users control public visibility and sharing permissions.
+
+  • Portability: users can export records and credentials in standard formats where supported.
+
+  • Fairness: tasks and scoring must be reviewed for bias, accessibility and adverse impact.
+
+  • Continuous development: skills are reassessable; a single result must not permanently define a person.
+
+  • Separation of claims: SkillGrid assessment credentials are not professional licences or academic qualifications.
+
+
+
+ 4. Launch skill taxonomy
+ The platform taxonomy includes all eleven categories requested. The initial launch should deliver complete, reviewed
+ assessment packs for three categories; the remaining categories are represented in the taxonomy and expanded in
+ stages.
+
+   ID             Category                        Example practical evidence                                               Launch priority
+
+   SG-GD          Graphic design                  Brand identity, social assets, editable design files and rationale       Wave 1
+
+   SG-VE          Video editing                   Edited video, project file, captions, audio and export settings          Wave 1
+
+   SG-PG          Programming                     Working application/API, tests, code and explanation                     Wave 2
+
+   SG-AI          AI and automation               Working workflow, safeguards, test cases and documentation               Wave 1
+
+   SG-WR          Writing and communication       Article, proposal, campaign copy or structured communication             Wave 2
+
+   SG-DM          Digital marketing               Campaign plan, audience rationale, creative and measurement plan         Wave 2
+
+   SG-DA          Data analysis                   Analysis notebook, cleaned data, visualizations and insights             Wave 2
+
+   SG-ET          Electrical and technical        Diagnostic reasoning, simulated procedures and supervised practical      Wave 3
+                  trades                          evidence
+
+   SG-CS          Customer service                Scenario resolution, communication and policy-compliant response         Wave 3
+
+
+
+
+Confidential working document • 3 November 2026                                                                                                  Page 5
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                               FOUNDING BLUEPRINT v1.0
+
+
+
+
+   ID            Category                         Example practical evidence                                      Launch priority
+
+   SG-VA         Virtual assistance               Calendar, inbox, research and administrative workflow outputs   Wave 3
+
+   SG-BE         Business and                     Problem validation, customer research, business model and       Wave 3
+                 entrepreneurship                 experiment plan
+
+
+
+ Trade-assessment boundary: Remote or simulated assessment can evaluate knowledge and
+ diagnostic reasoning, but must not be represented as proof of licensed or safe real-world trade
+ competence. Where a role is regulated or safety-critical, practical assessment and credential
+ recognition must be handled by appropriately qualified, authorized assessors and institutions.
+
+
+ 5. Assessment engine — functional specification
+ Core assessment lifecycle
+  1. Registration: user selects skill, target level and assessment.
+
+  2. Competency mapping: system identifies the competencies to be evaluated.
+
+  3. Challenge assignment: an approved, versioned task is selected from the assessment library.
+
+  4. Task execution: user completes the task under disclosed conditions and AI-use rules.
+
+  5. Submission: user uploads required deliverables and explanations.
+
+  6. Evidence validation: system checks completeness, file type, integrity and task requirements.
+
+  7. Evaluation: deterministic tests, AI rubric assistance and/or human review are applied.
+
+  8. Quality control: scoring consistency, reviewer agreement and exception rules are checked.
+
+  9. Credential issuance: eligible results are recorded with provenance and evidence links.
+
+  10. Reassessment: new attempts and verified work may update the user's record.
+
+
+ Assessment definition requirements
+  • Unique assessment ID and version.
+
+  • Skill and competency mapping.
+
+  • Target proficiency level and intended use.
+
+  • Task brief, scenario, reference materials and deliverables.
+
+  • Duration, permitted tools, accessibility accommodations and AI-use policy.
+
+  • Scoring rubric with criterion weights and behavioral anchors.
+
+  • Evaluation method and human-review requirements.
+
+  • Pass or proficiency thresholds, appeal route and retake rules.
+
+  • Evidence retention, privacy classification and credential rules.
+
+
+
+
+Confidential working document • 3 November 2026                                                                                      Page 6
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                                     FOUNDING BLUEPRINT v1.0
+
+
+
+
+ Assessment modes
+   Mode                         Use                                                       Control
+
+   Standard practical task      Common tasks with comparable requirements                 Versioned brief and rubric
+
+   Project simulation           Multi-step work resembling a real assignment              Milestones, deliverables and explanation
+
+   Adaptive task                Difficulty changes based on prior performance             Documented adaptation logic and comparable scoring
+
+   Supervised demonstration     Higher-assurance or safety-sensitive evaluation           Qualified assessor and identity/session controls
+
+   Work-based verification      Evidence from actual client or employer work              Authorized confirmation and evidence provenance
+
+
+
+
+ 6. Competency framework and assessment rubrics
+ Competency model
+ Each skill is decomposed into observable competencies. Competencies should be stable, versioned and described in
+ plain language. Each competency must have observable behaviors and examples of acceptable evidence.
+
+
+ Graphic design competency example
+   Competency                            Observable evidence
+
+   Visual hierarchy                      Information is prioritized and easy to scan
+
+   Typography                            Type choices, legibility and consistent use
+
+   Color and contrast                    Purposeful palette and accessible contrast
+
+   Composition                           Alignment, spacing, balance and visual flow
+
+   Brand consistency                     Assets form a coherent identity
+
+   Technical execution                   Correct file formats, dimensions and editable source
+
+   Brief interpretation                  Deliverables meet the stated audience and objective
+
+
+
+
+ Programming competency example
+   Competency                            Observable evidence
+
+   Problem decomposition                 Requirements translated into sensible components
+
+   Correctness                           Application behaves as specified
+
+   Code quality                          Readable, maintainable implementation
+
+   Testing                               Relevant unit, integration and edge-case tests
+
+   Debugging                             Faults identified and fixed systematically
+
+   Security                              Common risks considered and mitigated
+
+   Documentation                         Implementation and limitations explained
+
+
+
+
+Confidential working document • 3 November 2026                                                                                                Page 7
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                                          FOUNDING BLUEPRINT v1.0
+
+
+
+
+ Default scoring model
+   Dimension                                                  Default weight            Notes
+
+   Task completion and correctness                            30%                       Whether required outcomes work
+
+   Quality of output                                          25%                       Professional standard and usefulness
+
+   Technical execution                                        20%                       Correct use of tools, methods and formats
+
+   Problem-solving and judgment                               15%                       Handling constraints and unfamiliar cases
+
+   Communication and documentation                            10%                       Explanation, organization and handover
+
+   Total                                                      100%                      Weights must be adjusted and validated per category
+
+
+ Formula: S = Σ(w■ × r■), where w■ is the normalized criterion weight and r■ is the criterion rating from 0 to 100. Scores
+ should be reported at criterion level as well as overall.
+
+
+ Proposed proficiency bands — require calibration
+   Score range            Label                             Interpretation
+
+   0–29                   Developing                        Basic understanding; substantial guidance needed
+
+   30–49                  Foundation                        Can complete simple tasks with support
+
+   50–69                  Competent                         Can complete standard tasks independently
+
+   70–84                  Proficient                        Produces consistent, good-quality work
+
+   85–100                 Advanced                          Handles complex tasks and demonstrates strong judgment
+
+
+
+ These are initial hypotheses, not validated cut scores. Thresholds must be calibrated using actual
+ performance samples, assessor agreement, job relevance and fairness testing before being used for
+ high-stakes decisions.
+
+ Confidence is not proficiency
+ The platform must report proficiency and confidence separately. Confidence can reflect evidence completeness, rubric
+ reliability, reviewer agreement and amount of evidence. A score of 85 does not mean there is 85% certainty that the
+ person can perform every task in the skill domain.
+
+
+ Example assessment weighting adjustments
+   Category                          Emphasis
+
+   Graphic design                    Visual quality, brief interpretation, technical execution and brand consistency
+
+   Video editing                     Narrative, pacing, audio, captions, technical export and brief adherence
+
+   Programming                       Correctness, testing, security, maintainability and explanation
+
+   AI and automation                 Workflow correctness, reliability, safeguards, exception handling and documentation
+
+   Writing                           Audience fit, clarity, structure, accuracy, tone and editing
+
+   Data analysis                     Data quality, method, reasoning, reproducibility and communication
+
+   Customer service                  Listening, accuracy, empathy, policy compliance and resolution
+
+
+
+
+Confidential working document • 3 November 2026                                                                                                 Page 8
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                         FOUNDING BLUEPRINT v1.0
+
+
+
+
+ 7. Evidence integrity, AI use and assessment
+ security
+ Evidence types
+   Evidence type                Examples                                                Assurance value
+
+   Work product                 Design files, videos, code, reports, workflow exports   Direct output evidence
+
+   Process evidence             Version history, test logs, development notes           Shows process and iteration
+
+   Candidate explanation        Written rationale or oral walkthrough                   Tests understanding and authorship context
+
+   Live demonstration           Observed task completion                                Higher assurance of individual capability
+
+   External confirmation        Client or employer confirmation                         Evidence of real-world performance
+
+   Assessor record              Rubric, comments and reviewer identity                  Evaluation provenance
+
+
+
+
+ Integrity controls
+  • Randomized task variants and controlled assessment versions.
+
+  • Clear disclosure of whether AI tools are allowed, restricted or required.
+
+  • Upload timestamps, file integrity hashes and structured submission requirements.
+
+  • Code execution in isolated sandboxes with resource and network restrictions.
+
+  • Similarity checks used as review signals, not automatic proof of misconduct.
+
+  • Short explanation or walkthrough for selected assessments.
+
+  • Optional supervised reassessment for high-assurance claims.
+
+  • Human review before adverse decisions such as fraud findings or credential revocation.
+
+
+ AI policy
+ AI use is part of modern work. SkillGrid must not automatically penalize AI use. Every task states the permitted policy: AI
+ allowed with disclosure, AI restricted, or AI required. Assessments should test the candidate's ability to use tools
+ responsibly where relevant, explain their decisions and validate the output.
+
+
+ Anti-cheating and fairness
+ Avoid intrusive surveillance by default. Use proportional controls, accessible task formats, transparent rules and human
+ review. Do not infer dishonesty from a single similarity score or automated detector. Provide notice, appeal and
+ reassessment routes.
+
+
+
+
+Confidential working document • 3 November 2026                                                                                      Page 9
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                                   FOUNDING BLUEPRINT v1.0
+
+
+
+
+ 8. Credential and skills passport specification
+ Credential record fields
+   Field                               Description
+
+   Credential ID                       Unique, non-guessable identifier
+
+   Subject                             User identifier or approved identity reference
+
+   Skill and competencies              Stable taxonomy IDs
+
+   Assessment version                  Exact task and rubric version
+
+   Result                              Score, proficiency band and criterion details
+
+   Verification level                  Self-declared, AI-assessed, human-reviewed or work-verified
+
+   Evidence references                 Permission-controlled links or hashes
+
+   Issuer                              SkillGrid or authorized assessor
+
+   Issued date                         Date and time of issuance
+
+   Status                              Active, superseded, expired, suspended or revoked
+
+   Appeal history                      Relevant review status and outcome
+
+
+
+
+ Verification levels
+   Level                       Meaning                                                           Public display
+
+   Self-declared               User claims the skill; not assessed                               Clearly labeled as self-declared
+
+   AI-assessed                 Automated evaluation against a rubric                             AI-assessed; evidence and limitations shown
+
+   Human-reviewed              A human reviewer approved the evaluation                          Human-reviewed with reviewer/issuer details
+
+   Work-verified               Relevant work performance confirmed by an authorized party        Work-verified with scope and confirmation
+                                                                                                 date
+
+
+ The passport should support user-controlled sharing and portable formats. Open Badges 3.0 and W3C Verifiable
+ Credentials are candidate standards to evaluate during implementation. Do not claim conformance until the relevant
+ specification, issuer requirements, cryptographic proof and verifier behavior have been implemented and tested.
+
+
+ Public and private profile
+  • Public profile: user-approved name/display name, selected skills, credentials, portfolio links and availability if desired.
+
+  • Private record: full submissions, assessor notes, appeals, personal details and restricted evidence.
+
+  • Employer view: only fields and evidence the user authorizes for that purpose.
+
+  • Export: downloadable profile and credential data, with evidence files where the user has rights to export them.
+
+
+
+ 9. Assessment quality assurance and appeals
+ Quality controls
+  • Pilot each assessment with a diverse sample before broad release.
+
+  • Use multiple assessors on selected submissions to measure agreement.
+
+  • Review rubric ambiguity and task difficulty.
+
+
+
+
+Confidential working document • 3 November 2026                                                                                              Page 10
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                                 FOUNDING BLUEPRINT v1.0
+
+
+
+
+  • Check whether assessment performance relates to the skill being claimed.
+
+  • Monitor completion rates, subgroup outcomes and accessibility barriers.
+
+  • Maintain version histories for all tasks, rubrics and scoring logic.
+
+  • Recalibrate or retire assessments when evidence shows they are unreliable or outdated.
+
+
+ Appeals process
+  1. User submits an appeal identifying the result or criterion disputed.
+
+  2. System acknowledges and freezes relevant evidence and rubric version.
+
+  3. Reviewer independent of the original evaluation examines the appeal.
+
+  4. Decision and rationale are recorded.
+
+  5. Where appropriate, score is corrected, credential status updated or reassessment offered.
+
+  6. User receives the outcome and can export the relevant record.
+
+
+ Credential status management
+ Credentials should not silently change. If an assessment is superseded, the original record remains historically traceable.
+ If a credential is suspended or revoked, the reason, authority, date and appeal route must be recorded. Public verifiers
+ should see status without exposing private evidence.
+
+
+
+ 10. Competitive landscape and differentiation
+   Competitor / adjacent            Known positioning                                     Strategic implication
+   platform
+
+   Vervoe                           Practical skills assessments and AI-assisted hiring   Direct competitor; practical tasks and AI scoring
+                                    evaluation                                            are not unique
+
+   HackerRank                       Technical skills assessment and developer hiring      Strong competitor in programming
+
+   TestGorilla                      Pre-employment testing and assessment library         Strong employer-facing assessment competitor
+
+   Credly                           Digital credentials and badges                        Adjacent credential and achievement
+                                                                                          infrastructure
+
+   Traditional job platforms        CVs, profiles and job listings                        Potential distribution and integration channels
+
+
+
+
+ Differentiation thesis
+ SkillGrid should be individual-first and evidence-first: a user-controlled, longitudinal capability record spanning creative,
+ technical, professional and selected trade skills, connected to assessment evidence and real work outcomes. It should
+ not claim that any one feature is unique. Differentiation must be proven through better accessibility, trust, portability,
+ assessment quality and employer utility.
+
+
+ Potential defensibility
+  • A high-quality, versioned competency and assessment library.
+
+  • Longitudinal evidence linking assessments to verified real-world work.
+
+  • Trusted assessor and employer relationships.
+
+  • Interoperable credentials and a user-controlled sharing model.
+
+  • Assessment quality data, reviewer calibration and outcome feedback.
+
+  • Integrations that make SkillGrid useful in existing hiring and training workflows.
+
+
+
+
+Confidential working document • 3 November 2026                                                                                               Page 11
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                                     FOUNDING BLUEPRINT v1.0
+
+
+
+
+ A large dataset alone is not a moat. It must be lawfully collected, representative, accurate, permissioned and
+ demonstrably useful.
+
+
+
+ 11. Business model and go-to-market
+ Business model
+   Customer                     Offering                                                        Potential revenue
+
+   Individuals                  Free basic account, profile and selected assessments            Optional premium features or paid human
+                                                                                                review
+
+   Freelancers                  Enhanced portfolio and opportunity tools                        Subscription
+
+   Employers                    Talent search, shortlisting and assessment workflows            Subscription or enterprise licence
+
+   Businesses                   Custom assessments and role-specific evaluation                 Project fees
+
+   Training providers           Cohort assessment, outcome reporting and credentialing          Institutional licensing
+                                tools
+
+   Assessors                    Review tools and assessment marketplace participation           Service or platform fees, subject to governance
+
+
+
+
+ Illustrative pricing hypotheses
+   Product                                                                     Indicative test price
+
+   Basic individual account                                                    Free
+
+   Enhanced individual plan                                                    US$3–7 per month
+
+   Human-reviewed assessment                                                   US$5–20 per assessment
+
+   Small employer plan                                                         US$29–99 per month
+
+   Enterprise deployment                                                       Custom quote
+
+   Custom assessment development                                               Contract-based
+
+
+ These prices are hypotheses for willingness-to-pay experiments, not researched market prices. Do not charge for a
+ guaranteed pass. Fees should cover legitimate assessment, review, hosting or enterprise services.
+
+
+ Go-to-market sequence
+  1. Recruit a small cohort of users from relevant online communities, colleges, freelancer groups and professional networks.
+
+  2. Run free pilot assessments and collect structured feedback.
+
+  3. Publish example profiles only with explicit consent.
+
+  4. Approach small agencies, businesses and hiring managers with real profiles and ask them to evaluate usefulness.
+
+  5. Secure one paid pilot or institutional partner before expanding categories.
+
+  6. Use referrals and shareable passports as organic distribution, without forcing public disclosure.
+
+
+ Partnership targets
+  • Universities, TVET institutions and training providers.
+
+  • Freelancer communities and professional associations.
+
+  • Small businesses, creative agencies and software firms.
+
+  • Independent assessors and industry practitioners.
+
+
+
+
+Confidential working document • 3 November 2026                                                                                               Page 12
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                                 FOUNDING BLUEPRINT v1.0
+
+
+
+
+  • Employers willing to pilot evidence-based shortlisting.
+
+
+
+ 12. Technical architecture and implementation
+ Architecture principles
+  • Start with a modular monolith and clear domain boundaries.
+
+  • Keep assessment definitions, rubrics and scoring rules versioned.
+
+  • Keep AI providers replaceable through an adapter interface.
+
+  • Separate public profile data from private assessment evidence.
+
+  • Store evidence files outside the relational database; store metadata and access controls in PostgreSQL.
+
+  • Use deterministic tests wherever objective validation is possible.
+
+  • Use AI as an evaluation assistant, not an unreviewable credential authority.
+
+  • Add services and infrastructure only when scale or reliability requires them.
+
+
+ Recommended technology stack
+   Layer                     Initial technology                            Reason
+
+   Frontend                  Next.js / React                               Web-first product and profile experience
+
+   Styling                   Tailwind CSS                                  Rapid UI development
+
+   Backend                   Python / FastAPI                              API and assessment logic
+
+   Database                  PostgreSQL; SQLite for local prototype        Relational records and future scale
+
+   Geospatial                Not required in P0                            Avoid unnecessary complexity
+
+   File storage              Local during prototype; S3-compatible later   Submissions and evidence assets
+
+   AI integration            Provider adapter with optional model calls    Avoid vendor lock-in
+
+   Code execution            Isolated sandbox for programming tasks        Safety and repeatable tests
+
+   Background work           Simple job runner initially; Redis later      Keep early infrastructure lean
+
+   Deployment                Docker and modest hosting                     Reproducibility and portability
+
+   Monitoring                Structured logs and error tracking            Operational visibility
+
+
+
+
+Confidential working document • 3 November 2026                                                                                       Page 13
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                               FOUNDING BLUEPRINT v1.0
+
+
+
+
+ Core domain modules
+   Module                                   Responsibilities
+
+   Identity and access                      Accounts, roles, sessions, permissions and consent
+
+   Skill taxonomy                           Categories, skills, competencies and version history
+
+   Assessment authoring                     Templates, tasks, policies, rubrics and versions
+
+   Assessment delivery                      Attempts, deadlines, instructions and submissions
+
+   Evidence management                      Files, hashes, provenance, retention and access
+
+   Evaluation                               Deterministic checks, AI assistance, human review and calibration
+
+   Credential issuance                      Passport entries, status, signatures and verification
+
+   Talent profile                           Public profile, visibility settings and portfolio
+
+   Opportunity matching                     Search, filters, recommendations and applications
+
+   Governance and audit                     Events, appeals, retention, security and incident records
+
+
+
+
+ Data model — principal entities
+ The initial relational model should include: users, user_profiles, roles, permissions, skill_categories, skills, competencies,
+ assessment_templates, assessment_versions, assessment_tasks, assessment_attempts, submissions,
+ evidence_assets, rubrics, rubric_criteria, evaluations, criterion_scores, credentials, credential_evidence, work_records,
+ endorsements, opportunities, applications, appeals, audit_events and consent_records.
+
+
+ Example credential JSON
+ The following is illustrative schema content, not a live issued credential:
+ { "credential_id": "SG-CRED-000124", "subject_id": "SG-USER-000124", "skill_id": "SG-GD-BRAND-IDENTITY",
+ "assessment_version": "1.0", "score": 86, "proficiency": "advanced", "verification_level": "human_reviewed",
+ "evidence_ids": ["EV-1001", "EV-1002"], "issued_at": "2027-01-15T10:00:00Z", "status": "active" }
+
+
+ API outline
+   Method           Endpoint                                                          Purpose
+
+   POST             /auth/register                                                    Create account
+
+   GET              /skills                                                           Browse taxonomy
+
+   GET              /skills/{id}                                                      View skill and competencies
+
+   POST             /assessments                                                      Create assessment attempt
+
+   GET              /assessments/{id}                                                 Retrieve assessment
+
+   POST             /assessments/{id}/start                                           Start task
+
+   POST             /submissions                                                      Submit deliverables
+
+   GET              /submissions/{id}                                                 Retrieve submission
+
+   POST             /evaluations                                                      Create evaluation record
+
+   GET              /profiles/{id}/skills                                             Retrieve skill records
+
+   GET              /passport/{id}                                                    View passport
+
+   POST             /credentials/{id}/verify                                          Verify credential status
+
+   POST             /appeals                                                          Submit appeal
+
+
+
+
+Confidential working document • 3 November 2026                                                                                     Page 14
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                     FOUNDING BLUEPRINT v1.0
+
+
+
+
+ All endpoints require appropriate authentication, authorization, validation, rate limiting, error handling and audit logging.
+ Public verification must not expose private evidence or personal data.
+
+
+
+ 13. Security, privacy, legal and responsible AI
+ Security baseline
+  • Role-based access control and least privilege.
+
+  • Secure password handling and session management.
+
+  • Encryption in transit and at rest where supported.
+
+  • Private-by-default submissions and evidence.
+
+  • Signed or integrity-protected credential records.
+
+  • Backups, recovery testing and security incident procedures.
+
+  • Isolated execution for untrusted code and files.
+
+  • Dependency scanning and secure development practices.
+
+  • Administrative actions and credential changes recorded in audit logs.
+
+
+ Privacy principles
+  • Collect only information necessary for the stated purpose.
+
+  • Obtain clear consent for public profiles and third-party sharing.
+
+  • Separate public profile data from private submissions and reviewer notes.
+
+  • Provide access, correction, export and deletion workflows subject to lawful retention requirements.
+
+  • Define retention periods and deletion behavior for files, derived records and backups.
+
+  • Do not use sensitive personal attributes to score capability.
+
+  • Do not reuse submissions to train AI models without a clear lawful basis and appropriate user notice/choice.
+
+
+ Kenya and international compliance
+ For an initial Kenya launch, obtain legal advice on the Data Protection Act 2019, applicable regulations,
+ controller/processor obligations, cross-border transfers, children’s data, retention and any required registration with the
+ Office of the Data Protection Commissioner. For international expansion, map relevant local privacy, employment,
+ consumer, accessibility and credential laws before launch.
+
+
+ Responsible AI
+  • Disclose when AI contributes to evaluation.
+
+  • Retain model/version and rubric provenance for AI-assisted results.
+
+  • Evaluate scoring consistency across different user groups and submission formats.
+
+  • Provide meaningful human review and appeal for consequential decisions.
+
+  • Do not make employment eligibility decisions solely from an opaque model score.
+
+  • Test model prompt injection and malicious files in the evaluation pipeline.
+
+  • Keep model confidence separate from skill proficiency.
+
+  • Monitor model drift and revalidate assessments after model changes.
+
+
+
+
+Confidential working document • 3 November 2026                                                                           Page 15
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                                           FOUNDING BLUEPRINT v1.0
+
+
+
+
+ 14. MVP requirements and acceptance criteria
+ P0 scope
+   Included                                                                      Excluded from P0
+
+   Registration and user profile                                                 Native mobile app
+
+   Three launch categories                                                       All eleven complete assessment libraries
+
+   Versioned practical assessment tasks                                          Full job marketplace
+
+   Submission and evidence upload                                                Payment processing
+
+   Rubric-based evaluation                                                       Autonomous high-stakes candidate ranking
+
+   Human review and appeal                                                       Physical trade certification
+
+   Skills passport and public profile                                            Large enterprise integrations
+
+   Credential verification page                                                  Blockchain unless a demonstrated need exists
+
+   Admin console and audit log                                                   Complex microservice architecture
+
+
+
+
+ Definition of done
+  1. User can register and create a profile.
+
+  2. User can browse the launch skill categories and competencies.
+
+  3. User can start an approved practical assessment and see its rules.
+
+  4. User can submit required files and explanations.
+
+  5. System records assessment version, timestamps and evidence metadata.
+
+  6. Evaluation produces criterion-level feedback and a traceable result.
+
+  7. Human reviewer can review, approve, reject or request clarification.
+
+  8. User can appeal a result and receive a recorded decision.
+
+  9. Approved result creates a passport entry linked to evidence.
+
+  10. User can control public profile visibility and share a verification link.
+
+  11. Verifier can confirm credential issuer, status and assessment metadata without seeing private files.
+
+  12. Administrative changes and credential status changes are auditable.
+
+
+ Non-functional requirements
+   Area                            P0 requirement
+
+   Reliability                     No silent loss of submissions; clear upload status and retry behavior
+
+   Performance                     Responsive on ordinary mobile connections; optimize large uploads
+
+   Accessibility                   Keyboard-friendly forms, clear language and readable contrast
+
+   Security                        Access checks on every private resource; isolated untrusted execution
+
+   Privacy                         Private-by-default; user-controlled sharing
+
+   Maintainability                 Automated tests for scoring, permissions and credential issuance
+
+   Portability                     Database backup/export and documented deployment
+
+   Observability                   Structured errors, audit events and basic operational metrics
+
+
+
+
+Confidential working document • 3 November 2026                                                                                                 Page 16
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                                       FOUNDING BLUEPRINT v1.0
+
+
+
+
+ 15. Testing and validation strategy
+ Test layers
+  • Unit tests: scoring formulas, rubric validation, permission rules and status transitions.
+
+  • Integration tests: registration, assessment attempt, upload, evaluation and credential issuance.
+
+  • Security tests: unauthorized access, file upload validation, sandbox isolation and API abuse.
+
+  • Assessment tests: sample submissions at multiple proficiency levels.
+
+  • Inter-rater tests: compare independent human reviewers on the same evidence.
+
+  • Fairness tests: inspect completion and scoring differences across relevant groups, with lawful and ethical data practices.
+
+  • User acceptance tests: users and employers complete realistic workflows.
+
+  • Recovery tests: restore backups and verify credential/evidence integrity.
+
+
+ Pilot metrics
+   Metric                                  Initial target / measurement
+
+   Assessment completion                   Track starts versus completed attempts
+
+   Evidence completeness                   Share of submissions meeting required deliverables
+
+   Review turnaround                       Median time from submission to decision
+
+   Reviewer agreement                      Agreement and score variance on double-reviewed samples
+
+   Appeal rate                             Share of results appealed and appeal outcomes
+
+   Profile sharing                         Share of users who voluntarily publish or share a profile
+
+   Employer usefulness                     Structured feedback and shortlist decisions
+
+   Opportunity outcomes                    Interviews, paid projects or placements facilitated
+
+   User trust                              Surveyed understanding of scores, evidence and privacy controls
+
+
+ Targets should be set after baseline measurement. Avoid vanity metrics such as registrations alone; the important
+ question is whether assessments are credible and whether the records help users access real opportunities.
+
+
+
+ 16. Ninety-day build and pilot plan
+   Period                Workstream                         Deliverable / exit gate
+
+   Days 1–15             Product design and taxonomy        Approved workflows, three competency maps, data model and threat model
+
+   Days 16–30            Foundation                         Registration, profiles, skill explorer and admin access
+
+   Days 31–45            Assessment delivery                Versioned tasks, attempts, instructions and submissions
+
+   Days 46–60            Evaluation                         Rubrics, deterministic checks, reviewer console and feedback
+
+   Days 61–75            Passport                           Credential records, public profiles, verification and sharing controls
+
+   Days 76–90            Pilot                              Controlled cohort, issue fixes, assessment review and go/no-go decision
+
+
+
+
+ Pilot targets — hypotheses
+  • 100 registered users.
+
+  • 50 completed assessments.
+
+
+
+
+Confidential working document • 3 November 2026                                                                                             Page 17
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                                    FOUNDING BLUEPRINT v1.0
+
+
+
+
+  • 30 human-reviewed skill records.
+
+  • 20 public talent profiles, only where users consent.
+
+  • 5 organizations or clients testing the profiles.
+
+  • At least 3 real work opportunities generated or facilitated.
+
+ These are validation targets, not forecasts. The pilot should be considered unsuccessful if the platform produces scores
+ but no user or employer finds the evidence useful.
+
+
+
+ 17. Five-year roadmap
+   Year           Strategic focus                       Key milestones
+
+   2027           Establish trust                       Launch three-category MVP; validated assessment packs; first pilot; portable
+                                                        passport; early revenue test
+
+   2028           Expand capability                     Add programming, writing, data analysis and digital marketing; employer dashboard;
+                                                        APIs; institutional customers
+
+   2029           Build talent network                  Add customer service, virtual assistance and entrepreneurship; assessor
+                                                        partnerships; verified work histories; selected African markets
+
+   2030           Connect physical and digital skills   Qualified partners for trade assessments; supervised practical testing; workforce
+                                                        analytics; training-provider integrations
+
+   2031           Global capability infrastructure      Multilingual assessment; global partners; credential interoperability; third-party
+                                                        assessment ecosystem; international employer integrations
+
+
+ Roadmap progression is conditional on assessment validity, user trust, partner demand, available resources and
+ compliance readiness. Do not expand categories simply to increase the feature count.
+
+
+
+ 18. Capital strategy and operating plan
+ Zero-capital-first approach
+ The first prototype can be developed on an existing computer using open-source frameworks, local storage and free
+ development tools. A public production service will eventually incur hosting, storage, email, security, legal and support
+ costs. The objective is to delay those expenses until validation.
+
+
+ Do not spend on these in the first phase
+  • Native mobile apps before the web workflow is validated.
+
+  • Paid advertising before organic user testing.
+
+  • Large AI API commitments before deterministic and human evaluation are working.
+
+  • Blockchain before a clear verification requirement exists.
+
+  • Custom hardware or physical assessment centres.
+
+  • Large teams or a complex microservice architecture.
+
+
+
+
+Confidential working document • 3 November 2026                                                                                              Page 18
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                                       FOUNDING BLUEPRINT v1.0
+
+
+
+
+ Founder roles to cover
+   Function                            Initial owner / approach
+
+   Product and strategy                Founder
+
+   Full-stack engineering              Founder-led; AI-assisted development
+
+   Assessment design                   Founder plus subject-matter reviewers
+
+   Human assessment                    Independent reviewers, initially per-task
+
+   Legal and privacy                   Qualified external advice when needed
+
+   Employer discovery                  Founder-led customer interviews
+
+   Security testing                    Open-source tooling plus specialist review before launch
+
+
+
+
+ 19. Risk register
+   Risk                                     Severity            Mitigation
+
+   Unreliable or biased assessment          Critical            Pilot, rubric validation, double review, fairness monitoring and appeals
+
+   AI evaluation errors                     High                Human oversight, deterministic checks and model versioning
+
+   Credential misuse or                     High                Clear credential scope, status verification and public explanation
+   misrepresentation
+
+   Privacy breach                           Critical            Data minimization, access controls, encryption and incident response
+
+   Cheating or fabricated work              High                Proportional integrity controls and independent review
+
+   Employer distrust                        High                Co-design assessments with employers and validate against real work
+
+   Low user demand                          High                User interviews and cohort tests before scaling
+
+   Weak willingness to pay                  High                Paid-pilot experiments and institutional discovery
+
+   Regulated trade misrepresentation        Critical            Qualified partners and explicit limits on remote assessments
+
+   Platform lock-in                         Medium              Export formats and standards-based credentials
+
+
+
+
+ 20. Governance and controlled development
+ Product governance
+ Assessment definitions, rubrics, scoring thresholds and credential rules are high-impact product assets. Changes must
+ be versioned, tested and approved. Historical results must remain traceable to the exact task and rubric used.
+
+
+ Recommended change-control workflow
+  1. Propose change and state the user or business problem.
+
+  2. Define scope, affected modules, data changes and compatibility risks.
+
+  3. Implement in a development branch or isolated environment.
+
+  4. Run unit, integration, security and acceptance tests.
+
+  5. Review assessment validity, fairness and privacy impact where relevant.
+
+  6. Produce change summary, evidence, risks and rollback plan.
+
+  7. Obtain explicit approval before production deployment.
+
+
+
+
+Confidential working document • 3 November 2026                                                                                             Page 19
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                                  FOUNDING BLUEPRINT v1.0
+
+
+
+
+  8. Monitor release and retain rollback capability.
+
+
+ Authority boundaries
+  • AI may draft tasks, suggest rubric feedback and flag anomalies.
+
+  • AI must not independently issue high-stakes credentials without the defined review process.
+
+  • AI must not change a user's score or credential status without an auditable authorized workflow.
+
+  • Only authorized administrators and reviewers may perform designated review actions.
+
+  • Users retain control over profile publication and evidence sharing.
+
+  • Employers are responsible for their own hiring decisions; SkillGrid provides evidence, not a guarantee of suitability.
+
+
+
+ 21. Success measures and strategic milestones
+   Dimension                       What success means
+
+   Assessment validity             Tasks measure the competencies they claim to measure
+
+   Reliability                     Different qualified assessors reach acceptably consistent judgments
+
+   Trust                           Users and employers understand and trust evidence labels
+
+   Accessibility                   Users can complete assessments across ordinary devices and connections
+
+   Economic impact                 Profiles contribute to interviews, paid projects or employment
+
+   Commercial viability            Customers renew or pay for useful services
+
+   Governance                      Appeals, privacy requests and credential changes are handled transparently
+
+   Scalability                     New categories can be added using reusable taxonomy and assessment infrastructure
+
+
+
+
+ 22. Immediate execution checklist
+  • Confirm the provisional name and conduct company, trademark and domain checks before public branding.
+
+  • Interview at least 10 prospective users and 5 employers or clients.
+
+  • Choose the first three assessment tasks and define their competencies.
+
+  • Recruit at least two independent reviewers per launch category where feasible.
+
+  • Create sample submissions at different proficiency levels for rubric calibration.
+
+  • Approve the P0 database schema and API contract.
+
+  • Build the registration, assessment, submission and review workflow.
+
+  • Define privacy notice, consent, evidence retention and appeals before public pilot.
+
+  • Run a closed pilot and publish only consented profiles.
+
+  • Decide whether to continue based on assessment quality and real employer usefulness.
+
+
+
+
+Confidential working document • 3 November 2026                                                                                        Page 20
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                                    FOUNDING BLUEPRINT v1.0
+
+
+
+
+ 23. Founding decision record
+   Decision                               Current proposed position
+
+   Product identity                       SkillGrid AI
+
+   Core mission                           Make demonstrated human capability visible, measurable, verifiable and economically valuable
+
+   Primary product                        Practical assessment engine plus skills passport and public talent profile
+
+   Assessment methodology                 Practical real-world projects
+
+   Launch taxonomy                        All eleven requested categories
+
+   First release categories               Graphic design, video editing, AI and automation
+
+   User output                            Both portable skills passport and public talent profile
+
+   Business model                         Free individual entry; paid human review, premium services and institutional subscriptions
+
+   Architecture                           Modular monolith; API-first; model-independent AI integration
+
+   Development approach                   Software-first, capital-efficient and founder-led
+
+   Governance                             Versioned assessments, human review, appeals, privacy and approval-controlled releases
+
+
+
+
+ Appendix A — Glossary
+   Term                         Meaning
+
+   Skill                        A capability or area of work, such as graphic design or programming
+
+   Competency                   A measurable component of a skill
+
+   Assessment                   A structured process for collecting evidence of capability
+
+   Rubric                       Criteria and performance descriptions used to evaluate work
+
+   Evidence                     A work product, demonstration, explanation or authorized confirmation
+
+   Proficiency                  The level of performance demonstrated under a defined assessment
+
+   Confidence                   The strength and completeness of evidence supporting an evaluation
+
+   Credential                   A structured claim issued by an identified issuer about an assessment result
+
+   Passport                     A user-controlled collection of credentials and skill evidence
+
+   Work-verified                A claim supported by confirmation of actual work from an authorized party
+
+
+
+
+ Appendix B — Reference standards and research
+ checkpoints
+ The following are standards and organizations to investigate during implementation. Their mention does not mean
+ SkillGrid is certified, compliant or conformant.
+
+  • Open Badges 3.0 — review credential structure, issuer identity, verification and implementation requirements.
+
+  • W3C Verifiable Credentials — review data model, cryptographic proofs, privacy and verifier behavior.
+
+  • Kenya Data Protection Act 2019 and Office of the Data Protection Commissioner guidance — obtain legal advice on
+    applicable obligations.
+
+
+
+
+Confidential working document • 3 November 2026                                                                                          Page 21
+SKILLGRID AI | MASTER PROJECT DOSSIER                                                                 FOUNDING BLUEPRINT v1.0
+
+
+
+
+  • Assessment validity and reliability literature — establish a documented validation programme for each assessment family.
+
+  • Competency and occupational frameworks relevant to each launch market — map skills carefully rather than inventing
+    unsupported equivalencies.
+
+
+ Research questions to resolve before public launch
+  1. What evidence and assessment practices do target employers trust for each launch category?
+
+  2. What is the minimum evidence needed to make a useful proficiency claim?
+
+  3. How do assessment results relate to subsequent real-world performance?
+
+  4. What accessibility accommodations are needed for different users and devices?
+
+  5. What legal and privacy requirements apply to each target market?
+
+  6. What credential standard and verification method best fit the intended use cases?
+
+  7. What human review capacity and quality controls are required at pilot scale?
+
+
+
+ Appendix C — Product north star
+ SkillGrid AI exists to make demonstrated ability more valuable than unsupported claims.
+
+ The platform succeeds when a person who previously struggled to prove their capabilities can demonstrate their work,
+ receive a fair assessment, carry a trusted record across platforms and access an opportunity they might otherwise have
+ missed.
+
+ Build trust first. Build the network second. Scale only when the evidence deserves it.
+
+
+
+
+Confidential working document • 3 November 2026                                                                         Page 22
+

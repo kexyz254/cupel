@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cupel</title>
+<meta property="og:title" content="Cupel: vetted experts for AI training data">
+<meta property="og:description" content="Expert task authors and reviewers, tested on real work before they touch yours. Task audits and two-week pilots.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 60 60%27%3E%3Cpath d=%27M7 6H53V29C53 43 42 51 30 55C18 51 7 43 7 29Z%27 fill=%27%23E3E8EE%27 stroke=%27%2316202C%27 stroke-width=%273%27/%3E%3Ctext x=%2730%27 y=%2738%27 text-anchor=%27middle%27 font-family=%27Arial%27 font-weight=%27800%27 font-size=%2726%27 fill=%27%2316202C%27%3EC%3C/text%3E%3C/svg%3E">
+<meta name="description" content="Vetted experts for AI training data: coding tasks, scientific-computing tasks, evaluation questions and model output review, delivered as managed pods.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
+<style>/*CSS*/</style>
+</head>
+<body>
+<header class="bar">
+  <div class="wrap">
+    <a class="logo" href="#top" aria-label="Cupel home"><span id="logoMark" aria-hidden="true"></span>Cupel</a>
+    <nav class="links" aria-label="Primary"><a href="/verify">Verify a passport</a><a href="/app">Sign in</a><a class="btn sm seal" href="#pilot" data-offer="A task quality audit">Request an audit</a></nav>
+  </div>
+</header>
+<nav class="tabs" aria-label="Sections"><div class="wrap tabrow" role="tablist">
+  <a href="#overview" data-tab="overview" role="tab">Overview</a>
+  <a href="#audit" data-tab="audit" role="tab">Task audit</a>
+  <a href="#pilot" data-tab="pilot" role="tab">Pilots</a>
+  <a href="#vetting" data-tab="vetting" role="tab">How we vet</a>
+  <a href="#experts" data-tab="experts" role="tab">For experts</a>
+  <a href="#pay" data-tab="pay" role="tab">Pay</a>
+  <a href="#about" data-tab="about" role="tab">About and FAQ</a>
+</div></nav>
+
+<main id="top">
+  <div class="paidbar hide" id="paidBar" role="status"><div class="wrap"><b>Thank you.</b> If your payment went through, PayPal emails you a receipt. We confirm every payment against PayPal's records before work starts, and we email you within one working day.</div></div>
+  <div class="panel" id="p-overview">
+  <div class="hero">
+    <div class="wrap">
+      <div>
+        <span class="pill"><b>Founding clients:</b> task audits at $750 for our first three</span>
+        <h1>Expert AI trainers, proven on real tasks before they touch yours.</h1>
+        <p class="lede">Cupel tests specialists in coding, scientific computing and evaluation on practical assessments, scores every result with two blind reviewers, and delivers the experts who pass as a managed pod with a reviewer on every task.</p>
+        <div class="cta"><a class="btn seal" href="#audit">Start with a task audit</a><a class="btn" href="#pilot" data-offer="A two-week pilot">Request a pilot</a></div>
+        <p class="fine">New and taking our first audit and pilot clients now. We publish our rubrics so you can see exactly what we test; we never publish the answer keys. Are you an expert? <a href="#assessment">Take the assessment</a>.</p>
+      </div>
+      <figure class="specimen" aria-label="Specimen Cupel passport">
+        <canvas id="heroG" aria-hidden="true"></canvas>
+        <div class="sp-top"><b>Cupel expert passport</b><span>No. CP-X9B4KQ</span></div>
+        <div class="sp-name">Expert E-X9B4</div>
+        <div class="sp-role">Scientific-computing task author, Senior level</div>
+        <div class="sp-marks" id="heroMarks"></div>
+        <div class="sb"><span>Defect detection</span><span class="t"><i style="width:87.5%"></i></span><span class="v">3.5</span></div>
+        <div class="sb"><span>Verification design</span><span class="t"><i style="width:87.5%"></i></span><span class="v">3.5</span></div>
+        <div class="sb"><span>Specification precision</span><span class="t"><i style="width:75%"></i></span><span class="v">3.0</span></div>
+        <div class="sb"><span>Reproducibility</span><span class="t"><i style="width:87.5%"></i></span><span class="v">3.5</span></div>
+        <span class="stamp">Specimen</span>
+      </figure>
+    </div>
+  </div>
+
+  <div class="trust"><div class="wrap trustrow">
+    <p>Two blind reviews on every expert's assessment.</p>
+    <p>First test scored against a fixed answer key.</p>
+    <p>No client files kept after delivery.</p>
+    <p>Replies within one working day.</p>
+  </div></div>
+
+  <section id="work">
+    <div class="wrap">
+      <h2>What a pod delivers</h2>
+      <p class="intro">Four kinds of expert work, each with a written definition of done. Your own checks decide acceptance; ours run first.</p>
+      <div class="work" id="workList"></div>
+    </div>
+  </section>
+
+  <section id="why">
+    <div class="wrap">
+      <h2>Why teams start with Cupel</h2>
+      <p class="intro">Most ways of buying expert work ask you to trust a CV. Cupel shows you the evidence first and lets you start small.</p>
+      <div class="cmp"><table>
+        <thead><tr><th scope="col"><span class="sr">Question</span></th><th scope="col">Cupel</th><th scope="col">Open expert marketplace</th><th scope="col">Hiring in-house</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">How experts are proven</th><td>A practical test scored against an answer key, two blind reviews and a call on their own work</td><td>Varies by vendor</td><td>Your own hiring loop</td></tr>
+          <tr><th scope="row">Review before you see work</th><td>Every task</td><td>Varies by vendor</td><td>Your team's time</td></tr>
+          <tr><th scope="row">Smallest first step</th><td>A $750 founding audit of up to 20 tasks</td><td>Varies by vendor</td><td>A full hire</td></tr>
+          <tr><th scope="row">Time to start</th><td>Within a week of the scoping call</td><td>Varies by vendor</td><td>Months</td></tr>
+          <tr><th scope="row">Your data</th><td>Stays in your systems; nothing kept after delivery</td><td>Varies by vendor</td><td>Yours</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+  </div>
+
+  <div class="panel" id="p-audit">
+  <section id="audit">
+    <div class="wrap terms">
+      <div>
+        <h2>Start small: a task quality audit</h2>
+        <p class="intro">Send up to 20 of your tasks, evaluation items or rubrics. Within five working days you get every defect that would fail a lab's review, why it fails, and the fix.</p>
+        <div class="sheet"><dl>
+          <div class="row"><dt>You send</dt><dd>Up to 20 tasks with their tests, reference solutions or answer keys, under NDA.</dd></div>
+          <div class="row"><dt>You get</dt><dd>Findings for each task, the patterns across the set, and the fixes ranked by impact.</dd></div>
+          <div class="row"><dt>Time</dt><dd>Five working days from receipt.</dd></div>
+          <div class="row"><dt>Price</dt><dd>$1,500 fixed. Founding price of $750 for our first three clients. If the report gives you nothing you would act on, you do not pay.</dd></div>
+          <div class="row"><dt>Your data</dt><dd>Read only by named experts under NDA, and deleted when the report is delivered.</dd></div>
+        </dl></div>
+      </div>
+      <div>
+        <h3>What a finding looks like</h3>
+        <ul class="findings">
+          <li><b>Task 07, hidden tests</b><span class="sev">Fails review.</span> The test compares floating-point output with ==, so a correct solution fails on different hardware. Fix: compare with a stated relative tolerance and put it in the instruction.</li>
+          <li><b>Task 12, reference solution</b><span class="sev">Fails review.</span> The reference fails 2 of 14 hidden tests on a clean run, so the task cannot be solved as written. Fix: run the reference inside the grading image before shipping.</li>
+          <li><b>Rubric 5, criterion 3</b><span class="sev">Inconsistent grading.</span> "Clear explanation" has no observable anchor, so two reviewers gave the same response 2 and 5. Fix: tie each level to something visible in the response.</li>
+        </ul>
+        <details class="sample">
+          <summary>See a full sample report</summary>
+          <p class="fine" style="margin-top:0">Illustrative: five coding tasks written for this sample, not client data.</p>
+          <table>
+            <thead><tr><th>Task</th><th>Verdict</th><th>Findings</th></tr></thead>
+            <tbody>
+              <tr><td>T1</td><td>Ship after fixes</td><td>1 minor</td></tr>
+              <tr><td>T2</td><td>Ship</td><td>None</td></tr>
+              <tr><td>T3</td><td>Rework</td><td>2 fail review, 1 minor</td></tr>
+              <tr><td>T4</td><td>Ship after fixes</td><td>1 fails review</td></tr>
+              <tr><td>T5</td><td>Rework</td><td>2 fail review</td></tr>
+            </tbody>
+          </table>
+          <h3>Patterns across the set</h3>
+          <p>Three of five tasks keep expected outputs in files the agent can read. Two take longer than a 10-minute grading budget on a clean machine.</p>
+          <ul class="findings">
+            <li><b>T3, hidden tests</b><span class="sev">Fails review.</span> Expected outputs sit in a fixtures folder inside the agent's workspace, so an agent can copy them instead of solving the task. Fix: move fixtures into the grader image, outside the workspace.</li>
+            <li><b>T5, environment</b><span class="sev">Fails review.</span> The build compiles a large dependency from source and takes 14 minutes on a clean grader that stops at 10. Fix: pin a prebuilt package.</li>
+            <li><b>T1, instruction</b><span class="sev">Minor.</span> "Should handle errors gracefully" is vague and untested. Fix: name the error cases and test their exit codes.</li>
+          </ul>
+          <p>Every report ends with the fixes ranked by how many tasks each one unblocks.</p>
+        </details>
+        <a class="btn seal" href="#pilot" data-offer="A task quality audit">Request an audit</a>
+        <p class="fine">Already agreed a price? <a href="#pay">Pay securely with PayPal</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="checks">
+    <div class="wrap">
+      <h2>What we check</h2>
+      <p class="intro">Every item is read in full, run from a clean environment and attacked the way a model would attack it. These are the checks behind every finding.</p>
+      <div class="checks">
+        <div class="cg"><h3>Coding tasks and RL environments</h3><ul>
+          <li>Every behaviour the tests check is stated in the instruction</li>
+          <li>Tests judge behaviour, never private implementation details</li>
+          <li>Time, randomness, ordering and floating point are controlled</li>
+          <li>Edge and negative cases, plus a positive case for every feature</li>
+          <li>Three shortcut attempts, including reading expected outputs and hardcoding</li>
+          <li>Builds from clean with pinned versions, no network, inside the time budget</li>
+          <li>The reference solution passes inside the grading image</li></ul></div>
+        <div class="cg"><h3>Scientific-computing tasks</h3><ul>
+          <li>Units and conventions stated once and used consistently</li>
+          <li>Reference values recomputed by an independent method</li>
+          <li>Tolerances justified by an error estimate, relative where scale varies</li>
+          <li>Degenerate and ill-conditioned cases handled</li>
+          <li>Invariants, analytic limits and convergence order tested</li>
+          <li>Seeds, versions and compute budget stated</li></ul></div>
+        <div class="cg"><h3>Evaluation questions</h3><ul>
+          <li>One defensible answer, confirmed by a second method</li>
+          <li>Self-contained: every number, figure and convention included</li>
+          <li>The answer format cannot give the answer away</li>
+          <li>Hard because of reasoning, not obscurity or trick wording</li>
+          <li>Not answerable by search or recall of a famous result</li></ul></div>
+        <div class="cg"><h3>Rubrics and output reviews</h3><ul>
+          <li>Each criterion can be observed in the response</li>
+          <li>Every score level has an anchor reviewers can apply</li>
+          <li>Weights match what matters for your training goal</li>
+          <li>Three sample responses scored twice to test agreement</li>
+          <li>Must-catch errors listed and checked</li></ul></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="auditflow">
+    <div class="wrap">
+      <h2>How an audit runs</h2>
+      <ol class="steps">
+        <li><h3>Day 0: scope</h3><p>A 15-minute call, an NDA, and access to the tasks in your environment or as files.</p></li>
+        <li><h3>Days 1 to 3: review</h3><p>Every item read, run clean and attacked with shortcut attempts; numbers recomputed.</p></li>
+        <li><h3>Day 4: confirm</h3><p>Every finding that would fail review is re-run and checked a second time.</p></li>
+        <li><h3>Day 5: report</h3><p>Findings with evidence and fixes, patterns across the set, and a 30-minute walkthrough.</p></li>
+        <li><h3>Next 14 days</h3><p>Questions answered and up to five fixed items re-checked at no charge.</p></li>
+      </ol>
+      <div class="deliver"><h3>What you receive</h3><ul class="good">
+        <li>Findings for every item: severity, evidence and the exact fix</li>
+        <li>Patterns across the set, with fixes ranked by how many items each unblocks</li>
+        <li>Every finding as a CSV you can import into your tracker</li>
+        <li>A 30-minute walkthrough call and 14 days of follow-up</li></ul></div>
+    </div>
+  </section>
+
+  <section id="estimate">
+    <div class="wrap terms">
+      <div>
+        <h2>Estimate your audit</h2>
+        <p class="intro">Set the size and type of your set. The written quote after the scoping call is final.</p>
+        <div class="est grid">
+          <label class="fld wide" for="est-n"><span>Items to audit: <b id="est-nv">20</b></span><input id="est-n" type="range" min="5" max="100" step="5" value="20"></label>
+          <label class="fld wide" for="est-type"><span>Type of work</span><select id="est-type"><option value="75|coding tasks">Coding tasks</option><option value="150|RL environments">Full RL environments</option><option value="75|scientific-computing tasks">Scientific-computing tasks</option><option value="75|evaluation questions">Evaluation questions</option><option value="45|rubrics">Rubrics</option></select></label>
+          <label class="check wide" for="est-rush"><input type="checkbox" id="est-rush"><span>Rush: report in 3 working days, up to 40 items, plus 30%</span></label>
+        </div>
+      </div>
+      <div class="sheet estout" aria-live="polite"><dl>
+        <div class="row"><dt>Standard price</dt><dd id="est-price">$1,500</dd></div>
+        <div class="row"><dt>Founding price</dt><dd id="est-found">$750, for our first three clients</dd></div>
+        <div class="row"><dt>Report in</dt><dd id="est-days">5 working days</dd></div>
+        <div class="row"><dt>Included</dt><dd>Walkthrough call, CSV of findings, 14 days of follow-up and re-checks of up to 5 fixed items</dd></div>
+      </dl><a class="btn seal" href="#pilot" data-offer="A task quality audit" id="est-cta">Request this audit</a></div>
+    </div>
+  </section>
+  </div>
+
+  <div class="panel" id="p-vetting">
+  <section id="vetting">
+    <div class="wrap">
+      <h2>How every expert is vetted</h2>
+      <p class="intro">CVs and quizzes say little about whether someone can build training data. So we test the work itself, the same way for everyone.</p>
+      <ol class="steps">
+        <li><h3>Apply</h3><p>One role, with their field, experience and the hours they can give.</p></li>
+        <li><h3>Practical assessment</h3><p>Two to three hours: find the planted defects in a flawed task, then design an original one.</p></li>
+        <li><h3>Two blind reviews</h3><p>Two reviewers score the work against a weighted rubric without seeing the name. Splits of two points are settled before any decision.</p></li>
+        <li><h3>Follow-up call</h3><p>A short call about their own submission. People who did not write the work cannot defend it.</p></li>
+        <li><h3>Passport</h3><p>Scores per criterion, number of reviewers, date and level, recorded and shared with you on the pod sheet.</p></li>
+      </ol>
+      <p class="note">Part 1 of every assessment is scored against a fixed answer key of planted defects, so the first number on every passport is objective. Part 2 is scored by two reviewers whose agreement we track.</p>
+    </div>
+  </section>
+
+  </div>
+
+  <div class="panel" id="p-pilot">
+  <section id="pilot">
+    <div class="wrap terms">
+      <div>
+        <h2>The two-week pilot</h2>
+        <p class="intro">Small enough to decide quickly, real enough to measure. Here is what you get.</p>
+        <div class="sheet"><dl>
+          <div class="row"><dt>Team</dt><dd>A pod of passed experts matched to your work type, plus a Cupel reviewer on every task.</dd></div>
+          <div class="row"><dt>Start</dt><dd>Within a week of a 30-minute scoping call where you set the acceptance criteria.</dd></div>
+          <div class="row"><dt>Quality</dt><dd>Every task passes our review before it reaches you. Any task that fails your acceptance check is reworked or replaced at no charge.</dd></div>
+          <div class="row"><dt>Security</dt><dd>NDA with every expert. No AI-written submissions. Your task content stays in your systems; we keep only our own labels and outcomes.</dd></div>
+          <div class="row"><dt>Price</dt><dd>From $125 per expert hour with review included, or a fixed price per accepted task. Agreed in writing before work starts.</dd></div>
+          <div class="row"><dt>Reporting</dt><dd>Weekly: tasks submitted and accepted, your acceptance rate, the defects your checks found and what we changed.</dd></div>
+        </dl></div>
+      </div>
+      <div>
+        <h3>Request an audit or a pilot</h3>
+        <p class="fine" style="margin-top:0">Tell us what you need. We reply within one working day.</p>
+        <form id="pilotForm" name="pilot-request" method="POST" data-netlify="true" netlify-honeypot="bot-field" novalidate>
+          <input type="hidden" name="form-name" value="pilot-request"><input type="hidden" name="packet">
+          <p class="hide"><label>Leave this empty <input name="bot-field" tabindex="-1" autocomplete="off"></label></p>
+          <div class="grid">
+            <label class="fld wide" for="pf-offer"><span>Start with</span><select id="pf-offer" name="offer"><option>A task quality audit</option><option>A two-week pilot</option></select></label>
+            <label class="fld" for="pf-org"><span>Organisation</span><input id="pf-org" name="org" type="text" required autocomplete="organization"></label>
+            <label class="fld" for="pf-type"><span>Type</span><select id="pf-type" name="type"><option>AI lab</option><option>Data vendor</option><option>RL environment builder</option><option>Evaluation company</option><option>Enterprise AI team</option><option>Other</option></select></label>
+            <label class="fld" for="pf-name"><span>Your name</span><input id="pf-name" name="contactName" type="text" required autocomplete="name"></label>
+            <label class="fld" for="pf-role"><span>Your role</span><input id="pf-role" name="contactRole" type="text" autocomplete="organization-title"></label>
+            <label class="fld wide" for="pf-email"><span>Work email</span><input id="pf-email" name="contactEmail" type="email" required autocomplete="email"></label>
+            <label class="fld" for="pf-work"><span>Work type</span><select id="pf-work" name="workType"></select></label>
+            <label class="fld" for="pf-vol"><span>Volume</span><input id="pf-vol" name="volume" type="text" placeholder="e.g. 40 accepted tasks"></label>
+            <label class="fld wide" for="pf-time"><span>Timing</span><input id="pf-time" name="timing" type="text" placeholder="When you would like to start"></label>
+            <label class="fld wide" for="pf-needs"><span>What you need</span><textarea id="pf-needs" name="needs" placeholder="Domains, difficulty, acceptance checks you already use"></textarea></label>
+            <label class="fld wide" for="pf-sec"><span>Security requirements</span><input id="pf-sec" name="security" type="text" placeholder="NDA, tooling, access rules"></label>
+          </div>
+          <div class="actions"><button class="btn seal" type="submit">Prepare my request</button><span class="saved" id="pilotErr" role="alert"></span></div>
+        </form>
+        <div id="pilotOut"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="pilotflow">
+    <div class="wrap">
+      <h2>How a pilot runs</h2>
+      <ol class="steps steps4">
+        <li><h3>Week 0: set up</h3><p>A scoping call, your acceptance criteria in writing, and a pod sheet with each expert's passport scores.</p></li>
+        <li><h3>Week 1: calibrate</h3><p>Five tasks per expert, reviewed against your criteria. You approve the bar before full volume.</p></li>
+        <li><h3>Week 2: full volume</h3><p>Every task reviewed by Cupel before it reaches you, with a weekly report on your acceptance rate.</p></li>
+        <li><h3>Close: decide</h3><p>An acceptance summary and a clear choice to scale, adjust or stop. No lock-in.</p></li>
+      </ol>
+      <div class="deliver"><h3>Built into every pilot</h3><ul class="good">
+        <li>Any expert you are not happy with is replaced at no cost.</li>
+        <li>Stop at any weekly checkpoint and pay only for work delivered to that point.</li>
+        <li>Tasks that fail your acceptance check are reworked or replaced at no charge.</li></ul></div>
+    </div>
+  </section>
+  </div>
+
+  <div class="panel" id="p-pay">
+  <section id="pay">
+    <div class="wrap terms">
+      <div>
+        <h2>Pay for agreed work</h2>
+        <p class="intro">Pay here once we have agreed the scope and price in writing. PayPal processes the payment, so Cupel never sees your card details.</p>
+        <div class="sheet"><dl>
+          <div class="row"><dt>Founding audit</dt><dd>$750, for our first three clients</dd></div>
+          <div class="row"><dt>Task audit</dt><dd>$1,500 for up to 20 tasks</dd></div>
+          <div class="row"><dt>Pilots</dt><dd>As quoted. For larger amounts we send a PayPal invoice.</dd></div>
+        </dl></div>
+      </div>
+      <div>
+        <h3>How to pay</h3>
+        <ol class="good" style="color:var(--ink)">
+          <li>Enter the exact amount from your written quote.</li>
+          <li>Add your organisation name and quote reference in the PayPal details.</li>
+          <li>Pay with PayPal or a debit or credit card.</li>
+        </ol>
+        <div id="paypal-container-QENTDUA933NDL" class="paybox"></div>
+        <p class="fallback hide" id="payFallback">The payment button did not load here. Email <a href="mailto:peterndungumethu@gmail.com">peterndungumethu@gmail.com</a> and we will send a PayPal invoice instead.</p>
+      </div>
+    </div>
+  </section>
+
+  </div>
+
+  <div class="panel" id="p-experts">
+  <section id="experts">
+    <div class="wrap">
+      <h2>For experts</h2>
+      <p class="intro">If you can build hard, checkable work in your field, we want to see it. Choose one role. The assessment is the application.</p>
+      <div class="experts">
+        <div class="roles" id="roleList"></div>
+        <div class="rules">
+          <div><h3>Paid, with the rate shown first</h3><p>Every pilot has a published rate, per hour or per accepted task. You see it before you accept the work.</p></div>
+          <div><h3>Your passport is yours</h3><p>Pass, and you receive a Cupel passport with your scores per criterion, the number of reviewers and the date. Share it wherever you like.</p></div>
+          <div><h3>Rules</h3><p id="ruleAi"></p><p id="ruleNda"></p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="assessment">
+    <div class="wrap">
+      <h2>Take the assessment</h2>
+      <p class="intro">Read the brief, do the work in your own time, and paste your answers below. Your draft is kept in this browser until you finish.</p>
+      <div class="picker" id="picker" role="group" aria-label="Choose a role"></div>
+      <div class="brief">
+        <div id="briefCol"></div>
+        <div>
+          <form id="applyForm" name="expert-application" method="POST" data-netlify="true" netlify-honeypot="bot-field" novalidate>
+            <input type="hidden" name="form-name" value="expert-application"><input type="hidden" name="role"><input type="hidden" name="part1"><input type="hidden" name="part2"><input type="hidden" name="packet">
+            <p class="hide"><label>Leave this empty <input name="bot-field" tabindex="-1" autocomplete="off"></label></p>
+            <div class="grid">
+              <label class="fld" for="ap-name"><span>Name</span><input id="ap-name" name="name" type="text" required autocomplete="name"></label>
+              <label class="fld" for="ap-email"><span>Email</span><input id="ap-email" name="email" type="email" required autocomplete="email"></label>
+              <label class="fld wide" for="ap-domains"><span>Your fields</span><input id="ap-domains" name="domains" type="text" placeholder="e.g. computational physics, numerical PDEs"></label>
+              <label class="fld" for="ap-qual"><span>Highest qualification</span><select id="ap-qual" name="qual"><option value="">Choose</option><option value="phd">PhD</option><option value="masters">Masters</option><option value="bachelors">Bachelors</option><option value="industry">Industry experience</option></select></label>
+              <label class="fld" for="ap-years"><span>Years of experience</span><input id="ap-years" name="years" type="number" min="0"></label>
+              <label class="fld" for="ap-hours"><span>Hours a week you can give</span><input id="ap-hours" name="hours" type="number" min="0"></label>
+              <label class="fld" for="ap-rate"><span>Minimum rate per hour (USD)</span><input id="ap-rate" name="rate" type="number" min="0"></label>
+              <label class="fld wide" for="ap-links"><span>Profile links</span><textarea id="ap-links" name="links" style="min-height:64px" placeholder="Portfolio, code, publications: one per line"></textarea></label>
+            </div>
+            <div id="partFields"></div>
+            <div class="grid">
+              <label class="fld wide" for="ap-worklinks"><span>Links to your work for this assessment</span><textarea id="ap-worklinks" name="worklinks" style="min-height:64px" placeholder="Repository or gist, one per line"></textarea></label>
+              <label class="fld" for="ap-min"><span>Minutes spent</span><input id="ap-min" name="minutes" type="number" min="0"></label>
+            </div>
+            <label class="check"><input type="checkbox" name="ai" id="ap-ai"><span>I did not paste the materials into an AI assistant, and the answers are my own writing.</span></label>
+            <label class="check"><input type="checkbox" name="nda" id="ap-nda"><span>Nothing here comes from client, employer or platform work I must keep confidential.</span></label>
+            <label class="check"><input type="checkbox" name="consent" id="ap-consent"><span>Cupel may store and review this submission to assess me, as set out in the <a href="#privacy">privacy and assessment terms</a>.</span></label>
+            <div class="actions"><button class="btn seal" type="submit">Prepare my submission</button><span class="saved" id="applyErr" role="alert"></span><span class="saved" id="draftNote"></span></div>
+          </form>
+          <div id="applyOut"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  </div>
+
+  <div class="panel" id="p-about">
+  <section id="about">
+    <div class="wrap founder">
+      <div>
+        <h2>Who runs Cupel</h2>
+        <p class="intro">Cupel is run by Ivan, a working AI data contractor. He builds coding and scientific-computing tasks for AI training and reviews other authors' work, so he knows first-hand why tasks get rejected: hidden requirements, flaky tests, open shortcuts and reference values nobody re-checked.</p>
+        <p class="intro">Cupel is new. The founding expert cohort is forming now, and every audit in the first months is reviewed by Ivan personally. Client names stay confidential, including those of the platforms Ivan works with.</p>
+      </div>
+      <div class="rules">
+        <div><h3>Talk to Ivan directly</h3><p><a href="mailto:peterndungumethu@gmail.com">peterndungumethu@gmail.com</a></p><p>Replies within one working day.</p></div>
+        <div><h3>What we promise in writing</h3><p>A fixed price before work starts, a reviewer on every task, free rework for anything that fails your acceptance check, and no client content kept after delivery.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="privacy">
+    <div class="wrap legal">
+      <h2>Privacy and assessment terms</h2>
+      <p class="intro">Plain-language terms for experts who apply and teams who send us work.</p>
+      <ul>
+        <li><b>What we collect from experts:</b> your name, email, the links you share, your submission and our reviewers' scores.</li>
+        <li><b>Why:</b> to assess you, match you to paid work and issue your passport if you pass.</li>
+        <li><b>Who sees it:</b> Ivan and invited Cupel reviewers. Reviewers see a submission code, not your name. Buyers see your passport under an anonymous code unless you agree otherwise.</li>
+        <li><b>How long we keep it:</b> submissions that do not pass are deleted after 12 months, and anything is deleted sooner if you ask.</li>
+        <li><b>Your work stays yours:</b> you keep ownership of what you submit for the assessment. We never sell your data or use your submission as client work.</li>
+        <li><b>Teams who send us work:</b> task content stays in your systems; we keep only our own labels and outcomes. Files sent for an audit are deleted when the report is delivered.</li>
+        <li><b>Payments:</b> processed by PayPal. We receive the payer's name, email and amount, never card details.</li>
+        <li><b>Questions or deletion requests:</b> <a href="mailto:peterndungumethu@gmail.com">peterndungumethu@gmail.com</a>.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="wrap">
+      <h2>Questions</h2>
+      <div class="faq">
+        <details><summary>Who reviews the work?</summary><p>Practitioners in the same field who passed the same assessment. Each submission gets two reviewers who score it independently, without the expert's name.</p></details>
+        <details><summary>Can experts use AI tools?</summary><p>For research, yes: documentation, papers, solvers and compilers. Submissions must be their own writing, and the follow-up call checks that they can explain every choice.</p></details>
+        <details><summary>What happens to my submission?</summary><p>We use it only to assess you. Reviewers see a submission code. Ask us at any time to delete it.</p></details>
+        <details><summary>Do experts see client data?</summary><p>Only the named experts on your pilot, under NDA, inside your systems. We keep our own task labels and outcomes, never your content.</p></details>
+        <details><summary>How fast can a pilot start?</summary><p>Within a week of the scoping call, once the pod is matched to your work type.</p></details>
+        <details><summary>What if we do not like the work?</summary><p>A task that fails your acceptance check is reworked or replaced at no charge, and the weekly report shows you the acceptance rate on your own checks.</p></details>
+      </div>
+    </div>
+  </section>
+  </div>
+</main>
+
+<footer><div class="wrap"><span>&copy; 2026 Cupel. Vetted experts for AI training data.</span><span><a href="#privacy">Privacy and terms</a> &nbsp; <a href="#pay">Pay an invoice</a></span><span id="contactLine"></span></div></footer>
+<div id="toast" class="toast hide" role="status" aria-live="polite"></div>
+<script>/*BANK*/</script>
+<script>/*COMMON*/</script>
+<script>/*EXAMPLES*/</script>
+<script>/*APP*/</script>
+</body>
+</html>

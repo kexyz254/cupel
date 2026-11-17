@@ -1,0 +1,132 @@
+PASS: health is public
+PASS: the database check switches into the request role and reads the 12 domains
+PASS: a database user without the role grants gets a plain deploy hint, not a crash
+PASS: profile endpoints need sign-in
+PASS: unknown endpoint is 404 and wrong method is 405
+PASS: a token without a valid subject is treated as signed out
+PASS: first sign-in creates the profile and the bootstrap email becomes admin
+PASS: any other new user has no platform role
+PASS: invalid JSON is rejected
+PASS: a malformed id is rejected before the database
+PASS: a non-admin cannot grant roles
+PASS: admin grants the reviewer role to two people
+PASS: an admin cannot remove their own admin role
+PASS: admin sees everyone with roles
+PASS: a non-admin cannot list people
+PASS: expert links must be https
+PASS: an expert applies
+PASS: the public catalog lists 12 domains and the assessment templates
+PASS: a non-admin cannot assign an assessment
+PASS: admin assigns an assessment
+PASS: the expert sees the brief and rubric but no answer key
+PASS: another expert sees none of it
+PASS: submission needs the declarations
+PASS: someone else cannot submit for the expert
+PASS: the expert submits
+PASS: a second submission is refused
+PASS: one person cannot be both reviewers
+PASS: both reviewers must hold the role
+PASS: admin assigns two reviewers
+PASS: the reviewer queue has the key and the answers but not who the expert is
+PASS: scores outside 0 to 4 are refused
+PASS: a reviewer saves a draft
+PASS: a reviewer cannot write into another reviewer's review
+PASS: submitting needs a recommendation
+PASS: reviewer one submits
+PASS: a submitted review is locked
+PASS: reviewer two cannot see reviewer one's scores before submitting
+PASS: a decision needs two reviews
+PASS: reviewer two submits
+PASS: after both submit, a reviewer sees the agreement summary
+PASS: the admin queue shows one assessment awaiting a decision
+PASS: a non-admin cannot decide
+PASS: admin records a pass from the two reviews
+PASS: admin issues a passport
+PASS: anyone can verify the passport by code, and it shows nothing private
+PASS: an unknown code is 404 and a malformed code is 400
+PASS: the expert now shows as verified with the passport
+PASS: reviews three points apart are flagged for adjudication
+PASS: a decision is refused until someone adjudicates
+PASS: adjudication notes must explain the call
+PASS: admin adjudicates with reasons
+PASS: the decision follows the adjudicated scores
+PASS: a failed assessment cannot get a passport
+PASS: the failed expert shows as rejected
+PASS: two clients create organisations
+PASS: a project needs a real brief
+PASS: a client cannot open a project in another organisation
+PASS: a client requests a project
+PASS: adding a member needs an existing account
+PASS: an owner adds a colleague by email
+PASS: a member who is not an owner cannot add people
+PASS: client B sees only its own organisation
+PASS: a quote must be valid today
+PASS: admin sends a quote
+PASS: another client cannot accept it
+PASS: a plain member cannot accept it
+PASS: experts cannot be staffed before the quote is accepted
+PASS: the client owner accepts the quote
+PASS: an expert without an active passport cannot be staffed
+PASS: admin staffs the verified expert as lead
+PASS: the client sees the pod with the passport behind each expert
+PASS: the staffed expert sees the project brief
+PASS: an expert outside the pod cannot submit a deliverable
+PASS: the pod submits a deliverable
+PASS: asking for changes needs a note
+PASS: another client cannot decide it
+PASS: the client asks for changes
+PASS: the client accepts the revised deliverable
+PASS: the client cannot sign off before delivery
+PASS: admin marks the project delivered
+PASS: the client owner signs it off
+PASS: a non-admin cannot invoice
+PASS: admin issues three invoices
+PASS: invoice numbers are unique
+PASS: another client cannot start paying it
+PASS: the client starts a PayPal order for the invoice amount
+PASS: a pending capture does not mark the invoice paid
+PASS: a completed capture confirmed by PayPal marks the invoice paid
+PASS: the client sees the invoice paid with the provider reference
+PASS: a paid invoice cannot be paid again
+PASS: a capture for the wrong amount is refused and the invoice stays unpaid
+PASS: a capture that belongs to another invoice is refused
+PASS: the success URL is never proof: there is no endpoint that marks paid from a query flag
+PASS: a webhook with a bad signature records nothing
+PASS: a verified webhook capture pays the matching invoice
+PASS: a replayed webhook is idempotent
+PASS: a hosted-button payment with no invoice is kept as unmatched
+PASS: admin sees verified and unmatched payments
+PASS: reconciling a capture PayPal does not know is refused
+PASS: a non-admin cannot reconcile
+PASS: admin reconciles it after PayPal confirms the capture again
+PASS: the unmatched payment is now linked to the invoice
+PASS: a verified full refund marks the invoice refunded
+PASS: the client sees the refund
+PASS: a non-admin cannot suspend a passport
+PASS: admin suspends a passport with a reason
+PASS: public verification shows it suspended
+PASS: a client registers an agent
+PASS: another organisation cannot add versions to it
+PASS: the owner adds a version
+PASS: the owner cannot grade their own agent
+PASS: a run without an environment is refused
+PASS: approval needs verified ownership first
+PASS: admin verifies ownership
+PASS: an evaluator records the security review
+PASS: admin approves an agent passport from 4 runs at 75 percent
+PASS: the agent passport is public with evidence and conditional status
+PASS: the owner sees the agent with runs and passport
+PASS: an outsider sees no agents
+PASS: the owner stops the agent
+PASS: the public passport now shows suspended
+PASS: the audit log records every sensitive step
+PASS: the reconciled payment names the admin who matched it
+PASS: a non-admin cannot read the audit log
+PASS: quality metrics come from recorded data
+PASS: cents conversion is exact
+PASS: webhook verification embeds the raw event unchanged
+PASS: orders are created server-side for the invoice amount
+PASS: captures are read into cents with the invoice reference
+PASS: order ids are validated before any PayPal call
+PASS: calls use the sandbox API with a bearer token and never send the secret beyond the token call
+ALL API TESTS PASSED (131)

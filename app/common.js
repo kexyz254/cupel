@@ -1,0 +1,112 @@
+/* Shared helpers for the Cupel site and console. */
+(function () {
+  const CupelKit = {};
+  CupelKit.esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ALPHA = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  CupelKit.code4 = () => { let s = ''; const a = new Uint32Array(4); (self.crypto || {}).getRandomValues ? crypto.getRandomValues(a) : a.forEach((_, i) => a[i] = Math.random() * 1e9); a.forEach(n => s += ALPHA[n % ALPHA.length]); return s; };
+  CupelKit.uid = p => (p || 'x') + '-' + Date.now().toString(36) + '-' + CupelKit.code4().toLowerCase();
+  CupelKit.fnv = str => { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); };
+  CupelKit.b64uEncode = str => { const bytes = new TextEncoder().encode(str); let bin = ''; bytes.forEach(b => bin += String.fromCharCode(b)); return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  CupelKit.b64uDecode = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const bin = atob(s); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return new TextDecoder().decode(bytes); };
+  const BEGIN = '----- BEGIN CUPEL PACKET -----', END = '----- END CUPEL PACKET -----';
+  CupelKit.packet = {
+    encode(obj, summary) {
+      const json = JSON.stringify(obj);
+      const body = CupelKit.b64uEncode(json);
+      const lines = body.match(/.{1,64}/g) || [];
+      return (summary ? summary.trim() + '\n\n' : '') + BEGIN + '\n' + 'check ' + CupelKit.fnv(json) + '\n' + lines.join('\n') + '\n' + END + '\n';
+    },
+    decode(text) {
+      const a = text.indexOf(BEGIN), b = text.indexOf(END);
+      if (a < 0 || b < 0 || b < a) throw new Error('No packet found. Paste everything from the BEGIN line to the END line.');
+      const inner = text.slice(a + BEGIN.length, b).split(/\r?\n/).map(l => l.trim().replace(/^>+\s*/, '')).filter(Boolean);
+      let check = null;
+      if (inner[0] && inner[0].startsWith('check ')) check = inner.shift().slice(6).trim();
+      const json = CupelKit.b64uDecode(inner.join('').replace(/[^A-Za-z0-9_-]/g, ''));
+      const obj = JSON.parse(json);
+      obj.__checkOk = check ? CupelKit.fnv(json) === check : null;
+      return obj;
+    }
+  };
+  CupelKit.role = id => (window.CUPEL_BANK.roles.find(r => r.id === id) || null);
+  CupelKit.weighted = (role, scores) => {
+    if (!role || !scores) return null; let w = 0, s = 0;
+    role.rubric.forEach(c => { const v = scores[c.id]; if (typeof v === 'number') { w += c.weight; s += c.weight * v; } });
+    return w ? s / w : null;
+  };
+  CupelKit.levelFor = (score, objective, levels) => {
+    levels = levels || window.CUPEL_BANK.levels;
+    if (score == null) return null;
+    if (objective != null && objective < 2) return null;
+    const hit = levels.slice().sort((a, b) => b.min - a.min).find(l => score >= l.min);
+    return hit || null;
+  };
+  CupelKit.dateLetter = d => { const y = new Date(d || Date.now()).getUTCFullYear(); return 'abcdefghijklmnopqrstuvwxyz'[((y - 2026) % 26 + 26) % 26]; };
+  CupelKit.fmtDate = iso => { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return ''; return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); };
+  CupelKit.fmtMoney = (n, cur) => { if (n == null || isNaN(n)) return '—'; try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: cur || 'USD', maximumFractionDigits: 0 }).format(n); } catch (e) { return Math.round(n).toLocaleString() + ' ' + (cur || 'USD'); } };
+  CupelKit.pct = n => (n == null || isNaN(n)) ? '—' : Math.round(n * 100) + '%';
+  CupelKit.num1 = n => (n == null || isNaN(n)) ? '—' : (Math.round(n * 10) / 10).toFixed(1);
+
+  /* Hallmark strip: small struck marks, like an assay office stamp. */
+  const SHAPES = {
+    shield: 'M7 6H53V29C53 43 42 51 30 55C18 51 7 43 7 29Z',
+    oval: 'M30 6C45 6 55 17 55 30C55 43 45 54 30 54C15 54 5 43 5 30C5 17 15 6 30 6Z',
+    oct: 'M20 6H40L54 20V40L40 54H20L6 40V20Z',
+    cut: 'M12 8H48L54 14V46L48 52H12L6 46V14Z'
+  };
+  CupelKit.hallmarks = (marks, size) => {
+    size = size || 46;
+    return '<span class="hm-strip" role="img" aria-label="' + CupelKit.esc(marks.map(m => m.label || m.text).join(', ')) + '">' + marks.map(m => {
+      const p = SHAPES[m.shape] || SHAPES.cut;
+      const fs = m.text.length > 3 ? 15 : m.text.length > 2 ? 18 : 22;
+      return '<svg class="hm" width="' + size + '" height="' + size + '" viewBox="0 0 60 60" aria-hidden="true">' +
+        '<path d="' + p + '" class="hm-o"/><path d="' + p + '" class="hm-i" transform="translate(30 30) scale(.84) translate(-30 -30)"/>' +
+        '<text x="30" y="31" text-anchor="middle" dominant-baseline="central" font-size="' + fs + '" class="hm-t">' + CupelKit.esc(m.text) + '</text></svg>';
+    }).join('') + '</span>';
+  };
+  CupelKit.passportMarks = (roleMark, score, reviewers, date) => [
+    { shape: 'shield', text: 'C', label: 'Cupel' },
+    { shape: 'cut', text: roleMark, label: 'Role ' + roleMark },
+    { shape: 'oval', text: CupelKit.num1(score), label: 'Score ' + CupelKit.num1(score) + ' of 4' },
+    { shape: 'oct', text: reviewers + 'R', label: reviewers + ' reviewers' },
+    { shape: 'shield', text: CupelKit.dateLetter(date), label: 'Date letter for ' + new Date(date || Date.now()).getUTCFullYear() }
+  ];
+
+  /* Guilloche: fine-line security pattern drawn on canvas. */
+  CupelKit.guilloche = (canvas, opt) => {
+    opt = Object.assign({ color: '#2C6E8F', alpha: 0.55, rings: 3 }, opt || {});
+    const dpr = Math.min(2, self.devicePixelRatio || 1);
+    const w = canvas.clientWidth || canvas.width, h = canvas.clientHeight || canvas.height;
+    if (!w || !h) return;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h); if (opt.bg) { ctx.fillStyle = opt.bg; ctx.fillRect(0, 0, w, h); }
+    ctx.strokeStyle = opt.color; ctx.globalAlpha = opt.alpha; ctx.lineWidth = 0.6;
+    const cx = opt.cx != null ? opt.cx * w : w * 0.82, cy = opt.cy != null ? opt.cy * h : h * 0.5;
+    const base = Math.min(w, h) * (opt.scale || 0.42);
+    for (let ring = 0; ring < opt.rings; ring++) {
+      const R = base * (1 - ring * 0.24), A = base * 0.09, n = 18 + ring * 6;
+      for (let k = 0; k < 14; k++) {
+        ctx.beginPath();
+        for (let i = 0; i <= 720; i++) {
+          const t = i / 720 * Math.PI * 2;
+          const r = R + A * Math.sin(n * t + k * 0.45) + A * 0.35 * Math.sin((n / 2) * t - k * 0.3);
+          const x = cx + r * Math.cos(t), y = cy + r * Math.sin(t);
+          i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = opt.alpha * 0.6;
+    for (let k = 0; k < 22; k++) {
+      ctx.beginPath();
+      for (let i = 0; i <= 900; i++) {
+        const x = i / 900 * w;
+        const y = h * 0.86 + Math.sin(x / w * Math.PI * 9 + k * 0.28) * h * 0.05 + Math.sin(x / w * Math.PI * 23 - k * 0.2) * h * 0.012;
+        i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  };
+  window.CupelKit = CupelKit;
+})();

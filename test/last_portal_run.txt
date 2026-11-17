@@ -1,0 +1,28 @@
+PASS: a confirmation link sent to the site root signs the person in to the portal
+PASS: a wrong password shows a plain error
+PASS: a new person sees no admin or review tabs
+PASS: the expert application is recorded
+PASS: both reviewers now hold the role
+PASS: a half-written answer is restored after a reload
+PASS: the submitted assessment shows as under review
+PASS: the reviewer sees answers but not the expert's name
+PASS: the reviewer sees answers but not the expert's name
+PASS: after both submit, the reviewer sees the agreement summary
+PASS: a passport code is issued
+PASS: anyone can verify the passport without signing in
+PASS: an unknown code says so
+PASS: the client sees the quote
+PASS: the client sees the pod with the passport
+PASS: the project is signed off
+PASS: without PayPal configured, paying says so instead of pretending
+PASS: the evaluator's run shows on the agent
+PASS: approval without enough evidence shows the database's reason
+PASS: the audit log shows the whole chain
+PASS: quality metrics are counted from records
+PASS: password reset by email works end to end
+PASS: no sideways scroll at phone width on #expert
+PASS: no sideways scroll at phone width on #client
+PASS: no sideways scroll at phone width on #review
+PASS: no sideways scroll at phone width on #admin/assessments
+PASS: no script errors in any browser session
+ALL PORTAL TESTS PASSED (27)

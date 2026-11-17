@@ -1,0 +1,640 @@
+// Cupel API. One router behind /api/*, run as a Netlify Function.
+// Who the caller is comes only from a Netlify Identity token that Netlify has already verified (clientContext.user).
+// What the caller may do is decided in the database (row-level security and checked functions), never here.
+// This layer validates input shapes, shapes responses, and talks to PayPal from the server.
+
+import { readCapture, toCents } from './paypal.mjs';
+
+// jsonb parameters are always sent as JSON text: node-postgres would turn a JS array into a Postgres array literal
+const J = (x) => JSON.stringify(x);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_BODY = 200_000;
+
+export class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; this.expose = true; }
+}
+const bad = (m) => new HttpError(400, m);
+
+// ---------- input validation ----------
+export const v = {
+  uuid(x, name) { if (typeof x !== 'string' || !UUID.test(x)) throw bad(`${name} must be an id`); return x.toLowerCase(); },
+  str(x, name, min = 1, max = 2000) {
+    if (typeof x !== 'string') throw bad(`${name} is required`);
+    const s = x.trim(); if (s.length < min || s.length > max) throw bad(`${name} must be ${min} to ${max} characters`); return s;
+  },
+  optStr(x, name, max = 2000) { return x === undefined || x === null || x === '' ? null : v.str(x, name, 1, max); },
+  int(x, name, min, max) { const n = typeof x === 'string' && x.trim() !== '' ? Number(x) : x; if (!Number.isInteger(n) || n < min || n > max) throw bad(`${name} must be a whole number from ${min} to ${max}`); return n; },
+  optInt(x, name, min, max) { return x === undefined || x === null || x === '' ? null : v.int(x, name, min, max); },
+  bool(x, name) { if (typeof x !== 'boolean') throw bad(`${name} must be true or false`); return x; },
+  obj(x, name, maxBytes = 100_000) {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) throw bad(`${name} must be an object`);
+    if (JSON.stringify(x).length > maxBytes) throw bad(`${name} is too large`); return x;
+  },
+  any(x, name, maxBytes = 100_000) { if (x === undefined) throw bad(`${name} is required`); if (JSON.stringify(x).length > maxBytes) throw bad(`${name} is too large`); return x; },
+  strArr(x, name, maxItems = 20, maxLen = 500) {
+    if (x === undefined || x === null) return [];
+    if (!Array.isArray(x) || x.length > maxItems || x.some((s) => typeof s !== 'string' || s.length > maxLen)) throw bad(`${name} must be a list of up to ${maxItems} short texts`);
+    return x.map((s) => s.trim()).filter(Boolean);
+  },
+  oneOf(x, name, list) { if (!list.includes(x)) throw bad(`${name} must be one of: ${list.join(', ')}`); return x; },
+  date(x, name) { if (typeof x !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(x) || Number.isNaN(Date.parse(x))) throw bad(`${name} must be a date (YYYY-MM-DD)`); return x; },
+  optTimestamp(x, name) { if (x === undefined || x === null || x === '') return null; if (typeof x !== 'string' || Number.isNaN(Date.parse(x))) throw bad(`${name} must be a date and time`); return new Date(x).toISOString(); },
+  passport(x) { if (typeof x !== 'string' || !/^CPA?-[A-Z0-9]{10}$/.test(x.trim().toUpperCase())) throw bad('a passport code looks like CP-XXXXXXXXXX or CPA-XXXXXXXXXX'); return x.trim().toUpperCase(); },
+  invoice(x) { if (typeof x !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9-]{2,39}$/.test(x)) throw bad('an invoice number uses letters, digits and dashes (3 to 40)'); return x; },
+  cents(x, name) { return v.int(x, name, 100, 100_000_000); },
+  currency(x) { const c = x === undefined || x === null ? 'USD' : x; if (typeof c !== 'string' || !/^[A-Z]{3}$/.test(c)) throw bad('currency must be a three-letter code such as USD'); return c; },
+  https(x, name) { const s = v.optStr(x, name, 500); if (s && !/^https:\/\/[^\s]+$/.test(s)) throw bad(`${name} must start with https://`); return s; },
+};
+
+// ---------- the API ----------
+export function createApi({ db, paypal, config = {}, log = console }) {
+  const adminEmails = new Set((config.adminEmails || []).map((e) => e.trim().toLowerCase()).filter(Boolean));
+  const ensured = new Map(); // sub -> email, per warm function instance
+  const routes = [];
+  const route = (method, pattern, access, handler) => routes.push({
+    method, access, handler, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'),
+  });
+
+  const asUser = (ctx, fn) => db.asUser(ctx.user.sub, fn);
+  async function requireAdmin(tx) { if (!(await tx.value('select app.is_admin()'))) throw new HttpError(403, 'administrators only'); }
+  async function requireEvaluator(tx) { if (!(await tx.value('select app.is_evaluator()'))) throw new HttpError(403, 'Cupel evaluators only'); }
+
+  async function ensureProfile(user) {
+    if (ensured.get(user.sub) === user.email) return;
+    await db.asService((tx) => tx.value('select app.ensure_profile($1::uuid, $2::text, $3::text, $4::boolean)',
+      [user.sub, user.name, user.email, adminEmails.has(user.email)]));
+    ensured.set(user.sub, user.email);
+  }
+
+  async function recordPayment(invoiceNumber, cap, raw, actorSub = null) {
+    return db.asService((tx) => tx.value('select app.record_verified_payment($1::text, $2::text, $3::bigint, $4::text, $5::jsonb)',
+      [invoiceNumber, cap.id, cap.amount_cents, cap.currency, J(raw)]), actorSub);
+  }
+
+  // ===== public =====
+  route('GET', '/health', 'public', async () => ({ ok: true, service: 'cupel-api', version: config.version || 'dev' }));
+
+  // deploy check: proves the API can reach the database and switch into the request roles that row-level security relies on
+  route('GET', '/health/db', 'public', async () => {
+    try {
+      const n = await db.asAnon((tx) => tx.value('select count(*)::int from app.domains where active'));
+      return { db: 'ok', domains: n };
+    } catch (e) {
+      if (e && e.code === '42501') throw new HttpError(503, 'the API database user cannot switch to the request roles: grant anon, authenticated and service_role to it (docs/deploy-checklist.md)');
+      if (e && (e.code === '42P01' || e.code === '3F000')) throw new HttpError(503, 'the database has no Cupel schema yet: migrations have not been applied');
+      throw e;
+    }
+  });
+
+  route('GET', '/config', 'public', async () => ({
+    paypal: paypal && paypal.configured ? { client_id: paypal.clientId, env: paypal.env } : null,
+    contact_email: config.contactEmail || null,
+  }));
+
+  route('GET', '/catalog', 'public', async () => db.asAnon((tx) => tx.value(`select json_build_object(
+    'domains', (select coalesce(json_agg(json_build_object('id', id, 'name', name, 'description', description, 'readiness', readiness,
+                'regulated', regulated, 'restrictions', restrictions, 'reassess_months', reassess_months) order by name), '[]') from app.domains where active),
+    'specialisations', (select coalesce(json_agg(json_build_object('id', id, 'domain_id', domain_id, 'name', name, 'competencies', competencies) order by name), '[]') from app.specialisations),
+    'templates', (select coalesce(json_agg(json_build_object('id', id, 'code', code, 'domain_id', domain_id, 'specialisation_id', specialisation_id,
+                'title', title, 'version', version, 'rubric', rubric, 'pass_rules', pass_rules) order by code), '[]') from app.assessment_templates where active)
+  )`)));
+
+  route('GET', '/verify/:code', 'public', async (ctx) => {
+    const code = v.passport(decodeURIComponent(ctx.params.code));
+    const agent = code.startsWith('CPA-');
+    const row = await db.asAnon((tx) => tx.value(agent
+      ? 'select row_to_json(x) from app.agent_passport_verifications x where public_code = $1::text'
+      : 'select row_to_json(x) from app.passport_verifications x where public_code = $1::text', [code]));
+    if (!row) throw new HttpError(404, 'no passport has that code');
+    return { kind: agent ? 'agent' : 'expert', passport: row };
+  });
+
+  // ===== signed-in: everyone =====
+  route('GET', '/me', 'user', (ctx) => asUser(ctx, (tx) => tx.value(`select json_build_object(
+    'profile', (select json_build_object('id', id, 'full_name', full_name, 'email', email, 'created_at', created_at) from app.profiles where id = app.uid()),
+    'roles', (select coalesce(json_agg(role order by role), '[]') from app.platform_roles where user_id = app.uid()),
+    'expert', (select row_to_json(e) from (select headline, links, hours_per_week, status, updated_at from app.expert_profiles where user_id = app.uid()) e),
+    'orgs', (select coalesce(json_agg(json_build_object('id', o.id, 'name', o.name, 'role', m.role) order by o.name), '[]')
+             from app.org_members m join app.organizations o on o.id = m.org_id where m.user_id = app.uid()),
+    'passports', (select coalesce(json_agg(json_build_object('code', p.public_code, 'domain', d.name, 'level', p.level, 'status', p.status,
+                  'issued_at', p.issued_at, 'expires_at', p.expires_at) order by p.issued_at desc), '[]')
+                  from app.passports p join app.domains d on d.id = p.domain_id where p.expert_id = app.uid()),
+    'reviews_pending', (select count(*)::int from app.review_assignments ra left join app.reviews r on r.review_assignment_id = ra.id
+                        where ra.reviewer_id = app.uid() and r.submitted_at is null),
+    'pods', (select count(*)::int from app.project_members where expert_id = app.uid())
+  )`)));
+
+  route('PATCH', '/me', 'user', async (ctx) => {
+    const name = v.str(ctx.body.full_name, 'full_name', 1, 200);
+    await asUser(ctx, (tx) => tx.rows('update app.profiles set full_name = $1::text where id = app.uid()', [name]));
+    return { ok: true };
+  });
+
+  // ===== experts =====
+  route('POST', '/expert/apply', 'user', async (ctx) => {
+    const b = ctx.body;
+    const headline = v.str(b.headline, 'headline', 3, 300);
+    const links = v.strArr(b.links, 'links', 5, 300);
+    const hours = v.optInt(b.hours_per_week, 'hours_per_week', 0, 80);
+    await asUser(ctx, (tx) => tx.value('select app.apply_as_expert($1::text, $2::text[], $3::int)', [headline, links, hours]));
+    return { ok: true };
+  });
+
+  route('GET', '/expert/assignments', 'user', (ctx) => asUser(ctx, (tx) => tx.value(`select coalesce(json_agg(x order by x.assigned_at desc), '[]') from (
+    select a.id, a.status, a.assigned_at, a.due_at, t.code, t.title, t.version, t.brief, t.rubric, d.name as domain,
+      (select row_to_json(s) from (select answers, links, submitted_at from app.submissions where assignment_id = a.id) s) as submission,
+      (select row_to_json(dc) from (select outcome, weighted_score, decided_at from app.decisions where assignment_id = a.id) dc) as decision,
+      (select public_code from app.passports where assignment_id = a.id) as passport_code
+    from app.assessment_assignments a join app.assessment_templates t on t.id = a.template_id join app.domains d on d.id = t.domain_id
+    where a.expert_id = app.uid()) x`)));
+
+  route('POST', '/expert/assignments/:id/submit', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'assignment');
+    const answers = v.obj(ctx.body.answers, 'answers', 150_000);
+    if (!Object.keys(answers).length || Object.values(answers).some((x) => typeof x !== 'string')) throw bad('answers must give text for each part');
+    if (Object.values(answers).every((x) => x.trim().length < 20)) throw bad('the answers are too short to review');
+    const links = v.strArr(ctx.body.links, 'links', 10, 500);
+    const decl = v.obj(ctx.body.declarations || {}, 'declarations', 2000);
+    if (decl.own_work !== true || decl.no_confidential !== true) throw bad('confirm the work is your own and contains no confidential material');
+    const sid = await asUser(ctx, (tx) => tx.value('select app.submit_assessment($1::uuid, $2::jsonb, $3::text[], $4::jsonb)', [id, J(answers), links, J(decl)]));
+    return { submission_id: sid };
+  });
+
+  route('GET', '/expert/projects', 'user', (ctx) => asUser(ctx, (tx) => tx.value(`select coalesce(json_agg(x order by x.created_at desc), '[]') from (
+    select p.id, p.title, p.kind, p.status, p.brief, p.created_at, m.role as my_role,
+      (select coalesce(json_agg(pod), '[]') from app.project_pod(p.id) pod) as pod,
+      (select coalesce(json_agg(dl order by dl.submitted_at desc), '[]') from (select id, title, summary, link, status, client_note, submitted_at, decided_at
+         from app.deliverables where project_id = p.id) dl) as deliverables
+    from app.project_members m join app.projects p on p.id = m.project_id where m.expert_id = app.uid()) x`)));
+
+  route('POST', '/projects/:id/deliverables', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'project');
+    const title = v.str(ctx.body.title, 'title', 3, 200);
+    const summary = v.str(ctx.body.summary, 'summary', 20, 8000);
+    const link = v.https(ctx.body.link, 'link');
+    return { deliverable_id: await asUser(ctx, (tx) => tx.value('select app.submit_deliverable($1::uuid, $2::text, $3::text, $4::text)', [id, title, summary, link])) };
+  });
+
+  // ===== reviewers (blind: no expert identity in the queue) =====
+  route('GET', '/reviewer/queue', 'user', (ctx) => asUser(ctx, (tx) => tx.value(`select coalesce(json_agg(x order by x.assigned_at), '[]') from (
+    select ra.id as review_assignment_id, ra.assigned_at, a.id as assignment_id, a.status as assignment_status,
+      t.code, t.title, t.version, t.brief, t.rubric, t.pass_rules, k.key, s.answers, s.links, s.submitted_at,
+      (select row_to_json(r) from (select scores, evidence, recommendation, submitted_at, updated_at from app.reviews where review_assignment_id = ra.id) r) as my_review,
+      case when app.i_submitted_review(a.id) then app.review_agreement(a.id) end as agreement
+    from app.review_assignments ra join app.assessment_assignments a on a.id = ra.assignment_id
+    join app.assessment_templates t on t.id = a.template_id
+    left join app.assessment_keys k on k.template_id = t.id
+    left join app.submissions s on s.assignment_id = a.id
+    where ra.reviewer_id = app.uid()) x`)));
+
+  route('POST', '/reviewer/reviews/:id', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'review assignment');
+    const scores = v.obj(ctx.body.scores, 'scores', 5000);
+    const evidence = v.obj(ctx.body.evidence || {}, 'evidence', 50_000);
+    const rec = ctx.body.recommendation === undefined || ctx.body.recommendation === null ? null : v.oneOf(ctx.body.recommendation, 'recommendation', ['pass', 'hold', 'fail']);
+    const submit = ctx.body.submit === undefined ? false : v.bool(ctx.body.submit, 'submit');
+    if (submit && !rec) throw bad('choose a recommendation before submitting');
+    const rid = await asUser(ctx, (tx) => tx.value('select app.save_review($1::uuid, $2::jsonb, $3::jsonb, $4::text, $5::boolean)', [id, J(scores), J(evidence), rec, submit]));
+    return { review_id: rid, submitted: submit };
+  });
+
+  // ===== administrators =====
+  route('GET', '/admin/overview', 'user', (ctx) => asUser(ctx, async (tx) => {
+    await requireAdmin(tx);
+    return tx.value(`select json_build_object(
+      'metrics', app.quality_metrics(),
+      'experts_by_status', (select coalesce(json_object_agg(status, n), '{}') from (select status, count(*)::int n from app.expert_profiles group by status) x),
+      'queue', json_build_object(
+        'applicants', (select count(*)::int from app.expert_profiles where status = 'applicant'),
+        'needs_reviewers', (select count(*)::int from app.assessment_assignments where status = 'submitted'),
+        'awaiting_decision', (select count(*)::int from app.assessment_assignments a where a.status = 'under_review' and (app.review_agreement(a.id) ->> 'complete')::boolean),
+        'needs_passport', (select count(*)::int from app.decisions d where d.outcome = 'pass' and not exists (select 1 from app.passports p where p.assignment_id = d.assignment_id)),
+        'projects_requested', (select count(*)::int from app.projects where status = 'requested'),
+        'deliverables_waiting', (select count(*)::int from app.deliverables where status = 'submitted'),
+        'unmatched_payments', (select count(*)::int from app.unmatched_payments where matched_invoice is null),
+        'agents_pending', (select count(*)::int from app.agents where status in ('registered', 'assessment_pending', 'under_evaluation'))))`);
+  }));
+
+  route('GET', '/admin/people', 'user', (ctx) => asUser(ctx, async (tx) => {
+    await requireAdmin(tx);
+    return tx.value(`select coalesce(json_agg(x order by x.created_at desc), '[]') from (
+      select p.id, p.full_name, p.email, p.created_at,
+        (select coalesce(json_agg(role order by role), '[]') from app.platform_roles r where r.user_id = p.id) as roles,
+        e.status as expert_status, e.headline, e.links, e.hours_per_week,
+        (select coalesce(json_agg(json_build_object('code', pp.public_code, 'level', pp.level, 'status', pp.status, 'domain_id', pp.domain_id, 'expires_at', pp.expires_at)), '[]')
+           from app.passports pp where pp.expert_id = p.id) as passports,
+        (select coalesce(json_agg(json_build_object('id', o.id, 'name', o.name, 'role', m.role)), '[]') from app.org_members m join app.organizations o on o.id = m.org_id where m.user_id = p.id) as orgs
+      from app.profiles p left join app.expert_profiles e on e.user_id = p.id order by p.created_at desc limit 500) x`);
+  }));
+
+  route('POST', '/admin/roles', 'user', async (ctx) => {
+    const user = v.uuid(ctx.body.user_id, 'user_id');
+    const role = v.oneOf(ctx.body.role, 'role', ['admin', 'reviewer']);
+    const action = v.oneOf(ctx.body.action || 'grant', 'action', ['grant', 'revoke']);
+    await asUser(ctx, (tx) => tx.value(`select app.${action === 'grant' ? 'grant_role' : 'revoke_role'}($1::uuid, $2::text)`, [user, role]));
+    return { ok: true };
+  });
+
+  route('GET', '/admin/assignments', 'user', (ctx) => asUser(ctx, async (tx) => {
+    await requireAdmin(tx);
+    return tx.value(`select coalesce(json_agg(x order by x.assigned_at desc), '[]') from (
+      select a.id, a.status, a.assigned_at, a.due_at, a.expert_id, pe.full_name as expert_name, t.id as template_id, t.code, t.title, t.rubric, t.pass_rules,
+        s.submitted_at, s.answers, s.links,
+        (select coalesce(json_agg(json_build_object('review_assignment_id', ra.id, 'reviewer_id', ra.reviewer_id, 'reviewer_name', pr.full_name,
+            'scores', r.scores, 'evidence', r.evidence, 'recommendation', r.recommendation, 'submitted_at', r.submitted_at) order by ra.assigned_at), '[]')
+          from app.review_assignments ra join app.profiles pr on pr.id = ra.reviewer_id left join app.reviews r on r.review_assignment_id = ra.id
+          where ra.assignment_id = a.id) as reviews,
+        case when a.status in ('under_review', 'decided') then app.review_agreement(a.id) end as agreement,
+        (select row_to_json(j) from (select scores, notes, decided_at from app.adjudications where assignment_id = a.id) j) as adjudication,
+        (select row_to_json(dc) from (select outcome, weighted_score, decided_at from app.decisions where assignment_id = a.id) dc) as decision,
+        (select public_code from app.passports where assignment_id = a.id) as passport_code
+      from app.assessment_assignments a join app.assessment_templates t on t.id = a.template_id join app.profiles pe on pe.id = a.expert_id
+      left join app.submissions s on s.assignment_id = a.id order by a.assigned_at desc limit 300) x`);
+  }));
+
+  route('POST', '/admin/assignments', 'user', async (ctx) => {
+    const expert = v.uuid(ctx.body.expert_id, 'expert_id');
+    const template = v.uuid(ctx.body.template_id, 'template_id');
+    const due = v.optTimestamp(ctx.body.due_at, 'due_at');
+    return { assignment_id: await asUser(ctx, (tx) => tx.value('select app.assign_assessment($1::uuid, $2::uuid, $3::timestamptz)', [expert, template, due])) };
+  });
+
+  route('POST', '/admin/assignments/:id/reviewers', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'assignment');
+    const r1 = v.uuid(ctx.body.reviewer_1, 'reviewer_1');
+    const r2 = v.uuid(ctx.body.reviewer_2, 'reviewer_2');
+    await asUser(ctx, (tx) => tx.value('select app.assign_reviewers($1::uuid, $2::uuid, $3::uuid)', [id, r1, r2]));
+    return { ok: true };
+  });
+
+  route('POST', '/admin/assignments/:id/adjudicate', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'assignment');
+    const scores = v.obj(ctx.body.scores, 'scores', 5000);
+    const notes = v.str(ctx.body.notes, 'notes', 20, 5000);
+    await asUser(ctx, (tx) => tx.value('select app.adjudicate($1::uuid, $2::jsonb, $3::text)', [id, J(scores), notes]));
+    return { ok: true };
+  });
+
+  route('POST', '/admin/assignments/:id/decide', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'assignment');
+    return { outcome: await asUser(ctx, (tx) => tx.value('select app.decide_assessment($1::uuid)', [id])) };
+  });
+
+  route('POST', '/admin/assignments/:id/passport', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'assignment');
+    return { code: await asUser(ctx, (tx) => tx.value('select app.issue_passport($1::uuid)', [id])) };
+  });
+
+  route('POST', '/admin/passports/:code/status', 'user', async (ctx) => {
+    const code = v.passport(ctx.params.code);
+    if (code.startsWith('CPA-')) throw bad('use the agent passport endpoint for CPA codes');
+    const status = v.oneOf(ctx.body.status, 'status', ['active', 'suspended', 'revoked']);
+    const reason = v.str(ctx.body.reason, 'reason', 10, 1000);
+    await asUser(ctx, (tx) => tx.value('select app.set_passport_status($1::text, $2::text, $3::text)', [code, status, reason]));
+    return { ok: true };
+  });
+
+  route('GET', '/admin/audit', 'user', (ctx) => asUser(ctx, async (tx) => {
+    await requireAdmin(tx);
+    const limit = v.optInt(ctx.query.limit, 'limit', 1, 500) || 150;
+    return tx.value(`select coalesce(json_agg(x order by x.id desc), '[]') from (
+      select a.id, a.at, a.action, a.entity, a.entity_id, a.detail, p.full_name as actor_name
+      from app.audit_log a left join app.profiles p on p.id = a.actor order by a.id desc limit $1::int) x`, [limit]);
+  }));
+
+  const orgSql = (filter) => `select coalesce(json_agg(o order by o.name), '[]') from (
+    select org.id, org.name, org.created_at, (select role from app.org_members where org_id = org.id and user_id = app.uid()) as my_role,
+      (select coalesce(json_agg(x), '[]') from app.org_member_list(org.id) x) as members,
+      (select coalesce(json_agg(pj order by pj.created_at desc), '[]') from (
+         select p.id, p.title, p.kind, p.status, p.brief, p.created_at,
+           (select coalesce(json_agg(q order by q.created_at desc), '[]') from (select id, scope, amount_cents, currency, valid_until::text as valid_until,
+              status, created_at, decided_at from app.quotes where project_id = p.id) q) as quotes,
+           (select coalesce(json_agg(pod), '[]') from app.project_pod(p.id) pod) as pod,
+           (select coalesce(json_agg(dl order by dl.submitted_at desc), '[]') from (select id, title, summary, link, status, client_note, submitted_at, decided_at
+              from app.deliverables where project_id = p.id) dl) as deliverables
+         from app.projects p where p.org_id = org.id) pj) as projects,
+      (select coalesce(json_agg(iv order by iv.created_at desc), '[]') from (
+         select i.number, i.amount_cents, i.currency, i.status, i.created_at, i.project_id,
+           (select coalesce(json_agg(json_build_object('provider', pay.provider, 'provider_ref', pay.provider_ref, 'status', pay.status, 'verified_at', pay.verified_at)), '[]')
+              from app.payments pay where pay.invoice_id = i.id) as payments
+         from app.invoices i where i.org_id = org.id) iv) as invoices
+    from app.organizations org ${filter}) o`;
+
+  route('GET', '/admin/clients', 'user', (ctx) => asUser(ctx, async (tx) => { await requireAdmin(tx); return tx.value(orgSql('')); }));
+
+  route('POST', '/admin/projects/:id/quote', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'project');
+    const scope = v.str(ctx.body.scope, 'scope', 20, 4000);
+    const cents = v.cents(ctx.body.amount_cents, 'amount_cents');
+    const currency = v.currency(ctx.body.currency);
+    const until = v.date(ctx.body.valid_until, 'valid_until');
+    return { quote_id: await asUser(ctx, (tx) => tx.value('select app.propose_quote($1::uuid, $2::text, $3::bigint, $4::text, $5::date)', [id, scope, cents, currency, until])) };
+  });
+
+  route('POST', '/admin/projects/:id/staff', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'project');
+    const expert = v.uuid(ctx.body.expert_id, 'expert_id');
+    const role = v.oneOf(ctx.body.role || 'expert', 'role', ['lead', 'expert']);
+    await asUser(ctx, (tx) => tx.value('select app.assign_to_project($1::uuid, $2::uuid, $3::text)', [id, expert, role]));
+    return { ok: true };
+  });
+
+  route('POST', '/admin/projects/:id/unstaff', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'project');
+    const expert = v.uuid(ctx.body.expert_id, 'expert_id');
+    await asUser(ctx, (tx) => tx.value('select app.remove_from_project($1::uuid, $2::uuid)', [id, expert]));
+    return { ok: true };
+  });
+
+  route('POST', '/admin/projects/:id/status', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'project');
+    const status = v.oneOf(ctx.body.status, 'status', ['active', 'delivered', 'closed']);
+    await asUser(ctx, (tx) => tx.value('select app.set_project_status($1::uuid, $2::text)', [id, status]));
+    return { ok: true };
+  });
+
+  route('POST', '/admin/invoices', 'user', async (ctx) => {
+    const org = v.uuid(ctx.body.org_id, 'org_id');
+    const project = ctx.body.project_id ? v.uuid(ctx.body.project_id, 'project_id') : null;
+    const number = v.invoice(ctx.body.number);
+    const cents = v.cents(ctx.body.amount_cents, 'amount_cents');
+    const currency = v.currency(ctx.body.currency);
+    return { invoice_id: await asUser(ctx, (tx) => tx.value('select app.create_invoice($1::uuid, $2::uuid, $3::text, $4::bigint, $5::text)', [org, project, number, cents, currency])) };
+  });
+
+  route('POST', '/admin/invoices/:number/void', 'user', async (ctx) => {
+    const number = v.invoice(ctx.params.number);
+    const reason = v.str(ctx.body.reason, 'reason', 10, 1000);
+    await asUser(ctx, (tx) => tx.value('select app.void_invoice($1::text, $2::text)', [number, reason]));
+    return { ok: true };
+  });
+
+  route('GET', '/admin/payments', 'user', (ctx) => asUser(ctx, async (tx) => {
+    await requireAdmin(tx);
+    return tx.value(`select json_build_object(
+      'payments', (select coalesce(json_agg(x order by x.verified_at desc), '[]') from (
+          select pay.provider, pay.provider_ref, pay.amount_cents, pay.currency, pay.status, pay.verified_at, i.number as invoice, o.name as org
+          from app.payments pay join app.invoices i on i.id = pay.invoice_id join app.organizations o on o.id = i.org_id) x),
+      'unmatched', (select coalesce(json_agg(u order by u.received_at desc), '[]') from (
+          select provider_ref, amount_cents, currency, payer_email, received_at, matched_invoice from app.unmatched_payments) u))`);
+  }));
+
+  // match a provider payment to an invoice: PayPal is asked again, server-side, before anything is recorded
+  route('POST', '/admin/payments/reconcile', 'user', async (ctx) => {
+    const number = v.invoice(ctx.body.invoice_number);
+    const captureId = v.str(ctx.body.capture_id, 'capture_id', 8, 40).toUpperCase();
+    await asUser(ctx, requireAdmin);
+    if (!paypal || !paypal.configured) throw new HttpError(503, 'PayPal is not configured on the server');
+    const cap = await paypal.getCapture(captureId);
+    if (!cap || cap.status !== 'COMPLETED') throw bad('PayPal does not report this capture as completed');
+    await recordPayment(number, cap, { source: 'admin_reconcile', capture: cap }, ctx.user.sub);
+    return { status: 'paid' };
+  });
+
+  route('GET', '/admin/metrics', 'user', (ctx) => asUser(ctx, async (tx) => { await requireAdmin(tx); return tx.value('select app.quality_metrics()'); }));
+
+  // ===== clients =====
+  route('POST', '/orgs', 'user', async (ctx) => {
+    const name = v.str(ctx.body.name, 'name', 2, 200);
+    return { org_id: await asUser(ctx, (tx) => tx.value('select app.create_organization($1::text)', [name])) };
+  });
+
+  route('GET', '/client', 'user', (ctx) => asUser(ctx, (tx) => tx.value(orgSql('where exists (select 1 from app.org_members m where m.org_id = org.id and m.user_id = app.uid())'))));
+
+  route('POST', '/client/orgs/:id/members', 'user', async (ctx) => {
+    const org = v.uuid(ctx.params.id, 'organisation');
+    const email = v.str(ctx.body.email, 'email', 3, 200);
+    const role = v.oneOf(ctx.body.role || 'member', 'role', ['owner', 'member']);
+    return { user_id: await asUser(ctx, (tx) => tx.value('select app.add_org_member_by_email($1::uuid, $2::text, $3::text)', [org, email, role])) };
+  });
+
+  route('POST', '/client/orgs/:id/projects', 'user', async (ctx) => {
+    const org = v.uuid(ctx.params.id, 'organisation');
+    const title = v.str(ctx.body.title, 'title', 3, 200);
+    const kind = v.oneOf(ctx.body.kind, 'kind', ['audit', 'pilot']);
+    const brief = v.str(ctx.body.brief, 'brief', 30, 8000);
+    return { project_id: await asUser(ctx, (tx) => tx.value('select app.request_project_with_brief($1::uuid, $2::text, $3::text, $4::text)', [org, title, kind, brief])) };
+  });
+
+  route('POST', '/client/quotes/:id/decision', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'quote');
+    const accept = v.bool(ctx.body.accept, 'accept');
+    await asUser(ctx, (tx) => tx.value('select app.decide_quote($1::uuid, $2::boolean)', [id, accept]));
+    return { ok: true };
+  });
+
+  route('POST', '/client/deliverables/:id/decision', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'deliverable');
+    const accept = v.bool(ctx.body.accept, 'accept');
+    const note = v.optStr(ctx.body.note, 'note', 4000);
+    await asUser(ctx, (tx) => tx.value('select app.decide_deliverable($1::uuid, $2::boolean, $3::text)', [id, accept, note]));
+    return { ok: true };
+  });
+
+  route('POST', '/client/projects/:id/sign-off', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'project');
+    await asUser(ctx, (tx) => tx.value("select app.set_project_status($1::uuid, 'accepted')", [id]));
+    return { ok: true };
+  });
+
+  async function payableInvoice(ctx) {
+    const number = v.invoice(ctx.params.number);
+    const inv = await asUser(ctx, (tx) => tx.one('select number, amount_cents::text as amount_cents, currency, status from app.invoices where number = $1::text', [number]));
+    if (!inv) throw new HttpError(404, 'invoice not found');
+    if (inv.status !== 'issued') throw bad('this invoice is not awaiting payment');
+    if (!paypal || !paypal.configured) throw new HttpError(503, 'online payment is not switched on yet: contact Cupel to pay this invoice');
+    return { ...inv, amount_cents: Number(inv.amount_cents) };
+  }
+
+  route('POST', '/client/invoices/:number/paypal/order', 'user', async (ctx) => {
+    const inv = await payableInvoice(ctx);
+    const order = await paypal.createOrder({ invoiceNumber: inv.number, amountCents: inv.amount_cents, currency: inv.currency, description: `Cupel invoice ${inv.number}` });
+    return { order_id: order.id };
+  });
+
+  route('POST', '/client/invoices/:number/paypal/capture', 'user', async (ctx) => {
+    const inv = await payableInvoice(ctx);
+    const orderId = v.str(ctx.body.order_id, 'order_id', 8, 40);
+    const { capture } = await paypal.captureOrder(orderId);
+    if (!capture || capture.invoice_id !== inv.number) throw bad('this PayPal payment does not belong to that invoice');
+    if (capture.status !== 'COMPLETED') return { status: 'pending', message: 'PayPal has not completed this payment yet. The invoice updates when PayPal confirms it.' };
+    await recordPayment(inv.number, capture, { source: 'capture', order_id: orderId, capture });
+    return { status: 'paid' };
+  });
+
+  // ===== AgentTrust =====
+  route('GET', '/agents', 'user', (ctx) => asUser(ctx, (tx) => tx.value(`select coalesce(json_agg(ag order by ag.created_at desc), '[]') from (
+    select a.id, a.name, a.description, a.status, a.risk_class, a.owner_verified_at, a.created_at, a.owner_org_id, o.name as owner_org,
+      app.is_org_member(a.owner_org_id) as mine,
+      (select coalesce(json_agg(vv order by vv.created_at desc), '[]') from (
+         select v.id, v.label, v.model, v.model_version, v.framework, v.runtime, v.tools, v.permissions, v.capabilities, v.endpoint, v.config_hash, v.created_at,
+           (select row_to_json(sr) from (select risk_class, passed, findings, reviewed_at from app.agent_security_reviews where agent_version_id = v.id) sr) as security_review,
+           (select coalesce(json_agg(rs), '[]') from (select capability, count(*)::int as runs, count(*) filter (where passed)::int as passes
+              from app.agent_runs where agent_version_id = v.id group by capability) rs) as run_summary,
+           (select coalesce(json_agg(ap), '[]') from (select capability, admin_id, approved_at from app.agent_approvals where agent_version_id = v.id) ap) as approvals,
+           (select coalesce(json_agg(pp order by pp.issued_at desc), '[]') from (select public_code, capability, status, evidence, limitations, issued_at, expires_at, status_reason
+              from app.agent_passports where agent_version_id = v.id) pp) as passports
+         from app.agent_versions v where v.agent_id = a.id) vv) as versions,
+      (select coalesce(json_agg(ic order by ic.reported_at desc), '[]') from (select id, severity, description, status, reported_at from app.agent_incidents where agent_id = a.id) ic) as incidents
+    from app.agents a left join app.organizations o on o.id = a.owner_org_id) ag`)));
+
+  route('GET', '/agents/categories', 'public', async () => db.asAnon((tx) => tx.value("select coalesce(json_agg(json_build_object('id', id, 'name', name) order by name), '[]') from app.agent_capability_categories")));
+
+  route('POST', '/client/orgs/:id/agents', 'user', async (ctx) => {
+    const org = v.uuid(ctx.params.id, 'organisation');
+    const name = v.str(ctx.body.name, 'name', 1, 120);
+    const description = v.optStr(ctx.body.description, 'description', 2000) || '';
+    return { agent_id: await asUser(ctx, (tx) => tx.value('select app.register_agent($1::uuid, $2::text, $3::text, app.uid())', [org, name, description])) };
+  });
+
+  route('POST', '/agents/:id/versions', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'agent');
+    const b = ctx.body;
+    const args = [id, v.str(b.label, 'label', 1, 60), v.optStr(b.model, 'model', 120), v.optStr(b.model_version, 'model_version', 120),
+      v.optStr(b.framework, 'framework', 120), v.optStr(b.runtime, 'runtime', 120), J(b.tools === undefined ? [] : v.any(b.tools, 'tools', 20_000)),
+      J(b.permissions === undefined ? {} : v.obj(b.permissions, 'permissions', 20_000)), v.strArr(b.capabilities, 'capabilities', 12, 60), v.https(b.endpoint, 'endpoint')];
+    if (!args[8].length) throw bad('declare at least one capability');
+    return { version_id: await asUser(ctx, (tx) => tx.value('select app.add_agent_version($1::uuid, $2::text, $3::text, $4::text, $5::text, $6::text, $7::jsonb, $8::jsonb, $9::text[], $10::text)', args)) };
+  });
+
+  route('POST', '/agents/:id/stop', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'agent');
+    const reason = v.str(ctx.body.reason, 'reason', 5, 1000);
+    await asUser(ctx, (tx) => tx.value('select app.emergency_stop($1::uuid, $2::text)', [id, reason]));
+    return { ok: true };
+  });
+
+  route('POST', '/agents/:id/incidents', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'agent');
+    const severity = v.oneOf(ctx.body.severity, 'severity', ['low', 'moderate', 'high', 'critical']);
+    const description = v.str(ctx.body.description, 'description', 10, 4000);
+    return { incident_id: await asUser(ctx, (tx) => tx.value('select app.record_agent_incident($1::uuid, $2::text, $3::text)', [id, severity, description])) };
+  });
+
+  route('POST', '/admin/agents/:id/ownership', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'agent');
+    const evidence = v.str(ctx.body.evidence, 'evidence', 10, 2000);
+    await asUser(ctx, (tx) => tx.value('select app.verify_agent_ownership($1::uuid, $2::text)', [id, evidence]));
+    return { ok: true };
+  });
+
+  route('POST', '/eval/versions/:id/runs', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'version');
+    const b = ctx.body;
+    const args = [id, v.str(b.capability, 'capability', 2, 60), v.str(b.suite, 'suite', 1, 120), J(v.any(b.inputs, 'inputs')), J(v.any(b.expected, 'expected')),
+      J(v.any(b.outputs, 'outputs')), J(b.trace === undefined ? {} : v.any(b.trace, 'trace', 200_000)), J(v.obj(b.environment, 'environment', 10_000)), v.bool(b.passed, 'passed'),
+      v.optInt(b.duration_ms, 'duration_ms', 0, 86_400_000), v.optInt(b.cost_cents, 'cost_cents', 0, 10_000_000), v.optInt(b.tokens, 'tokens', 0, 100_000_000)];
+    return { run_id: await asUser(ctx, (tx) => tx.value('select app.record_agent_run($1::uuid, $2::text, $3::text, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::boolean, $10::int, $11::int, $12::int)', args)) };
+  });
+
+  route('POST', '/eval/versions/:id/security-review', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'version');
+    const findings = v.any(ctx.body.findings, 'findings', 50_000);
+    const risk = v.oneOf(ctx.body.risk_class, 'risk_class', ['low', 'moderate', 'high', 'critical']);
+    const passed = v.bool(ctx.body.passed, 'passed');
+    await asUser(ctx, (tx) => tx.value('select app.record_agent_security_review($1::uuid, $2::jsonb, $3::text, $4::boolean)', [id, J(findings), risk, passed]));
+    return { ok: true };
+  });
+
+  route('POST', '/admin/versions/:id/approve', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'version');
+    const capability = v.str(ctx.body.capability, 'capability', 2, 60);
+    const limitations = v.str(ctx.body.limitations, 'limitations', 10, 4000);
+    const out = await asUser(ctx, (tx) => tx.value('select app.approve_agent_passport($1::uuid, $2::text, $3::text)', [id, capability, limitations]));
+    return out && out.startsWith('CPA-') ? { code: out } : { status: out };
+  });
+
+  route('POST', '/admin/agent-passports/:code/status', 'user', async (ctx) => {
+    const code = v.passport(ctx.params.code);
+    if (!code.startsWith('CPA-')) throw bad('use the expert passport endpoint for CP codes');
+    const status = v.oneOf(ctx.body.status, 'status', ['verified', 'conditionally_verified', 'restricted', 'suspended', 'revoked']);
+    const reason = v.str(ctx.body.reason, 'reason', 10, 1000);
+    await asUser(ctx, (tx) => tx.value('select app.set_agent_passport_status($1::text, $2::text, $3::text)', [code, status, reason]));
+    return { ok: true };
+  });
+
+  // ===== PayPal webhook: nothing is recorded unless PayPal verifies the signature =====
+  route('POST', '/paypal/webhook', 'public', async (ctx) => {
+    if (!paypal || !paypal.webhookConfigured) throw new HttpError(503, 'webhook not configured');
+    let event; try { event = JSON.parse(ctx.rawBody); } catch { throw bad('invalid JSON'); }
+    if (!event || typeof event.event_type !== 'string') throw bad('not a PayPal event');
+    const ok = await paypal.verifyWebhook(ctx.headers, ctx.rawBody);
+    if (!ok) throw bad('signature verification failed');
+    const res = event.resource || {};
+    if (event.event_type === 'PAYMENT.CAPTURE.COMPLETED') {
+      const cap = readCapture(res);
+      if (!cap || !cap.id || cap.status !== 'COMPLETED') return { received: true, recorded: false };
+      const raw = { source: 'webhook', event_id: event.id, capture: cap };
+      if (cap.invoice_id) {
+        try { await recordPayment(cap.invoice_id, cap, raw); return { received: true, recorded: 'invoice' }; }
+        catch (e) { if (e.code !== 'P0001') throw e; log.warn && log.warn('payment not matched to invoice:', e.message); }
+      }
+      const payer = (res.payer && res.payer.email_address) || null;
+      await db.asService((tx) => tx.value('select app.record_unmatched_payment($1::text, $2::bigint, $3::text, $4::text, $5::jsonb)',
+        [cap.id, cap.amount_cents, cap.currency, payer, J(raw)]));
+      return { received: true, recorded: 'unmatched' };
+    }
+    if (event.event_type === 'PAYMENT.CAPTURE.REFUNDED') {
+      const up = (res.links || []).find((l) => l && l.rel === 'up' && /\/captures\/[A-Z0-9-]+$/.test(String(l.href || '')));
+      if (!up || !res.amount) return { received: true, recorded: false };
+      const captureId = String(up.href).split('/').pop();
+      const out = await db.asService((tx) => tx.value('select app.record_verified_refund($1::text, $2::text, $3::bigint, $4::text)',
+        [captureId, String(res.id || ''), toCents(res.amount.value), String(res.amount.currency_code || '')]));
+      return { received: true, recorded: out };
+    }
+    return { received: true, recorded: false };
+  });
+
+  // ---------- dispatch ----------
+  function mapError(e) {
+    if (e && e.expose) return { status: e.status || 400, body: { error: e.message } };
+    if (e && e.code === 'P0001') {
+      const m = e.message;
+      const status = /not found/i.test(m) ? 404 : /administrator|owner can|evaluator|not permitted|not a member|project pod can|members of the owning|owning organisation can/i.test(m) ? 403 : 400;
+      return { status, body: { error: m } };
+    }
+    const known = { '23505': [409, 'that already exists'], '23514': [400, 'a value is outside the allowed range'], '23503': [400, 'a referenced record does not exist'],
+      '22P02': [400, 'a value has the wrong format'], '22001': [400, 'a value is too long'], '23502': [400, 'a required value is missing'], '42501': [403, 'not permitted'],
+      '22007': [400, 'a date has the wrong format'], '22008': [400, 'a date is out of range'] };
+    if (e && known[e.code]) return { status: known[e.code][0], body: { error: known[e.code][1] } };
+    if (e && e.paypal) { log.error && log.error('paypal error', e.message, JSON.stringify(e.paypal).slice(0, 500)); return { status: 502, body: { error: 'PayPal could not complete the request. Try again or contact Cupel.' } }; }
+    log.error && log.error('api error', e && e.stack ? e.stack : e);
+    return { status: 500, body: { error: 'something went wrong on the server' } };
+  }
+
+  return {
+    routes: () => routes.map((r) => `${r.method} ${r.re.source}`),
+    async handle({ method, path, query = {}, headers = {}, rawBody = '', user = null }) {
+      try {
+        const [rawPath, qs] = String(path || '').split('?');
+        if (qs) query = { ...Object.fromEntries(new URLSearchParams(qs)), ...(query || {}) };
+        const p = ('/' + rawPath.replace(/^\/+/, '')).replace(/\/+$/, '') || '/';
+        let match = null; let allowed = false;
+        for (const r of routes) {
+          const m = r.re.exec(p); if (!m) continue; allowed = true;
+          if (r.method === method) { match = { r, params: m.groups || {} }; break; }
+        }
+        if (!match) return allowed ? { status: 405, body: { error: 'method not allowed' } } : { status: 404, body: { error: 'no such endpoint' } };
+        if (rawBody && rawBody.length > MAX_BODY) return { status: 413, body: { error: 'request too large' } };
+
+        let who = null;
+        if (user && typeof user.sub === 'string' && UUID.test(user.sub) && typeof user.email === 'string' && user.email.includes('@')) {
+          who = { sub: user.sub.toLowerCase(), email: user.email.toLowerCase(), name: String((user.user_metadata && user.user_metadata.full_name) || '').slice(0, 200) };
+        }
+        if (match.r.access === 'user' && !who) return { status: 401, body: { error: 'sign in required' } };
+        if (who) await ensureProfile(who);
+
+        let body = {};
+        if (method !== 'GET' && rawBody && match.r.method !== 'GET' && p !== '/paypal/webhook') {
+          try { body = JSON.parse(rawBody); } catch { return { status: 400, body: { error: 'the request body must be JSON' } }; }
+          if (!body || typeof body !== 'object' || Array.isArray(body)) return { status: 400, body: { error: 'the request body must be a JSON object' } };
+        }
+        const lower = {}; for (const [k, val] of Object.entries(headers || {})) lower[k.toLowerCase()] = val;
+        const out = await match.r.handler({ user: who, body, query: query || {}, params: match.params, headers: lower, rawBody });
+        return { status: 200, body: out === undefined ? { ok: true } : out };
+      } catch (e) {
+        return mapError(e);
+      }
+    },
+  };
+}

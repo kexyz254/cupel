@@ -1,0 +1,84 @@
+// Local stand-in for Netlify, for development and browser tests only. Never deployed.
+//   static files from dist/netlify with the headers from _headers (CSP included)
+//   /api/*               -> the real API (server/api.mjs) on the local PostgreSQL database
+//   /.netlify/identity/* -> a small in-memory imitation of Netlify Identity (GoTrue) that "sends" emails to /__test/emails
+// Usage: node test/devserver.mjs [port] [database] [--reset]
+import http from 'node:http';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { randomUUID, randomBytes } from 'node:crypto';
+import { connect } from './lib/pgwire.mjs';
+import { createApi } from '../server/api.mjs';
+import { makeDb } from '../server/db.mjs';
+
+const PORT = Number(process.argv[2] || 8790); const DB = process.argv[3] || 'cupel_dev';
+const ROOT = new URL('..', import.meta.url).pathname; const STATIC = ROOT + 'dist/netlify/';
+if (process.argv.includes('--reset')) {
+  const psql = (a) => execFileSync('psql', ['-h', '/tmp', '-p', '5433', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-q', ...a], { stdio: ['ignore', 'pipe', 'pipe'] });
+  psql(['-d', 'postgres', '-c', `drop database if exists ${DB}`, '-c', `create database ${DB}`]);
+  for (const f of readdirSync(ROOT + 'netlify/database/migrations').sort()) psql(['-d', DB, '-f', ROOT + 'netlify/database/migrations/' + f]);
+}
+const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(',') }, log: { error: (...a) => console.error(...a), warn() {} } });
+
+// headers per path, parsed the way Netlify reads _headers (exact paths and trailing /* wildcards)
+const blocks = []; let cur = null;
+for (const line of readFileSync(STATIC + '_headers', 'utf8').split('\n')) {
+  if (line && !line.startsWith(' ')) { cur = { path: line.trim(), headers: [] }; blocks.push(cur); }
+  else if (line.trim()) { const i = line.indexOf(':'); cur.headers.push([line.slice(0, i).trim(), line.slice(i + 1).trim().replace('; upgrade-insecure-requests', '')]); }
+}
+const headersFor = (p) => blocks.filter((b) => b.path === p || (b.path.endsWith('/*') && (p + '/').startsWith(b.path.slice(0, -1)))).flatMap((b) => b.headers);
+
+// ---- imitation Identity ----
+const users = new Map(); const tokens = new Map(); const refresh = new Map(); const codes = new Map(); const emails = [];
+const issue = (u) => { const at = randomBytes(18).toString('hex'); const rt = randomBytes(18).toString('hex'); tokens.set(at, { id: u.id, exp: Date.now() + 3600e3 }); refresh.set(rt, u.id); return { access_token: at, token_type: 'bearer', expires_in: 3600, refresh_token: rt }; };
+const mail = (u, type) => { const t = randomBytes(12).toString('hex'); codes.set(t, { id: u.id, type }); emails.push({ to: u.email, type, token: t, link: `/#${type === 'signup' ? 'confirmation' : type}_token=${t}` }); };
+const userJson = (u) => ({ id: u.id, email: u.email, confirmed_at: u.confirmed ? new Date().toISOString() : null, user_metadata: { full_name: u.name }, app_metadata: { provider: 'email' } });
+const bearer = (req) => { const m = /^Bearer (\w+)$/.exec(req.headers.authorization || ''); const t = m && tokens.get(m[1]); return t && t.exp > Date.now() ? [...users.values()].find((u) => u.id === t.id) : null; };
+async function identity(req, res, path, body) {
+  const send = (s, o) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+  const byEmail = (e) => users.get(String(e || '').toLowerCase());
+  if (req.method === 'POST' && path === '/signup') {
+    const b = JSON.parse(body || '{}'); const email = String(b.email || '').toLowerCase();
+    if (byEmail(email)) return send(400, { msg: 'A user with this email address has already been registered' });
+    if (String(b.password || '').length < 6) return send(422, { msg: 'Password should be at least 6 characters' });
+    const u = { id: randomUUID(), email, password: b.password, name: (b.data && b.data.full_name) || '', confirmed: false }; users.set(email, u); mail(u, 'signup'); return send(200, userJson(u));
+  }
+  if (req.method === 'POST' && path === '/verify') {
+    const b = JSON.parse(body || '{}'); const c = codes.get(b.token); if (!c) return send(404, { msg: 'User not found' });
+    const u = [...users.values()].find((x) => x.id === c.id); codes.delete(b.token); u.confirmed = true; if (b.password) u.password = b.password; return send(200, issue(u));
+  }
+  if (req.method === 'POST' && path === '/token') {
+    const p = new URLSearchParams(body);
+    if (p.get('grant_type') === 'password') {
+      const u = byEmail(p.get('username')); if (!u || u.password !== p.get('password')) return send(400, { error: 'invalid_grant', error_description: 'No user found with that email, or password invalid.' });
+      if (!u.confirmed) return send(400, { error: 'invalid_grant', error_description: 'Email not confirmed' }); return send(200, issue(u));
+    }
+    if (p.get('grant_type') === 'refresh_token') { const id = refresh.get(p.get('refresh_token')); const u = [...users.values()].find((x) => x.id === id); return u ? send(200, issue(u)) : send(400, { error: 'invalid_grant', error_description: 'Invalid Refresh Token' }); }
+    return send(400, { error: 'unsupported_grant_type' });
+  }
+  if (req.method === 'POST' && path === '/recover') { const u = byEmail(JSON.parse(body || '{}').email); if (u) mail(u, 'recovery'); return send(200, {}); }
+  if (path === '/user') { const u = bearer(req); if (!u) return send(401, { msg: 'Invalid token' }); if (req.method === 'PUT') { const b = JSON.parse(body || '{}'); if (b.password) u.password = b.password; } return send(200, userJson(u)); }
+  if (req.method === 'POST' && path === '/logout') { res.writeHead(204); return res.end(); }
+  return send(404, { msg: 'not found' });
+}
+
+const TYPES = { html: 'text/html; charset=utf-8', txt: 'text/plain', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' };
+http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost'); const path = url.pathname;
+  let body = ''; for await (const c of req) body += c;
+  try {
+    if (path.startsWith('/.netlify/identity')) return identity(req, res, path.replace('/.netlify/identity', ''), body);
+    if (path === '/__test/emails') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(emails)); }
+    if (path.startsWith('/api/')) {
+      const u = bearer(req);
+      const out = await api.handle({ method: req.method, path: path.slice(4), query: Object.fromEntries(url.searchParams), headers: req.headers, rawBody: body, user: u ? { sub: u.id, email: u.email, user_metadata: { full_name: u.name } } : null });
+      res.writeHead(out.status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); return res.end(JSON.stringify(out.body));
+    }
+    if (req.method === 'POST' && path === '/') { res.writeHead(200); return res.end('ok'); } // Netlify Forms stand-in
+    let file = path === '/' ? 'index.html' : path.replace(/^\//, '');
+    if (path === '/app' || path === '/verify' || path.startsWith('/verify/')) file = 'app.html';
+    if (file.includes('..') || !existsSync(STATIC + file)) { res.writeHead(404, { 'content-type': 'text/html', ...Object.fromEntries(headersFor('/404.html')) }); return res.end(readFileSync(STATIC + '404.html')); }
+    const hs = Object.fromEntries(headersFor(path));
+    res.writeHead(200, { 'content-type': TYPES[file.split('.').pop()] || 'application/octet-stream', ...hs }); res.end(readFileSync(STATIC + file));
+  } catch (e) { console.error(e); res.writeHead(500); res.end('dev server error'); }
+}).listen(PORT, '127.0.0.1', () => console.log(`cupel dev server on http://127.0.0.1:${PORT} (database ${DB})`));

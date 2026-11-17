@@ -1,0 +1,46 @@
+psql:db/migrations/0003_api_support.sql:378: NOTICE:  role "postgres" has already been granted membership in role "anon" by role "postgres"
+psql:db/migrations/0003_api_support.sql:378: NOTICE:  role "postgres" has already been granted membership in role "authenticated" by role "postgres"
+psql:db/migrations/0003_api_support.sql:378: NOTICE:  role "postgres" has already been granted membership in role "service_role" by role "postgres"
+PASS: only an administrator can assign an assessment
+PASS: administrator assigned two assessments
+PASS: expert reads public briefs and rubrics but no answer keys
+PASS: expert cannot change their own verification status
+PASS: expert cannot submit another expert's assessment
+PASS: expert submitted their assessment
+PASS: two different reviewers are required
+PASS: only people with the reviewer role can review
+PASS: two reviewers assigned
+PASS: reviewer one reads only their template's key, incomplete scores are refused, draft saved
+PASS: blind review: reviewer two cannot see reviewer one's unsubmitted scores
+PASS: a submitted review cannot be changed
+PASS: scores become visible only after a reviewer submits; reviewers cannot decide
+PASS: expert cannot see reviews or who reviewed them
+PASS: split flagged, adjudicated, decided (pass), passport CP-6FF78100EC issued, expert verified
+PASS: anyone can verify the passport code without seeing private data
+PASS: anonymous visitors cannot read passport records
+PASS: revocation suspends the expert and cannot be undone
+PASS: client A created an organisation and requested an audit
+PASS: client B cannot read or write organisation A, expert records, submissions or the audit log
+PASS: an expert sees only their own records
+PASS: administrator issued invoice CP-INV-0001 for $750.00
+PASS: a client cannot mark an invoice paid (permission denied for function record_verified_payment)
+PASS: a payment that does not match the invoice is refused
+PASS: verified payment recorded by the server role
+PASS: client A sees their invoice as paid
+PASS: client B cannot see client A's invoices or payments
+PASS: 15 sensitive actions recorded in the audit log
+ALL TESTS PASSED
+PASS: organisation member registered an agent and a versioned configuration
+PASS: an owner cannot record evaluation runs for their own agent
+PASS: another organisation cannot see, change or report on the agent
+PASS: evaluator recorded 4 repeated runs (3 passed) with environment, cost and duration
+PASS: no approval before ownership is verified (ownership has not been verified)
+PASS: no approval before a passed security review
+PASS: independent security review recorded, risk class high
+PASS: high risk needs two different administrators
+PASS: second administrator approved; passport CPA-F6AE179000 is conditionally verified at a 75% pass rate
+PASS: the public passport shows runs, pass rate and test conditions
+PASS: changing the model version requires reassessment; the old passport stays tied to v1
+PASS: the owner recorded an incident and stopped the agent; its passport is suspended
+PASS: a suspended agent cannot be approved; revocation recorded; 15 agent actions in the audit log
+ALL AGENTTRUST TESTS PASSED
