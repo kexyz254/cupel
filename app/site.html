@@ -18,7 +18,7 @@
 <header class="bar">
   <div class="wrap">
     <a class="logo" href="#top" aria-label="Cupel home"><span id="logoMark" aria-hidden="true"></span>Cupel</a>
-    <nav class="links" aria-label="Primary"><a href="/verify">Verify a passport</a><a href="/app">Sign in</a><a class="btn sm seal" href="#pilot" data-offer="A task quality audit">Request an audit</a></nav>
+    <nav class="links" aria-label="Primary"><a href="/verify">Verify a passport</a><a href="/app" id="navWork">Sign in</a><a class="btn sm seal" href="#pilot" data-offer="A task quality audit">Request an audit</a></nav>
   </div>
 </header>
 <nav class="tabs" aria-label="Sections"><div class="wrap tabrow" role="tablist">
@@ -338,7 +338,7 @@
   <section id="experts">
     <div class="wrap">
       <h2>For experts</h2>
-      <p class="intro">If you can build hard, checkable work in your field, we want to see it. Choose one role. The assessment is the application.</p>
+      <p class="intro">If you can do careful, checkable work, we want to see it. Choose one role: the assessment is the application. Specialist roles need deep expertise in one field; generalist roles need careful reading and judgement, not a specialist degree. Every assessment runs in your Cupel workspace.</p>
       <div class="experts">
         <div class="roles" id="roleList"></div>
         <div class="rules">
@@ -352,38 +352,17 @@
 
   <section id="assessment">
     <div class="wrap">
-      <h2>Take the assessment</h2>
-      <p class="intro">Read the brief, do the work in your own time, and paste your answers below. Your draft is kept in this browser until you finish.</p>
-      <div class="picker" id="picker" role="group" aria-label="Choose a role"></div>
-      <div class="brief">
-        <div id="briefCol"></div>
-        <div>
-          <form id="applyForm" name="expert-application" method="POST" data-netlify="true" netlify-honeypot="bot-field" novalidate>
-            <input type="hidden" name="form-name" value="expert-application"><input type="hidden" name="role"><input type="hidden" name="part1"><input type="hidden" name="part2"><input type="hidden" name="packet">
-            <p class="hide"><label>Leave this empty <input name="bot-field" tabindex="-1" autocomplete="off"></label></p>
-            <div class="grid">
-              <label class="fld" for="ap-name"><span>Name</span><input id="ap-name" name="name" type="text" required autocomplete="name"></label>
-              <label class="fld" for="ap-email"><span>Email</span><input id="ap-email" name="email" type="email" required autocomplete="email"></label>
-              <label class="fld wide" for="ap-domains"><span>Your fields</span><input id="ap-domains" name="domains" type="text" placeholder="e.g. computational physics, numerical PDEs"></label>
-              <label class="fld" for="ap-qual"><span>Highest qualification</span><select id="ap-qual" name="qual"><option value="">Choose</option><option value="phd">PhD</option><option value="masters">Masters</option><option value="bachelors">Bachelors</option><option value="industry">Industry experience</option></select></label>
-              <label class="fld" for="ap-years"><span>Years of experience</span><input id="ap-years" name="years" type="number" min="0"></label>
-              <label class="fld" for="ap-hours"><span>Hours a week you can give</span><input id="ap-hours" name="hours" type="number" min="0"></label>
-              <label class="fld" for="ap-rate"><span>Minimum rate per hour (USD)</span><input id="ap-rate" name="rate" type="number" min="0"></label>
-              <label class="fld wide" for="ap-links"><span>Profile links</span><textarea id="ap-links" name="links" style="min-height:64px" placeholder="Portfolio, code, publications: one per line"></textarea></label>
-            </div>
-            <div id="partFields"></div>
-            <div class="grid">
-              <label class="fld wide" for="ap-worklinks"><span>Links to your work for this assessment</span><textarea id="ap-worklinks" name="worklinks" style="min-height:64px" placeholder="Repository or gist, one per line"></textarea></label>
-              <label class="fld" for="ap-min"><span>Minutes spent</span><input id="ap-min" name="minutes" type="number" min="0"></label>
-            </div>
-            <label class="check"><input type="checkbox" name="ai" id="ap-ai"><span>I did not paste the materials into an AI assistant, and the answers are my own writing.</span></label>
-            <label class="check"><input type="checkbox" name="nda" id="ap-nda"><span>Nothing here comes from client, employer or platform work I must keep confidential.</span></label>
-            <label class="check"><input type="checkbox" name="consent" id="ap-consent"><span>Cupel may store and review this submission to assess me, as set out in the <a href="#privacy">privacy and assessment terms</a>.</span></label>
-            <div class="actions"><button class="btn seal" type="submit">Prepare my submission</button><span class="saved" id="applyErr" role="alert"></span><span class="saved" id="draftNote"></span></div>
-          </form>
-          <div id="applyOut"></div>
-        </div>
-      </div>
+      <h2>How the assessment works</h2>
+      <p class="intro">One workspace for everything: the same account holds your assessment, your drafts, your result and your passport.</p>
+      <ol class="steps" id="howSteps">
+        <li><b>Create your account.</b> Choose a role above and press Start. You sign up with your email and a password; nothing is sent until you submit.</li>
+        <li><b>Preflight.</b> Before the clock starts you see the parts, the time each takes, the rubric and the rules, confirm you have the time, and agree to the rules on AI tools and confidentiality.</li>
+        <li><b>Do the work.</b> Drafts save to your account as you write, so you can stop and come back on any device. You have 7 days from the start.</li>
+        <li><b>Run the checks.</b> Automated checks catch empty parts, missing labelled sections, broken or private links and pasted material before you submit.</li>
+        <li><b>Two blind reviewers.</b> They score each criterion against written anchors without seeing your name. Disagreements go to a third reviewer.</li>
+        <li><b>Your passport.</b> Pass, and you hold a passport with your scores and an expiry date that anyone can verify.</li>
+      </ol>
+      <div class="actions"><a class="btn seal" href="#experts">Choose a role</a><a class="btn" href="/app" id="howWork">Open your workspace</a></div>
     </div>
   </section>
 
@@ -395,7 +374,7 @@
       <div>
         <h2>Who runs Cupel</h2>
         <p class="intro">Cupel is run by Peter Ndungu, a working AI data contractor. He builds coding and scientific-computing tasks for AI training and reviews other authors' work, so he knows first-hand why tasks get rejected: hidden requirements, flaky tests, open shortcuts and reference values nobody re-checked.</p>
-        <p class="intro">Cupel is new, and we say so plainly. It is operated by Peter Ndungu in Nairobi, Kenya, and company registration is in progress. We have no client case studies to show yet: the founding expert cohort is forming now, the first three audits are offered at a founding price, and every audit in the first months is reviewed by Peter personally. Client names stay confidential, including those of the platforms Peter works with. A custom domain and role-based email addresses are next; until then, the contact form below is the way to reach us.</p>
+        <p class="intro">Cupel is new, and we say so plainly. It is operated by Peter Ndungu in Nairobi, Kenya, and company registration is in progress. We have no client case studies to show yet: the founding expert cohort is forming now, the first three audits are offered at a founding price, and every audit in the first months is reviewed by Peter personally. Client names stay confidential, including those of the platforms Peter works with. Cupel runs at getcupel.com; the contact form below is the quickest way to reach us.</p>
       </div>
       <div class="rules">
         <div><h3>Talk to Peter directly</h3><p>Use the <a href="#contact">contact form</a> on this page. Peter replies within one working day, by email to the address you give.</p></div>

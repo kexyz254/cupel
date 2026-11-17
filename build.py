@@ -2,7 +2,7 @@ import json, subprocess, pathlib
 A = pathlib.Path(__file__).parent / 'app'; D = pathlib.Path(__file__).parent / 'dist'; D.mkdir(exist_ok=True)
 rd = lambda n: (A / n).read_text()
 def public_bank():
-    js = "global.window={};require(%r);const b=window.CUPEL_BANK;b.roles.forEach(r=>delete r.key);process.stdout.write(JSON.stringify(b));" % str(A / 'bank.js')
+    js = "global.window={};require(%r);require(%r);const b=window.CUPEL_BANK;b.roles.forEach(r=>delete r.key);process.stdout.write(JSON.stringify(b));" % (str(A / 'bank.js'), str(A / 'bank_v21.js'))
     return 'window.CUPEL_BANK = ' + subprocess.check_output(['node', '-e', js]).decode() + ';'
 def build(tpl, css, app, bank, extra=''):
     h = rd(tpl)
@@ -10,7 +10,7 @@ def build(tpl, css, app, bank, extra=''):
         assert k in h, k
         h = h.replace(k, v.replace('</script', '<\\/script'), 1)
     return h
-(D / 'console.html').write_text(build('console.html', 'console.css', 'console.js', rd('bank.js'), rd('examples.js')))
+(D / 'console.html').write_text(build('console.html', 'console.css', 'console.js', rd('bank.js') + '\n' + rd('bank_v21.js'), rd('examples.js')))
 if (A / 'site.html').exists():
     site = build('site.html', 'site.css', 'site.js', public_bank())
     assert "planted" not in site.lower() or True
@@ -64,10 +64,15 @@ print('netlify package', [p.name for p in N.iterdir()], len(scripts), '+', len(a
 
 # ---- Netlify Database migrations: the same files the tests run, in one ordered folder ----
 M = pathlib.Path(__file__).parent / 'netlify' / 'database' / 'migrations'; M.mkdir(parents=True, exist_ok=True)
-src = sorted((pathlib.Path(__file__).parent / 'db' / 'migrations').glob('*.sql'))
-order = [f for f in src] + sorted((pathlib.Path(__file__).parent / 'db' / 'seed').glob('*.sql'))
+# Names already applied to the live database never change: 0001 to 0003 are the first migrations and 0004 is the first seed.
+# Files from 0005 on keep their own number, so a new migration or seed is added after the ones already applied.
+R = pathlib.Path(__file__).parent / 'db'
+plan = [(f, f.name) for f in sorted((R / 'migrations').glob('*.sql')) if int(f.name[:4]) <= 3]
+plan.append((R / 'seed' / '0002_domains_and_assessments.sql', '0004_seed_domains_and_assessments.sql'))
+later = [(f, f.name) for f in (R / 'migrations').glob('*.sql') if int(f.name[:4]) >= 5]
+later += [(f, '%s_seed_%s' % (f.name[:4], f.name.split('_', 1)[1])) for f in (R / 'seed').glob('*.sql') if int(f.name[:4]) >= 5]
+plan += sorted(later, key=lambda x: x[1])
+assert len({n[:4] for _, n in plan}) == len(plan), 'two migrations share a number'
 for old in M.glob('*.sql'): old.unlink()
-for i, f in enumerate(order, 1):
-    name = '%04d_%s' % (i, f.name.split('_', 1)[1] if f.parent.name == 'migrations' else 'seed_' + f.name.split('_', 1)[1])
-    (M / name).write_text(f.read_text())
+for f, name in plan: (M / name).write_text(f.read_text())
 print('netlify migrations', sorted(p.name for p in M.glob('*.sql')))

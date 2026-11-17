@@ -4,6 +4,7 @@
 // This layer validates input shapes, shapes responses, and talks to PayPal from the server.
 
 import { readCapture, toCents } from './paypal.mjs';
+import { generalChecks, keyHint } from './checks.mjs';
 
 // jsonb parameters are always sent as JSON text: node-postgres would turn a JS array into a Postgres array literal
 const J = (x) => JSON.stringify(x);
@@ -88,6 +89,8 @@ export function createApi({ db, paypal, config = {}, log = console }) {
 
   route('GET', '/config', 'public', async () => ({
     paypal: paypal && paypal.configured ? { client_id: paypal.clientId, env: paypal.env } : null,
+    // the public PayPal button (the same one on the site's Pay tab): used for invoices while the REST app is not configured
+    paypal_button: config.paypalButton && config.paypalButton.id ? { client_id: config.paypalButton.clientId, id: config.paypalButton.id } : null,
     contact_email: config.contactEmail || null,
   }));
 
@@ -96,7 +99,7 @@ export function createApi({ db, paypal, config = {}, log = console }) {
                 'regulated', regulated, 'restrictions', restrictions, 'reassess_months', reassess_months) order by name), '[]') from app.domains where active),
     'specialisations', (select coalesce(json_agg(json_build_object('id', id, 'domain_id', domain_id, 'name', name, 'competencies', competencies) order by name), '[]') from app.specialisations),
     'templates', (select coalesce(json_agg(json_build_object('id', id, 'code', code, 'domain_id', domain_id, 'specialisation_id', specialisation_id,
-                'title', title, 'version', version, 'rubric', rubric, 'pass_rules', pass_rules) order by code), '[]') from app.assessment_templates where active)
+                'title', title, 'version', version, 'brief', brief, 'rubric', rubric, 'pass_rules', pass_rules) order by code), '[]') from app.assessment_templates where active)
   )`)));
 
   route('GET', '/verify/:code', 'public', async (ctx) => {
@@ -141,23 +144,77 @@ export function createApi({ db, paypal, config = {}, log = console }) {
   });
 
   route('GET', '/expert/assignments', 'user', (ctx) => asUser(ctx, (tx) => tx.value(`select coalesce(json_agg(x order by x.assigned_at desc), '[]') from (
-    select a.id, a.status, a.assigned_at, a.due_at, t.code, t.title, t.version, t.brief, t.rubric, d.name as domain,
-      (select row_to_json(s) from (select answers, links, submitted_at from app.submissions where assignment_id = a.id) s) as submission,
+    select a.id, a.status, a.assigned_at, a.due_at, a.origin, a.started_at, (a.preflight is not null) as preflight_done, t.code, t.title, t.version, t.brief, t.rubric, d.name as domain,
+      (select row_to_json(s) from (select answers, links, submitted_at, checks from app.submissions where assignment_id = a.id) s) as submission,
+      (select row_to_json(dr) from (select answers, links, updated_at from app.assessment_drafts where assignment_id = a.id) dr) as draft,
       (select row_to_json(dc) from (select outcome, weighted_score, decided_at from app.decisions where assignment_id = a.id) dc) as decision,
       (select public_code from app.passports where assignment_id = a.id) as passport_code
     from app.assessment_assignments a join app.assessment_templates t on t.id = a.template_id join app.domains d on d.id = t.domain_id
     where a.expert_id = app.uid()) x`)));
 
+  // 2.1: candidates start assessments themselves after the preflight steps
+  route('POST', '/expert/start', 'user', async (ctx) => {
+    const code = v.str(ctx.body.code, 'code', 2, 60);
+    const pf = v.obj(ctx.body.preflight, 'preflight', 4000);
+    const headline = v.optStr(ctx.body.headline, 'headline', 300);
+    const links = v.strArr(ctx.body.links, 'links', 5, 300);
+    const hours = v.optInt(ctx.body.hours_per_week, 'hours_per_week', 0, 80);
+    const id = await asUser(ctx, (tx) => tx.value('select app.start_assessment($1::text, $2::jsonb, $3::text, $4::text[], $5::int)', [code, J(pf), headline, links, hours]));
+    return { assignment_id: id };
+  });
+
+  route('POST', '/expert/assignments/:id/preflight', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'assignment');
+    const pf = v.obj(ctx.body.preflight, 'preflight', 4000);
+    await asUser(ctx, (tx) => tx.value('select app.confirm_preflight($1::uuid, $2::jsonb)', [id, J(pf)]));
+    return { ok: true };
+  });
+
+  function readAnswers(body) {
+    const answers = v.obj(body.answers, 'answers', 150_000);
+    if (Object.values(answers).some((x) => typeof x !== 'string')) throw bad('answers must give text for each part');
+    return { answers, links: v.strArr(body.links, 'links', 10, 500) };
+  }
+  route('PUT', '/expert/assignments/:id/draft', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'assignment');
+    const { answers, links } = readAnswers(ctx.body);
+    return { saved_at: await asUser(ctx, (tx) => tx.value('select app.save_assessment_draft($1::uuid, $2::jsonb, $3::text[])', [id, J(answers), links])) };
+  });
+
+  async function myAttempt(ctx, id) {
+    const a = await asUser(ctx, (tx) => tx.one(`select a.id, a.status, a.started_at, t.brief, t.rubric from app.assessment_assignments a
+      join app.assessment_templates t on t.id = a.template_id where a.id = $1::uuid and a.expert_id = app.uid()`, [id]));
+    if (!a) throw new HttpError(404, 'assignment not found');
+    return a;
+  }
+  const runChecks = (a, answers, links) => generalChecks({ brief: a.brief, answers, links, startedAt: a.started_at, submittedAt: new Date().toISOString(), minutes: a.brief && a.brief.minutes });
+
+  // the candidate's "Run checks" button: general checks only, nothing derived from the answer key
+  route('POST', '/expert/assignments/:id/check', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'assignment');
+    const { answers, links } = readAnswers(ctx.body);
+    return runChecks(await myAttempt(ctx, id), answers, links);
+  });
+
   route('POST', '/expert/assignments/:id/submit', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'assignment');
-    const answers = v.obj(ctx.body.answers, 'answers', 150_000);
-    if (!Object.keys(answers).length || Object.values(answers).some((x) => typeof x !== 'string')) throw bad('answers must give text for each part');
-    if (Object.values(answers).every((x) => x.trim().length < 20)) throw bad('the answers are too short to review');
-    const links = v.strArr(ctx.body.links, 'links', 10, 500);
+    const { answers, links } = readAnswers(ctx.body);
+    if (!Object.keys(answers).length) throw bad('answers must give text for each part');
     const decl = v.obj(ctx.body.declarations || {}, 'declarations', 2000);
     if (decl.own_work !== true || decl.no_confidential !== true) throw bad('confirm the work is your own and contains no confidential material');
-    const sid = await asUser(ctx, (tx) => tx.value('select app.submit_assessment($1::uuid, $2::jsonb, $3::text[], $4::jsonb)', [id, J(answers), links, J(decl)]));
-    return { submission_id: sid };
+    const a = await myAttempt(ctx, id);
+    const checks = runChecks(a, answers, links);
+    if (!checks.ok) { const e = bad('Fix these before submitting: ' + checks.hard.map((h) => h.message).join(' ')); e.checks = checks; throw e; }
+    const sid = await asUser(ctx, (tx) => tx.value('select app.submit_assessment_checked($1::uuid, $2::jsonb, $3::text[], $4::jsonb, $5::jsonb)', [id, J(answers), links, J(decl), J(checks)]));
+    // the answer-key hint for reviewers: computed here with the private key, stored where candidates cannot read it
+    try {
+      await db.asService(async (tx) => {
+        const inp = await tx.value('select app.hint_inputs($1::uuid)', [id]);
+        const hint = inp && inp.key ? keyHint({ rubric: a.rubric, key: inp.key, answers }) : null;
+        await tx.value('select app.store_submission_hint($1::uuid, $2::jsonb)', [id, J({ ...(hint || {}), duplicate_of_another: Boolean(inp && inp.duplicate_of_another) })]);
+      });
+    } catch (e) { log.error('key hint failed', e && e.message); }
+    return { submission_id: sid, checks: { flags: checks.flags, info: checks.info } };
   });
 
   route('GET', '/expert/projects', 'user', (ctx) => asUser(ctx, (tx) => tx.value(`select coalesce(json_agg(x order by x.created_at desc), '[]') from (
@@ -178,7 +235,8 @@ export function createApi({ db, paypal, config = {}, log = console }) {
   // ===== reviewers (blind: no expert identity in the queue) =====
   route('GET', '/reviewer/queue', 'user', (ctx) => asUser(ctx, (tx) => tx.value(`select coalesce(json_agg(x order by x.assigned_at), '[]') from (
     select ra.id as review_assignment_id, ra.assigned_at, a.id as assignment_id, a.status as assignment_status,
-      t.code, t.title, t.version, t.brief, t.rubric, t.pass_rules, k.key, s.answers, s.links, s.submitted_at,
+      t.code, t.title, t.version, t.brief, t.rubric, t.pass_rules, k.key, s.answers, s.links, s.submitted_at, s.checks,
+      (select hint from app.submission_insights si where si.assignment_id = a.id) as hint,
       (select row_to_json(r) from (select scores, evidence, recommendation, submitted_at, updated_at from app.reviews where review_assignment_id = ra.id) r) as my_review,
       case when app.i_submitted_review(a.id) then app.review_agreement(a.id) end as agreement
     from app.review_assignments ra join app.assessment_assignments a on a.id = ra.assignment_id
@@ -239,7 +297,8 @@ export function createApi({ db, paypal, config = {}, log = console }) {
     await requireAdmin(tx);
     return tx.value(`select coalesce(json_agg(x order by x.assigned_at desc), '[]') from (
       select a.id, a.status, a.assigned_at, a.due_at, a.expert_id, pe.full_name as expert_name, t.id as template_id, t.code, t.title, t.rubric, t.pass_rules,
-        s.submitted_at, s.answers, s.links,
+        s.submitted_at, s.answers, s.links, s.checks, a.origin, a.started_at, (a.preflight is not null) as preflight_done,
+        (select hint from app.submission_insights si where si.assignment_id = a.id) as hint,
         (select coalesce(json_agg(json_build_object('review_assignment_id', ra.id, 'reviewer_id', ra.reviewer_id, 'reviewer_name', pr.full_name,
             'scores', r.scores, 'evidence', r.evidence, 'recommendation', r.recommendation, 'submitted_at', r.submitted_at) order by ra.assigned_at), '[]')
           from app.review_assignments ra join app.profiles pr on pr.id = ra.reviewer_id left join app.reviews r on r.review_assignment_id = ra.id
@@ -316,7 +375,9 @@ export function createApi({ db, paypal, config = {}, log = console }) {
       (select coalesce(json_agg(iv order by iv.created_at desc), '[]') from (
          select i.number, i.amount_cents, i.currency, i.status, i.created_at, i.project_id,
            (select coalesce(json_agg(json_build_object('provider', pay.provider, 'provider_ref', pay.provider_ref, 'status', pay.status, 'verified_at', pay.verified_at)), '[]')
-              from app.payments pay where pay.invoice_id = i.id) as payments
+              from app.payments pay where pay.invoice_id = i.id) as payments,
+           (select coalesce(json_agg(json_build_object('id', c.id, 'reference', c.reference, 'note', c.note, 'status', c.status, 'created_at', c.created_at) order by c.created_at desc), '[]')
+              from app.payment_claims c where c.invoice_id = i.id) as claims
          from app.invoices i where i.org_id = org.id) iv) as invoices
     from app.organizations org ${filter}) o`;
 
@@ -376,8 +437,28 @@ export function createApi({ db, paypal, config = {}, log = console }) {
           select pay.provider, pay.provider_ref, pay.amount_cents, pay.currency, pay.status, pay.verified_at, i.number as invoice, o.name as org
           from app.payments pay join app.invoices i on i.id = pay.invoice_id join app.organizations o on o.id = i.org_id) x),
       'unmatched', (select coalesce(json_agg(u order by u.received_at desc), '[]') from (
-          select provider_ref, amount_cents, currency, payer_email, received_at, matched_invoice from app.unmatched_payments) u))`);
+          select provider_ref, amount_cents, currency, payer_email, received_at, matched_invoice from app.unmatched_payments) u),
+      'claims', (select coalesce(json_agg(c order by c.created_at desc), '[]') from (
+          select c.id, c.reference, c.note, c.status, c.created_at, i.number as invoice, i.amount_cents, i.currency, o.name as org, pr.full_name as claimed_by
+          from app.payment_claims c join app.invoices i on i.id = c.invoice_id join app.organizations o on o.id = i.org_id join app.profiles pr on pr.id = c.claimed_by) c))`);
   }));
+
+  // 2.1: invoices paid through the PayPal button are recorded by an administrator who has checked the payment in PayPal
+  route('POST', '/admin/invoices/:number/confirm-payment', 'user', async (ctx) => {
+    const number = v.invoice(ctx.params.number);
+    const ref = v.str(ctx.body.provider_ref, 'PayPal transaction id', 4, 80);
+    const cents = v.cents(ctx.body.amount_cents, 'amount_cents');
+    const cur = v.currency(ctx.body.currency);
+    const note = v.optStr(ctx.body.note, 'note', 500) || '';
+    await asUser(ctx, (tx) => tx.value('select app.confirm_manual_payment($1::text, $2::text, $3::bigint, $4::text, $5::text)', [number, ref, cents, cur, note]));
+    return { status: 'paid' };
+  });
+  route('POST', '/admin/claims/:id/reject', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'claim');
+    const reason = v.str(ctx.body.reason, 'reason', 5, 300);
+    await asUser(ctx, (tx) => tx.value('select app.reject_payment_claim($1::uuid, $2::text)', [id, reason]));
+    return { ok: true };
+  });
 
   // match a provider payment to an invoice: PayPal is asked again, server-side, before anything is recorded
   route('POST', '/admin/payments/reconcile', 'user', async (ctx) => {
@@ -445,6 +526,13 @@ export function createApi({ db, paypal, config = {}, log = console }) {
     if (!paypal || !paypal.configured) throw new HttpError(503, 'online payment is not switched on yet: contact Cupel to pay this invoice');
     return { ...inv, amount_cents: Number(inv.amount_cents) };
   }
+
+  route('POST', '/client/invoices/:number/claim', 'user', async (ctx) => {
+    const number = v.invoice(ctx.params.number);
+    const ref = v.str(ctx.body.reference, 'PayPal transaction id', 4, 80);
+    const note = v.optStr(ctx.body.note, 'note', 500) || '';
+    return { claim_id: await asUser(ctx, (tx) => tx.value('select app.claim_invoice_payment($1::text, $2::text, $3::text)', [number, ref, note])) };
+  });
 
   route('POST', '/client/invoices/:number/paypal/order', 'user', async (ctx) => {
     const inv = await payableInvoice(ctx);
@@ -587,7 +675,7 @@ export function createApi({ db, paypal, config = {}, log = console }) {
 
   // ---------- dispatch ----------
   function mapError(e) {
-    if (e && e.expose) return { status: e.status || 400, body: { error: e.message } };
+    if (e && e.expose) return { status: e.status || 400, body: e.checks ? { error: e.message, checks: e.checks } : { error: e.message } };
     if (e && e.code === 'P0001') {
       const m = e.message;
       const status = /not found/i.test(m) ? 404 : /administrator|owner can|evaluator|not permitted|not a member|project pod can|members of the owning|owning organisation can/i.test(m) ? 403 : 400;

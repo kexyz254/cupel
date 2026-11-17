@@ -2,15 +2,17 @@
 
 Expert verification, managed expert pods for AI training data, and AgentTrust for AI agents. One Netlify project: public site, portal, API and database.
 
-Start with `docs/mvp-build-and-status.md` (what is built and tested), then `docs/deploy-checklist.md` (deployment, done last).
+Start with `docs/mvp-build-and-status.md` (what is built and tested), then `docs/v21-build-and-status.md` (version 2.1), then `docs/deploy-checklist.md` (deployment, done last).
 
 - `app/`: sources for the public site (`site.*`), the portal (`portal.*`) and the operator console. `python3 build.py` builds them into `dist/`, writes `dist/netlify/` (pages, `_headers` with CSP), and mirrors the migrations into `netlify/database/migrations/`.
 - `server/`: the API (`api.mjs`), database access (`db.mjs`) and PayPal calls (`paypal.mjs`). `netlify/functions/api.mjs` is the Netlify entry point.
 - `db/migrations`, `db/seed`: PostgreSQL schema, row-level security, checked workflow functions, and the 12-domain and assessment seed.
 - Tests, all run against a local PostgreSQL 16 on port 5433:
   - `bash db/test/run.sh`: database rules, 43 checks.
-  - `node test/api_test.mjs`: the API through the real router and database, 131 checks.
-  - `node test/function_test.mjs`: the Netlify wrapper, 7 checks.
+  - `node test/api_test.mjs`: the API through the real router and database, 159 checks.
+  - `node test/function_test.mjs`: the Netlify wrapper, 10 checks.
+  - `node test/checks_test.mjs`: the assessment bank and the automated checks, 25 checks.
+  - `python3 test/v21_e2e.py`: version 2.1 end to end in Chrome, 28 checks.
   - `python3 test/portal_test.py`: the portal end to end in Chrome, 27 checks.
   - `test/site_test.py`, `console_test.py`, `netlify_test.py`, `pay_test.py`: public site, console, headers and pay section.
 - `node test/devserver.mjs [port] [database] --reset`: local stand-in for Netlify (static files with headers, the real API, an imitation Identity service). For development only.

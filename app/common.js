@@ -108,5 +108,27 @@
     }
     ctx.globalAlpha = 1;
   };
+  // ---- 2.1: shared by the site and the workspace ----
+  // The confirmations every candidate gives before an assessment starts (the database checks the same five ids)
+  CupelKit.PREFLIGHT = [
+    { id: 'rules_read', text: 'I have read the rules on AI tools, confidentiality and privacy, and I will follow them.' },
+    { id: 'own_work', text: 'Everything I submit will be my own work, written for this assessment.' },
+    { id: 'no_confidential', text: 'I will not include anything from employer, client or platform work that I must keep confidential.' },
+    { id: 'live_call', text: 'I will join a short live call, if asked, to walk through my choices.' },
+    { id: 'time_ok', text: 'I have the time this assessment needs, or I will save drafts and finish within 7 days.' }
+  ];
+  // Who is signed in to the workspace on this browser, read from the session the workspace keeps (same site).
+  // Only the display name and email from the token are read; nothing is sent anywhere.
+  CupelKit.session = function () {
+    try {
+      const s = JSON.parse(localStorage.getItem('cupel.session') || 'null');
+      if (!s || !s.access_token || !s.refresh_token) return null;
+      const part = s.access_token.split('.')[1]; if (!part) return null;
+      const b64 = part.replace(/-/g, '+').replace(/_/g, '/'); const pad = b64 + '==='.slice((b64.length + 3) % 4);
+      const c = JSON.parse(decodeURIComponent(Array.prototype.map.call(atob(pad), (ch) => '%' + ('00' + ch.charCodeAt(0).toString(16)).slice(-2)).join('')));
+      const name = (c.user_metadata && c.user_metadata.full_name) || (c.email ? String(c.email).split('@')[0] : '');
+      return { name: String(name).slice(0, 60), email: c.email || '' };
+    } catch (e) { return null; }
+  };
   window.CupelKit = CupelKit;
 })();

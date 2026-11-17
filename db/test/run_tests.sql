@@ -30,7 +30,7 @@ end $$;
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000000e1'); set role authenticated;
 do $$ begin
   if (select count(*) from app.assessment_keys) <> 0 then raise exception 'FAIL: an expert can read answer keys'; end if;
-  if (select count(*) from app.assessment_templates) <> 4 then raise exception 'FAIL: expert cannot read the public briefs'; end if;
+  if (select count(*) from app.assessment_templates) <> 12 then raise exception 'FAIL: expert cannot read the public briefs'; end if;
   raise notice 'PASS: expert reads public briefs and rubrics but no answer keys';
 end $$;
 do $$ begin update app.expert_profiles set status = 'verified' where user_id = app.uid(); raise exception 'FAIL: expert set their own status';

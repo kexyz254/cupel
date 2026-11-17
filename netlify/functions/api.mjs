@@ -17,7 +17,7 @@ function getApi() {
     api = createApi({
       db: makeDb(pgConnector()),
       paypal: makePayPal({ clientId: env.PAYPAL_CLIENT_ID, secret: env.PAYPAL_CLIENT_SECRET, env: env.PAYPAL_ENV === 'live' ? 'live' : 'sandbox', webhookId: env.PAYPAL_WEBHOOK_ID }),
-      config: { adminEmails: (env.CUPEL_ADMIN_EMAILS || '').split(','), contactEmail: env.CONTACT_EMAIL || null, version: env.COMMIT_REF ? env.COMMIT_REF.slice(0, 7) : 'dev' },
+      config: { adminEmails: (env.CUPEL_ADMIN_EMAILS || '').split(','), contactEmail: env.CONTACT_EMAIL || null, paypalButton: { id: env.PAYPAL_HOSTED_BUTTON_ID || 'QENTDUA933NDL', clientId: env.PAYPAL_HOSTED_CLIENT_ID || 'BAAVkpjTIJh8g6TAmcEOYiDGGM8R1DyVRzWtUjGD4ZFwZimayaQv-rs9_K9kTpihltiEhjoSHzpibcyogY' }, version: env.COMMIT_REF ? env.COMMIT_REF.slice(0, 7) : 'dev' },
     });
   }
   return api;

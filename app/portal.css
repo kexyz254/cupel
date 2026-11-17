@@ -163,3 +163,30 @@ details>summary{cursor:pointer;font-weight:620}
 .passport canvas{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
 .passport>*{position:relative;z-index:1}
 .passport .code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:20px;font-weight:700;letter-spacing:.04em}
+/* 2.1: one header with the site, assessment catalog, preflight steps, automated checks */
+.sitelinks{display:flex;gap:18px;margin-right:auto;margin-left:26px;font-size:15px}
+.sitelinks a{text-decoration:none;color:var(--muted)}
+.sitelinks a:hover{color:var(--ink);text-decoration:underline}
+.who .ws{font-size:12px;text-transform:uppercase;letter-spacing:.08em;font-weight:700;color:var(--seal);border:1.5px solid currentColor;border-radius:3px;padding:1px 6px}
+.cat{border-top:2px solid var(--ink)}
+.catrow{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.catrow .muted{font-size:14.5px}
+.pfbar{list-style:none;display:flex;gap:8px;padding:0;margin:6px 0 4px;flex-wrap:wrap}
+.pfbar li{display:flex;align-items:center;gap:8px;font-size:14.5px;color:var(--muted);padding:6px 12px 6px 6px;border:1px solid var(--line);border-radius:999px;background:var(--sheet)}
+.pfbar li span{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;border:1.5px solid currentColor;font-weight:800;font-size:13px}
+.pfbar li.cur{color:var(--ink);border-color:var(--ink);font-weight:650}
+.pfbar li.done{color:var(--ok);border-color:var(--ok)}
+.pf h3{margin-top:18px}
+.checks{background:#fff;border:1px solid var(--line);border-radius:6px;padding:12px 16px;margin:14px 0}
+.checks h4{margin:0 0 4px;font-size:15px;text-transform:uppercase;letter-spacing:.06em}
+.checks p{margin:4px 0}
+.checks ul{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:5px;font-size:14.5px}
+.checks li{display:flex;gap:8px;align-items:baseline}
+.checks li span{flex:0 0 16px;font-weight:800;text-align:center}
+.ck-hard{color:var(--seal)} .ck-flag{color:var(--wait)} .ck-info{color:var(--muted)}
+.ck-bad{color:var(--seal)} .ck-ok{color:var(--ok)}
+.paysteps{margin:6px 0 8px;padding-left:20px;font-size:14px}
+@media (max-width:900px){.sitelinks{display:none}}
+/* the decorative pattern behind the sign-in text must never widen the page on a phone */
+main#main{overflow-x:clip}
+@media (max-width:640px){.who .ws{display:none}}

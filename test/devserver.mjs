@@ -18,7 +18,7 @@ if (process.argv.includes('--reset')) {
   psql(['-d', 'postgres', '-c', `drop database if exists ${DB}`, '-c', `create database ${DB}`]);
   for (const f of readdirSync(ROOT + 'netlify/database/migrations').sort()) psql(['-d', DB, '-f', ROOT + 'netlify/database/migrations/' + f]);
 }
-const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(',') }, log: { error: (...a) => console.error(...a), warn() {} } });
+const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' } }, log: { error: (...a) => console.error(...a), warn() {} } });
 
 // headers per path, parsed the way Netlify reads _headers (exact paths and trailing /* wildcards)
 const blocks = []; let cur = null;
@@ -30,10 +30,12 @@ const headersFor = (p) => blocks.filter((b) => b.path === p || (b.path.endsWith(
 
 // ---- imitation Identity ----
 const users = new Map(); const tokens = new Map(); const refresh = new Map(); const codes = new Map(); const emails = [];
-const issue = (u) => { const at = randomBytes(18).toString('hex'); const rt = randomBytes(18).toString('hex'); tokens.set(at, { id: u.id, exp: Date.now() + 3600e3 }); refresh.set(rt, u.id); return { access_token: at, token_type: 'bearer', expires_in: 3600, refresh_token: rt }; };
+// access tokens are shaped like Netlify Identity's JWTs (header.claims.signature) so pages that read the display name work; the signature is not checked here
+const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const issue = (u) => { const at = b64u({ alg: 'HS256', typ: 'JWT' }) + '.' + b64u({ sub: u.id, email: u.email, user_metadata: { full_name: u.name }, exp: Math.floor(Date.now() / 1000) + 3600 }) + '.' + randomBytes(18).toString('hex'); const rt = randomBytes(18).toString('hex'); tokens.set(at, { id: u.id, exp: Date.now() + 3600e3 }); refresh.set(rt, u.id); return { access_token: at, token_type: 'bearer', expires_in: 3600, refresh_token: rt }; };
 const mail = (u, type) => { const t = randomBytes(12).toString('hex'); codes.set(t, { id: u.id, type }); emails.push({ to: u.email, type, token: t, link: `/#${type === 'signup' ? 'confirmation' : type}_token=${t}` }); };
 const userJson = (u) => ({ id: u.id, email: u.email, confirmed_at: u.confirmed ? new Date().toISOString() : null, user_metadata: { full_name: u.name }, app_metadata: { provider: 'email' } });
-const bearer = (req) => { const m = /^Bearer (\w+)$/.exec(req.headers.authorization || ''); const t = m && tokens.get(m[1]); return t && t.exp > Date.now() ? [...users.values()].find((u) => u.id === t.id) : null; };
+const bearer = (req) => { const m = /^Bearer ([\w.-]+)$/.exec(req.headers.authorization || ''); const t = m && tokens.get(m[1]); return t && t.exp > Date.now() ? [...users.values()].find((u) => u.id === t.id) : null; };
 async function identity(req, res, path, body) {
   const send = (s, o) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
   const byEmail = (e) => users.get(String(e || '').toLowerCase());

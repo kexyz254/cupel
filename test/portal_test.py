@@ -56,9 +56,9 @@ try:
         check('a new person sees no admin or review tabs', not cl.is_visible('#tabrow a[href="#admin"]') and not cl.is_visible('#tabrow a[href="#review"]'))
 
         # expert applies
-        go(ex, '#expert')
+        go(ex, '#expert'); ex.click('summary:has-text("Register your interest")')
         ex.fill('form[data-form="apply"] input[name="headline"]', 'Numerical methods for transport problems'); ex.fill('form[data-form="apply"] textarea[name="links"]', 'https://github.com/eli-expert')
-        ex.fill('form[data-form="apply"] input[name="hours"]', '8'); ex.click('form[data-form="apply"] button[type="submit"]'); toast(ex, 'Application saved')
+        ex.fill('form[data-form="apply"] input[name="hours"]', '8'); ex.click('form[data-form="apply"] button[type="submit"]'); toast(ex, 'Details saved')
         check('the expert application is recorded', 'Applied' in ex.inner_text('#main'))
 
         # admin appoints reviewers and assigns an assessment
@@ -72,11 +72,14 @@ try:
         check('both reviewers now hold the role', admin.locator('tr:has-text("r1@cupel.test") .stamp:has-text("Reviewer")').count() == 1)
 
         # expert writes the assessment; drafts survive a reload
-        ex.reload(); go(ex, '#expert'); ex.wait_for_selector('text=decay-chain')
+        ex.reload(); go(ex, '#expert'); ex.wait_for_selector('form[data-form="preflight"]')
+        check('an assessment set by an admin opens with the preflight first (2.1)', ex.locator('textarea[name="part:p1"]').count() == 0)
+        for el in ex.query_selector_all('form[data-form="preflight"] input[type=checkbox]'): el.check()
+        ex.click('form[data-form="preflight"] button[type="submit"]'); ex.wait_for_selector('text=decay-chain')
         ex.fill('textarea[name="part:p1"]', '1. T1 uses lambda = 1/T instead of ln2/T; the right value is 2.68e5 atoms. 2. Equal half-lives divide by zero in the closed form; specify the limiting form. 3. T4 uses an absolute tolerance near 1e-9.')
         ex.wait_for_timeout(300); ex.reload(); ex.wait_for_selector('textarea[name="part:p1"]')
         check('a half-written answer is restored after a reload', 'ln2/T' in ex.input_value('textarea[name="part:p1"]'))
-        ex.fill('textarea[name="part:p2"]', 'A 1D advection-diffusion task with a manufactured solution; tests check second-order convergence, mass conservation and the pure-diffusion analytic limit; tolerances from a Richardson estimate.')
+        ex.fill('textarea[name="part:p2"]', 'A 1D advection-diffusion task with a manufactured solution; tests check second-order convergence, mass conservation and the pure-diffusion analytic limit; tolerances from a Richardson estimate. Three planted wrong implementations each fail one check, and the reference runs in under a second.')
         ex.check('input[name="own_work"]'); ex.check('input[name="no_confidential"]')
         ex.screenshot(path=str(OUT / 'portal_expert_assessment.png'), full_page=True)
         ex.click('form[data-form="submitAssessment"] button[type="submit"]'); toast(ex, 'Assessment submitted')
@@ -131,7 +134,7 @@ try:
         check('the project is signed off', cl.locator('.slip .stamp:has-text("Accepted")').count() >= 1)
         go(admin, '#admin/clients'); admin.click('summary:has-text("Issue an invoice")'); admin.fill('form[data-form="invoice"] input[name="amount"]', '750'); admin.click('form[data-form="invoice"] button'); toast(admin, 'Invoice issued')
         cl.reload(); go(cl, '#client'); cl.click('button[data-act="pay"]'); cl.wait_for_timeout(500)
-        check('without PayPal configured, paying says so instead of pretending', 'not switched on yet' in cl.inner_text('#main'))
+        check('with only the PayPal button configured (2.1), paying shows the exact amount, the note and the report box', 'PayPal transaction ID' in cl.inner_text('#main') and '$750.00' in cl.inner_text('#main'))
         cl.screenshot(path=str(OUT / 'portal_client.png'), full_page=True)
 
         # AgentTrust through the UI
@@ -167,6 +170,7 @@ try:
         for who, h in [(ex, '#expert'), (cl, '#client'), (r1, '#review'), (admin, '#admin/assessments')]:
             who.set_viewport_size({'width': 390, 'height': 844}); go(who, h)
             w = who.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1')
+            if not w: print('OVERFLOW', h, who.evaluate("[...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > window.innerWidth + 1).slice(0,5).map(e => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right))"))
             check(f'no sideways scroll at phone width on {h}', w)
         cl.screenshot(path=str(OUT / 'portal_client_mobile.png'), full_page=True)
         go(r1, '#review'); r1.click('a:has-text("Submission")'); r1.wait_for_selector('form[data-form="review"]'); r1.screenshot(path=str(OUT / 'portal_review_mobile.png'), full_page=True)
