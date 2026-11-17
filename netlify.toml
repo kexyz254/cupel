@@ -1,35 +1,31 @@
 # Cupel on Netlify: static pages from dist/netlify, the API as one Function, migrations in netlify/database/migrations.
 [build]
-  command = "python3 build.py"
-  publish = "dist/netlify"
+command = "python3 build.py"
+publish = "dist/netlify"
 
 [build.environment]
-  NODE_VERSION = "22"
+NODE_VERSION = "22"
 
 [functions]
-  directory = "netlify/functions"
-  node_bundler = "esbuild"
-  # pg is shipped as a normal dependency rather than bundled (it has an optional native add-on esbuild cannot resolve)
-  external_node_modules = ["pg"]
+directory = "netlify/functions"
+node_bundler = "esbuild"
+# pg is shipped as a normal dependency rather than bundled (it has an optional native add-on esbuild cannot resolve)
+external_node_modules = ["pg"]
 
-# the API: one function, all routes
-[[redirects]]
-  from = "/api/*"
-  to = "/.netlify/functions/api/:splat"
-  status = 200
+# the API: one function, all routes. Its path (/api/*) is set in netlify/functions/api.mjs (export const config).
 
 # the portal and public passport verification are the same single page
 [[redirects]]
-  from = "/app"
-  to = "/app.html"
-  status = 200
+from = "/app"
+to = "/app.html"
+status = 200
 
 [[redirects]]
-  from = "/verify"
-  to = "/app.html"
-  status = 200
+from = "/verify"
+to = "/app.html"
+status = 200
 
 [[redirects]]
-  from = "/verify/*"
-  to = "/app.html"
-  status = 200
+from = "/verify/*"
+to = "/app.html"
+status = 200
