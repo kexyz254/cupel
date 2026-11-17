@@ -70,7 +70,6 @@ function showTab(tab, target) {
   document.querySelectorAll('.panel').forEach(p => { p.hidden = p.id !== 'p-' + tab; });
   document.querySelectorAll('.tabrow a').forEach(a => a.setAttribute('aria-selected', String(a.dataset.tab === tab)));
   if (tab === 'overview') requestAnimationFrame(drawHero);
-  if (tab === 'pay') loadPayPal();
   const el = target && target !== tab ? document.getElementById(target) : null;
   if (el) el.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
 }
@@ -102,29 +101,9 @@ document.addEventListener('click', e => {
   if (nd && !nd.value) nd.value = 'Audit estimate: ' + q.n + ' ' + q.label + (q.rush ? ', rush' : '') + ', $' + q.cost.toLocaleString('en-US') + ' standard, report in ' + q.days + ' working days.';
 });
 
-const PAYPAL_SRC = 'https://www.paypal.com/sdk/js?client-id=BAAVkpjTIJh8g6TAmcEOYiDGGM8R1DyVRzWtUjGD4ZFwZimayaQv-rs9_K9kTpihltiEhjoSHzpibcyogY&components=hosted-buttons&disable-funding=venmo&currency=USD';
-let payState = 'idle';
-function payFail() { payState = 'failed'; const f = $('#payFallback'); if (f) f.classList.remove('hide'); }
-function loadPayPal() {
-  if (payState !== 'idle') return; payState = 'loading';
-  const t = setTimeout(payFail, 12000);
-  const sc = document.createElement('script'); sc.src = PAYPAL_SRC; sc.async = true;
-  sc.onload = () => {
-    clearTimeout(t);
-    try {
-      if (!window.paypal || !window.paypal.HostedButtons) return payFail();
-      const r = window.paypal.HostedButtons({ hostedButtonId: 'QENTDUA933NDL' }).render('#paypal-container-QENTDUA933NDL');
-      payState = 'ready'; if (r && typeof r.catch === 'function') r.catch(payFail);
-    } catch (e) { payFail(); }
-  };
-  sc.onerror = () => { clearTimeout(t); payFail(); };
-  document.body.appendChild(sc);
-}
+// Payment is a plain link to Cupel's PayPal payment page: no PayPal script runs on this site, so nothing
+// can fail to load (in-app browsers such as X's and Facebook's included).
 (function setupPay() {
-  const sec = document.getElementById('pay'); if (!sec) return;
-  if (location.hash === '#pay') loadPayPal();
-  if ('IntersectionObserver' in window) { const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); loadPayPal(); } }, { rootMargin: '600px' }); io.observe(sec); }
-  else loadPayPal();
   if (/[?&]paid=1/.test(location.search) || location.hash === '#paid') { const b = document.getElementById('paidBar'); if (b) b.classList.remove('hide'); }
 })();
 
@@ -143,7 +122,6 @@ if (cf) cf.addEventListener('submit', async e => {
 
 let rz = 0; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawHero, 150); });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawHero);
-// Route last, once every declaration above exists: a page opened on #pay used to call loadPayPal()
-// before payState was initialised, which threw and stopped the rest of this script.
+// Route last, once every declaration above exists (a page opened on #pay once ran code that was not yet declared).
 route();
 })();

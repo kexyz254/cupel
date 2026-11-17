@@ -119,7 +119,9 @@ pre.mat{white-space:pre-wrap;background:#fff;border:1px solid var(--line);border
 .legal li{margin:8px 0}
 .legal b{color:var(--ink)}
 .paidbar{background:#E2F1E8;border-bottom:1px solid #B7DCC6;color:#14502F;padding:12px 0;font-size:16px}
-.paybox{max-width:420px;margin-top:18px;min-height:60px}
+.paybox{max-width:420px;margin-top:18px}
+.paylink{width:100%;max-width:420px;padding:14px 18px;font-size:17px}
+.paynote{font-size:15px;color:var(--muted,#555);max-width:460px}
 .fallback{border-left:3px solid var(--seal);padding:10px 14px;background:#fff;font-size:15.5px}
 .tabs{position:sticky;top:62px;z-index:9;background:color-mix(in srgb,var(--paper) 94%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
 .tabrow{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}

@@ -569,7 +569,7 @@ VIEWS.client = async (sub) => {
         (i.payments.length ? '<div class="muted" style="font-size:13px">PayPal ' + esc(i.payments[0].provider_ref) + '</div>' : '') + claimLine(i) + '</td><td data-label="Issued">' + fmtDate(i.created_at) + '</td><td>' +
         (i.status === 'issued' && !(i.claims || []).some((c) => c.status === 'open') ? '<button class="btn sm seal" data-act="pay" data-number="' + esc(i.number) + '" data-currency="' + esc(i.currency) + '" data-amount="' + esc(i.amount_cents) + '">Pay</button><div id="pp-' + esc(i.number) + '" style="min-width:220px;margin-top:8px"></div>' : '') + '</td></tr>').join('') + '</tbody></table></div>'
       : empty('No invoices yet.')) +
-    '<p class="muted" style="font-size:14.5px">An invoice shows as paid only after PayPal confirms the payment to Cupel\'s server. Returning from PayPal is not enough on its own.</p>' +
+    '<p class="muted" style="font-size:14.5px">An invoice shows as paid once Cupel has matched your payment with PayPal\'s records.</p>' +
     '<h2>Team</h2><div class="tblwrap"><table class="tbl stack"><thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead><tbody>' + org.members.map((m) => '<tr><td data-label="Name">' + esc(m.full_name) + '</td><td data-label="Email">' + esc(m.email) + '</td><td data-label="Role">' + stamp(m.role) + '</td></tr>').join('') + '</tbody></table></div>' +
     (owner ? '<form data-form="addMember" data-org="' + esc(org.id) + '" class="inline" style="max-width:720px"><label class="fld">Colleague\'s email<input type="email" name="email" required></label><label class="fld" style="flex:0 0 150px">Role<select name="role">' + opt('member', 'Member') + opt('owner', 'Owner') + '</select></label><button class="btn" type="submit">Add</button><p class="err" role="alert" style="flex-basis:100%"></p></form><p class="muted" style="font-size:14px">The colleague needs a Cupel account first.</p>' : '') + '</div>');
 };
@@ -604,20 +604,15 @@ function claimLine(i) {
   if (c.status === 'rejected') return '<div class="err" style="font-size:13px">' + esc(c.note.replace(/^.*Rejected: /, 'Not found: ')) + '</div>';
   return '';
 }
-function loadHostedButton(clientId) {
-  const src = 'https://www.paypal.com/sdk/js?client-id=' + encodeURIComponent(clientId) + '&components=hosted-buttons&disable-funding=venmo&currency=USD';
-  if (!sdkLoads[src]) sdkLoads[src] = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = () => rej(new Error('PayPal did not load. Check your connection or try another browser.')); document.head.appendChild(sc); });
-  return sdkLoads[src];
-}
 ACTS.pay = async (d) => {
   const box = document.getElementById('pp-' + d.number);
   const cfg = await config();
   if (!cfg.paypal && cfg.paypal_button) {
-    // the PayPal button takes any amount: the client enters the invoice amount, then reports the transaction id
-    box.innerHTML = '<ol class="paysteps"><li>Enter <b>' + money(d.amount, d.currency) + '</b> exactly.</li><li>Put <b class="code">' + esc(d.number) + '</b> in the PayPal note.</li><li>Pay, then copy the transaction ID from PayPal\'s receipt into the box below.</li></ol><div id="ppb-' + esc(d.number) + '"></div>' +
+    // Cupel's PayPal payment link takes any amount: the client pays the invoice amount on PayPal's own page,
+    // then reports the transaction id here; the owner checks it in PayPal and confirms it (Admin, Payments).
+    const link = cfg.paypal_link || ('https://www.paypal.com/ncp/payment/' + encodeURIComponent(cfg.paypal_button.id));
+    box.innerHTML = '<ol class="paysteps"><li><a class="btn sm seal" href="' + esc(link) + '" target="_blank" rel="noopener" data-paylink>Open PayPal to pay</a> (a new tab).</li><li>Enter <b>' + money(d.amount, d.currency) + '</b> exactly.</li><li>Put <b class="code">' + esc(d.number) + '</b> in the PayPal details.</li><li>Pay with PayPal or a card, then copy the transaction ID from PayPal\'s receipt into the box below.</li></ol>' +
       '<form data-form="claim" data-number="' + esc(d.number) + '" style="margin-top:10px"><label class="fld">PayPal transaction ID<input type="text" name="reference" required minlength="4" maxlength="80" placeholder="For example 8AB12345CD6789012"></label><p class="err" role="alert"></p><button class="btn sm seal" type="submit">I have paid</button></form>';
-    try { await loadHostedButton(cfg.paypal_button.client_id); await window.paypal.HostedButtons({ hostedButtonId: cfg.paypal_button.id }).render('#ppb-' + d.number); }
-    catch (e) { document.getElementById('ppb-' + d.number).innerHTML = '<p class="muted" style="font-size:14px">The PayPal button did not load here. Use the Pay tab on cupel\'s site (<a href="/#pay">open it</a>), then report the transaction ID below.</p>'; }
     return;
   }
   if (!cfg.paypal) { box.innerHTML = '<p class="muted" style="font-size:14px">Online payment is not switched on yet. Reply to the invoice email and Cupel will arrange payment.</p>'; return; }
@@ -816,12 +811,12 @@ ADMIN.payments = async () => {
   return '<div class="head"><div><h1>Payments</h1><p>Only payments PayPal has confirmed appear here: a completed capture, a capture fetched back from PayPal, or a webhook PayPal has signed.</p></div></div>' +
     '<h2>Verified payments</h2>' + (p.payments.length ? '<div class="tblwrap"><table class="tbl"><thead><tr><th>Invoice</th><th>Client</th><th>Amount</th><th>Status</th><th>PayPal capture</th><th>Verified</th></tr></thead><tbody>' +
       p.payments.map((x) => '<tr><td class="code">' + esc(x.invoice) + '</td><td>' + esc(x.org) + '</td><td class="num">' + money(x.amount_cents, x.currency) + '</td><td>' + stamp(x.status === 'verified' ? 'paid' : x.status) + '</td><td class="code">' + esc(x.provider_ref) + '</td><td>' + fmtTime(x.verified_at) + '</td></tr>').join('') + '</tbody></table></div>' : empty('No verified payments yet.')) +
-    '<h2>Payments reported by clients</h2><p class="muted">Paid through the PayPal button. Find the transaction in PayPal (Activity), check the amount and note, then confirm. The audit log records your name.</p>' +
+    '<h2>Payments reported by clients</h2><p class="muted">Paid through Cupel\'s PayPal payment link. Find the transaction in PayPal (Activity), check the amount and note, then confirm. The audit log records your name.</p>' +
     ((p.claims || []).filter((c) => c.status === 'open').length ? (p.claims || []).filter((c) => c.status === 'open').map((c) => '<div class="slip st-act"><div class="slip-h"><div><h3>' + esc(c.org) + ': invoice <span class="code">' + esc(c.invoice) + '</span>, ' + money(c.amount_cents, c.currency) + '</h3><p>Reported by ' + esc(c.claimed_by) + ' ' + fmtTime(c.created_at) + '. PayPal transaction ID <span class="code">' + esc(c.reference) + '</span>' + (c.note ? '. Note: ' + esc(c.note) : '') + '</p></div></div>' +
       '<form data-form="confirmPay" data-number="' + esc(c.invoice) + '" data-cents="' + esc(c.amount_cents) + '" data-currency="' + esc(c.currency) + '" class="inline"><label class="fld">PayPal transaction ID<input type="text" name="ref" required value="' + esc(c.reference) + '"></label><button class="btn seal" type="submit" data-confirm="Confirm you found this payment in PayPal for the full amount?">Confirm payment</button><p class="err" role="alert" style="flex-basis:100%"></p></form>' +
       '<form data-form="rejectClaim" data-id="' + esc(c.id) + '" class="inline"><label class="fld">Or reject, with the reason the client will see<input type="text" name="reason" required minlength="5"></label><button class="btn" type="submit">Reject</button><p class="err" role="alert" style="flex-basis:100%"></p></form></div>').join('') : empty('No payments waiting for confirmation.')) +
     '<details><summary>Record a payment you found in PayPal</summary><form data-form="confirmPay" class="inline"><label class="fld">Invoice number<input type="text" name="invoice" required></label><label class="fld">Amount<input type="text" name="amount" required placeholder="750"></label><label class="fld">PayPal transaction ID<input type="text" name="ref" required></label><button class="btn" type="submit" data-confirm="Record this payment? Check the amount in PayPal first.">Record payment</button><p class="err" role="alert" style="flex-basis:100%"></p></form></details>' +
-    '<h2>Payments without an invoice</h2><p class="muted">For example deposits through the public pay button. Match each to an invoice; Cupel asks PayPal again before recording it.</p>' +
+    '<h2>Payments without an invoice</h2><p class="muted">For example payments through the public pay link. Match each to an invoice; Cupel asks PayPal again before recording it.</p>' +
     (p.unmatched.length ? '<div class="tblwrap"><table class="tbl"><thead><tr><th>PayPal capture</th><th>Amount</th><th>Payer</th><th>Received</th><th>Match</th></tr></thead><tbody>' +
       p.unmatched.map((u) => '<tr><td class="code">' + esc(u.provider_ref) + '</td><td class="num">' + money(u.amount_cents, u.currency) + '</td><td>' + esc(u.payer_email || '') + '</td><td>' + fmtTime(u.received_at) + '</td><td>' +
         (u.matched_invoice ? 'Matched to <span class="code">' + esc(u.matched_invoice) + '</span>' : '<form data-form="reconcile" data-capture="' + esc(u.provider_ref) + '" class="inline"><input type="text" name="invoice" placeholder="Invoice number" required aria-label="Invoice number"><button class="btn sm" type="submit">Match</button><p class="err" role="alert" style="flex-basis:100%"></p></form>') + '</td></tr>').join('') + '</tbody></table></div>' : empty('Nothing to match.')) +
