@@ -33,3 +33,9 @@ Status as of 17 November 2026. Builds on `mvp-build-and-status.md`.
 | `node test/checks_test.mjs` (bank integrity, checks engine, key hints) | 25 of 25 |
 | `python3 test/portal_test.py` (original end to end, updated for preflight) | 28 of 28 |
 | `python3 test/v21_e2e.py` (2.1 end to end: catalog to preflight to checks to submission; invoice paid by button and confirmed; phone width) | 28 of 28 |
+
+## 2.1.1: payment by PayPal payment link (17 Nov 2026)
+- The site's Pay tab no longer embeds PayPal's script. It shows one button, "Pay with PayPal or card", that opens Cupel's PayPal payment page (https://www.paypal.com/ncp/payment/QENTDUA933NDL) in a new tab. Nothing can fail to load on Cupel's side, including inside X's and Facebook's in-app browsers.
+- In the workspace, Pay on an invoice shows the same link ("Open PayPal to pay"), the exact amount, the invoice number for the PayPal details, and the box for the PayPal transaction ID. The owner checks it in PayPal and confirms it in Admin, Payments. `/api/config` now also returns `paypal_link`.
+- The note under invoices no longer says that PayPal confirms to the server directly (true only with REST keys); it says the invoice shows as paid once Cupel has matched the payment with PayPal's records.
+- Tests: api 159, function 10, checks 25, db all pass, portal 30, 2.1 browser 29, pay deep links 10.
