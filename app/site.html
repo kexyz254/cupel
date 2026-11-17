@@ -327,7 +327,7 @@
           <li>Pay with PayPal or a debit or credit card.</li>
         </ol>
         <div id="paypal-container-QENTDUA933NDL" class="paybox"></div>
-        <p class="fallback hide" id="payFallback">The payment button did not load here. Email <a href="mailto:hello@getcupel.com">hello@getcupel.com</a> and we will send a PayPal invoice instead.</p>
+        <p class="fallback hide" id="payFallback">The payment button did not load here. Send us a message through the <a href="#contact">contact form</a> and we will send a PayPal invoice instead.</p>
       </div>
     </div>
   </section>
@@ -398,9 +398,28 @@
         <p class="intro">Cupel is new, and we say so plainly. It is operated by Peter Ndungu in Nairobi, Kenya, and company registration is in progress. We have no client case studies to show yet: the founding expert cohort is forming now, the first three audits are offered at a founding price, and every audit in the first months is reviewed by Peter personally. Client names stay confidential, including those of the platforms Peter works with.</p>
       </div>
       <div class="rules">
-        <div><h3>Talk to Peter directly</h3><p><a href="mailto:hello@getcupel.com">hello@getcupel.com</a></p><p>Replies within one working day.</p></div>
+        <div><h3>Talk to Peter directly</h3><p>Use the <a href="#contact">contact form</a> on this page. Peter replies within one working day, by email to the address you give.</p></div>
         <div><h3>What we promise in writing</h3><p>A fixed price before work starts, a reviewer on every task, free rework for anything that fails your acceptance check, and no client content kept after delivery.</p></div>
       </div>
+    </div>
+  </section>
+
+  <section id="contact">
+    <div class="wrap">
+      <h2>Contact Cupel</h2>
+      <p class="intro">Questions, privacy or deletion requests, payments and refunds. Your message goes to Peter, who replies within one working day by email to the address you give.</p>
+      <form id="contactForm" name="contact" method="POST" data-netlify="true" netlify-honeypot="bot-field" novalidate>
+        <input type="hidden" name="form-name" value="contact">
+        <p class="hide"><label>Leave this empty <input name="bot-field" tabindex="-1" autocomplete="off"></label></p>
+        <div class="grid">
+          <label class="fld" for="cf-name"><span>Your name</span><input id="cf-name" name="name" type="text" required autocomplete="name"></label>
+          <label class="fld" for="cf-email"><span>Your email</span><input id="cf-email" name="email" type="email" required autocomplete="email"></label>
+          <label class="fld wide" for="cf-topic"><span>About</span><select id="cf-topic" name="topic"><option>A general question</option><option>A privacy or deletion request</option><option>A payment or refund</option><option>Something else</option></select></label>
+          <label class="fld wide" for="cf-msg"><span>Message</span><textarea id="cf-msg" name="message" required></textarea></label>
+        </div>
+        <div class="actions"><button class="btn seal" type="submit">Send message</button><span class="saved" id="contactErr" role="alert"></span></div>
+      </form>
+      <div id="contactOut"></div>
     </div>
   </section>
 
@@ -416,7 +435,7 @@
         <li><b>Your work stays yours:</b> you keep ownership of what you submit for the assessment. We never sell your data or use your submission as client work.</li>
         <li><b>Teams who send us work:</b> task content stays in your systems; we keep only our own labels and outcomes. Files sent for an audit are deleted when the report is delivered.</li>
         <li><b>Payments:</b> processed by PayPal. We receive the payer's name, email and amount, never card details.</li>
-        <li><b>Questions or deletion requests:</b> <a href="mailto:trust@getcupel.com">trust@getcupel.com</a>.</li>
+        <li><b>Questions or deletion requests:</b> use the <a href="#contact">contact form</a> and choose "A privacy or deletion request". We reply by email within one working day.</li>
       </ul>
     </div>
   </section>
