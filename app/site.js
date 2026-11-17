@@ -2,7 +2,7 @@
 'use strict';
 // Netlify Identity email links land on the site root with a token in the hash: hand them to the portal.
 if (/(confirmation|recovery|invite|email_change)_token=|access_token=/.test(location.hash) && location.protocol !== 'file:') { location.replace('/app' + location.hash); return; }
-const CONFIG = { contactEmail: 'peterndungumethu@gmail.com' };
+const CONFIG = { contactEmail: 'hello@getcupel.com' };
 const B = window.CUPEL_BANK, esc = CupelKit.esc, $ = s => document.querySelector(s);
 const ACCEPT = {
   'code-tasks': ['Repository tasks for coding agents: an instruction, hidden behavioural tests and a reference solution.', 'Accepted when the tests are deterministic, hermetic and block the shortcuts we name.'],
