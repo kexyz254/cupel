@@ -119,7 +119,6 @@ function route() {
   showTab(p ? p.id.slice(2) : 'overview', p ? id : null);
 }
 addEventListener('hashchange', route);
-route();
 function estimate() {
   const n = Number($('#est-n').value); const [unit, label] = $('#est-type').value.split('|'); const rush = $('#est-rush').checked;
   const u = Number(unit); let cost = Math.min(n, 20) * u + Math.max(0, Math.min(n, 60) - 20) * u * 0.8 + Math.max(0, n - 60) * u * 0.65;
@@ -182,4 +181,7 @@ if (cf) cf.addEventListener('submit', async e => {
 
 let rz = 0; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawHero, 150); });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawHero);
+// Route last, once every declaration above exists: a page opened on #pay used to call loadPayPal()
+// before payState was initialised, which threw and stopped the rest of this script.
+route();
 })();
