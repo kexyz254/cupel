@@ -11,7 +11,8 @@ import { makePayPal, toCents, fromCents } from '../server/paypal.mjs';
 const DB = 'cupel_api_test';
 const psql = (args) => execFileSync('psql', ['-h', '/tmp', '-p', '5433', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-q', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
 psql(['-d', 'postgres', '-c', `drop database if exists ${DB}`, '-c', `create database ${DB}`]);
-for (const dir of ['db/migrations', 'db/seed']) for (const f of readdirSync(dir).sort()) psql(['-d', DB, '-f', `${dir}/${f}`]);
+execFileSync('python3', ['build.py'], { stdio: 'ignore' }); // writes the ordered migrations Netlify applies
+for (const f of readdirSync('netlify/database/migrations').sort()) psql(['-d', DB, '-f', `netlify/database/migrations/${f}`]);
 
 let passed = 0; let failed = 0;
 function check(name, cond, extra) {
@@ -54,7 +55,7 @@ const today = new Date(); const inDays = (d) => new Date(today.getTime() + d * 8
 // ===== basics =====
 check('health is public', ok(await call(null, 'GET', '/health')));
 r = await call(null, 'GET', '/health/db');
-check('the database check switches into the request role and reads the 12 domains', ok(r) && r.body.db === 'ok' && r.body.domains === 12, r.body);
+check('the database check switches into the request role and reads the 14 domains', ok(r) && r.body.db === 'ok' && r.body.domains === 14, r.body);
 psql(['-d', DB, '-c', "do $$ begin if not exists (select 1 from pg_roles where rolname = 'cupel_noroles') then create role cupel_noroles login; end if; end $$"]);
 const misconfigured = createApi({ db: makeDb(() => connect({ database: DB, user: 'cupel_noroles' })), paypal: null, log: quiet });
 r = await misconfigured.handle({ method: 'GET', path: '/health/db' });
@@ -83,7 +84,7 @@ check('expert links must be https', (await call(e1, 'POST', '/expert/apply', { h
 check('an expert applies', ok(await call(e1, 'POST', '/expert/apply', { headline: 'Numerical PDE solvers', links: ['https://github.com/e1'], hours_per_week: 10 })));
 await call(e2, 'POST', '/expert/apply', { headline: 'Compiler testing', links: [], hours_per_week: 6 });
 const cat = (await call(null, 'GET', '/catalog')).body;
-check('the public catalog lists 12 domains and the assessment templates', cat.domains.length === 12 && cat.templates.length === 4, { d: cat.domains && cat.domains.length });
+check('the public catalog lists 14 domains and the 12 assessment templates', cat.domains.length === 14 && cat.templates.length === 12, { d: cat.domains && cat.domains.length, t: cat.templates && cat.templates.length });
 const sci = cat.templates.find((t) => t.code === 'sci-tasks');
 check('a non-admin cannot assign an assessment', (await call(r1, 'POST', '/admin/assignments', { expert_id: e1.sub, template_id: sci.id })).status === 403);
 r = await call(admin, 'POST', '/admin/assignments', { expert_id: e1.sub, template_id: sci.id, due_at: new Date(Date.now() + 7 * 864e5).toISOString() });
@@ -92,7 +93,9 @@ check('admin assigns an assessment', ok(r) && !!asg);
 r = await call(e1, 'GET', '/expert/assignments');
 check('the expert sees the brief and rubric but no answer key', ok(r) && r.body.length === 1 && r.body[0].brief && !JSON.stringify(r.body[0]).includes('"defects"'), r.body);
 check('another expert sees none of it', (await call(e2, 'GET', '/expert/assignments')).body.length === 0);
-const parts = Object.fromEntries((r.body[0].brief.parts || [{ id: 'p1' }, { id: 'p2' }]).map((p, i) => [p.id || `p${i + 1}`, `Answer for ${p.id || i}: I would check the boundary handling first, then the time step against the stability limit, and report the order of convergence.`]));
+const parts = Object.fromEntries((r.body[0].brief.parts || [{ id: 'p1' }, { id: 'p2' }]).map((p, i) => [p.id || `p${i + 1}`, `Answer for ${p.id || i}: I would check the boundary handling first, then the time step against the stability limit, and report the order of convergence. I would also state the tolerances, the invariants checked and the run time of the reference.`]));
+check('an admin-set assessment cannot be submitted before its preflight', (await call(e1, 'POST', `/expert/assignments/${asg}/submit`, { answers: parts, links: ['https://gist.test/1'], declarations: { own_work: true, no_confidential: true } })).status === 400);
+check('the expert confirms the preflight', ok(await call(e1, 'POST', `/expert/assignments/${asg}/preflight`, { preflight: { rules_read: true, own_work: true, no_confidential: true, live_call: true, time_ok: true } })));
 check('submission needs the declarations', (await call(e1, 'POST', `/expert/assignments/${asg}/submit`, { answers: parts })).status === 400);
 check('someone else cannot submit for the expert', (await call(e2, 'POST', `/expert/assignments/${asg}/submit`, { answers: parts, declarations: { own_work: true, no_confidential: true } })).status === 404);
 check('the expert submits', ok(await call(e1, 'POST', `/expert/assignments/${asg}/submit`, { answers: parts, links: ['https://gist.test/1'], declarations: { own_work: true, no_confidential: true } })));
@@ -133,8 +136,10 @@ check('the expert now shows as verified with the passport', r.body.expert.status
 // ----- disagreement goes to adjudication -----
 const codeTpl = cat.templates.find((t) => t.code === 'code-tasks');
 const asg2 = (await call(admin, 'POST', '/admin/assignments', { expert_id: e2.sub, template_id: codeTpl.id })).body.assignment_id;
-const parts2 = Object.fromEntries(((await call(e2, 'GET', '/expert/assignments')).body[0].brief.parts || [{ id: 'p1' }]).map((p, i) => [p.id || `p${i + 1}`, 'A short but genuine answer that names the failing test and the off-by-one in the loop bound.']));
-await call(e2, 'POST', `/expert/assignments/${asg2}/submit`, { answers: parts2, declarations: { own_work: true, no_confidential: true } });
+const parts2 = Object.fromEntries(((await call(e2, 'GET', '/expert/assignments')).body[0].brief.parts || [{ id: 'p1' }]).map((p, i) => [p.id || `p${i + 1}`, 'A short but genuine answer that names the failing test and the off-by-one in the loop bound, then explains how the hidden tests should check behaviour rather than private storage details.']));
+await call(e2, 'POST', `/expert/assignments/${asg2}/preflight`, { preflight: { rules_read: true, own_work: true, no_confidential: true, live_call: true, time_ok: true } });
+check('code tasks refuse a submission without a link', (await call(e2, 'POST', `/expert/assignments/${asg2}/submit`, { answers: parts2, declarations: { own_work: true, no_confidential: true } })).status === 400);
+await call(e2, 'POST', `/expert/assignments/${asg2}/submit`, { answers: parts2, links: ['https://gist.test/2'], declarations: { own_work: true, no_confidential: true } });
 await call(admin, 'POST', `/admin/assignments/${asg2}/reviewers`, { reviewer_1: r1.sub, reviewer_2: r2.sub });
 const rb2 = (await call(r1, 'GET', '/reviewer/queue')).body.find((q) => q.assignment_id === asg2);
 const sc2 = (n) => Object.fromEntries(rb2.rubric.map((c) => [c.id, n]));
@@ -316,6 +321,66 @@ let threw = false; try { await real.captureOrder('../../v1/evil'); } catch { thr
 check('order ids are validated before any PayPal call', threw);
 check('calls use the sandbox API with a bearer token and never send the secret beyond the token call', calls.every((c) => c.url.startsWith('https://api-m.sandbox.paypal.com/'))
   && calls.filter((c) => !c.url.endsWith('/oauth2/token')).every((c) => c.init.headers.authorization === 'Bearer tok'));
+
+
+// ===== 2.1: self-started assessments, preflight, drafts, automated checks, key hints, payment claims =====
+const n1 = U(21, 'new1@cupel.test', 'Nia Newcomer'), n2 = U(22, 'new2@cupel.test', 'Noor Second');
+r = await call(null, 'GET', '/catalog');
+const gt = r.body.templates.find((t) => t.code === 'gen-trainer');
+check('2.1 catalog: 12 assessments with public briefs and tracks, and no answer keys', r.body.templates.length === 12 && gt && gt.brief.track === 'generalist' && gt.brief.parts.length === 2 && !JSON.stringify(r.body).includes('"defects"'));
+check('2.1 config: the PayPal button is off unless configured', (await call(null, 'GET', '/config')).body.paypal_button === null);
+const PF = { rules_read: true, own_work: true, no_confidential: true, live_call: true, time_ok: true };
+check('2.1 start needs sign-in', (await call(null, 'POST', '/expert/start', { code: 'gen-trainer', preflight: PF })).status === 401);
+check('2.1 start needs every preflight confirmation', (await call(n1, 'POST', '/expert/start', { code: 'gen-trainer', preflight: { rules_read: true }, headline: 'Generalist' })).status === 400);
+r = await call(n1, 'POST', '/expert/start', { code: 'gen-trainer', preflight: PF, headline: 'Careful generalist', links: ['https://example.com/me'], hours_per_week: 8 });
+const sa = r.body.assignment_id;
+check('2.1 a new user starts the generalist assessment after preflight', ok(r) && !!sa, r.body);
+check('2.1 a second open attempt is refused', (await call(n1, 'POST', '/expert/start', { code: 'fact-check', preflight: PF })).status === 400);
+r = await call(n1, 'GET', '/me');
+check('2.1 the profile exists with the assessment pending', r.body.expert && r.body.expert.status === 'assessment_pending' && r.body.expert.headline === 'Careful generalist');
+check('2.1 a draft saves to the account', ok(await call(n1, 'PUT', `/expert/assignments/${sa}/draft`, { answers: { p1: 'notes so far' }, links: [] })));
+r = await call(n1, 'GET', '/expert/assignments');
+check('2.1 the attempt shows its draft, preflight and start time, and no key', r.body[0].draft.answers.p1 === 'notes so far' && r.body[0].preflight_done === true && r.body[0].origin === 'self' && !!r.body[0].started_at && !JSON.stringify(r.body).includes('"defects"'), r.body[0]);
+check('2.1 another user cannot save a draft on it', (await call(n2, 'PUT', `/expert/assignments/${sa}/draft`, { answers: { p1: 'x' }, links: [] })).status === 404);
+r = await call(n1, 'POST', `/expert/assignments/${sa}/check`, { answers: { p1: 'too short', p2: '' }, links: ['http://insecure.example'] });
+check('2.1 run checks reports hard problems without submitting', ok(r) && r.body.ok === false && r.body.hard.some((h) => h.id === 'empty_part') && r.body.hard.some((h) => h.id === 'bad_links'), r.body);
+r = await call(n1, 'POST', `/expert/assignments/${sa}/submit`, { answers: { p1: 'too short', p2: '' }, declarations: { own_work: true, no_confidential: true } });
+check('2.1 a submission with hard problems is refused, with the checks', r.status === 400 && r.body.checks && r.body.checks.hard.length >= 2, r.body);
+const strong = `Response A: Best. Three bullets, 32 words, nothing added; it meets every instruction. Score 7.
+Response B: Four bullets, breaking the 3-bullet rule. Adds a booking tip and a preamble. Says economy on all flights, but the rule is flights under 6 hours. Drops written approval and that late claims are not paid. Score 2.
+Response C: Invents business class for longer flights, which is not in the rule. Score 5.
+Response D: Correct and safe: 750 g, 3 litres, sound storage. Prefer D. Score 7.
+Response E: Stock wrong: 1.2 x 2.5 = 3 litres, not 2.5. Unsafe: reheating does not destroy Bacillus cereus toxins; do not leave rice out overnight. Score 1.`;
+const design = '(a) Prompt: ' + 'a realistic request with three instructions and a trap. '.repeat(6) + '(b) Ideal response that meets every instruction. (c) Flawed response with labelled flaws. (d) Rubric: four weighted criteria. (e) Checks: I recomputed every number.';
+r = await call(n1, 'POST', `/expert/assignments/${sa}/submit`, { answers: { p1: strong, p2: design }, links: [], declarations: { own_work: true, no_confidential: true } });
+check('2.1 a sound submission goes through and returns its flags', ok(r) && Array.isArray(r.body.checks.flags), r.body);
+r = await call(n1, 'GET', '/expert/assignments');
+check('2.1 the candidate sees their checks but never the key hint', r.body[0].status === 'submitted' && r.body[0].submission.checks && !('hint' in r.body[0]) && !JSON.stringify(r.body).includes('suggested') && r.body[0].draft === null, r.body[0]);
+await call(admin, 'POST', `/admin/assignments/${sa}/reviewers`, { reviewer_1: r1.sub, reviewer_2: r2.sub });
+let rq = (await call(r1, 'GET', '/reviewer/queue')).body.find((q) => q.assignment_id === sa);
+check('2.1 reviewers see the checks but no key hint before scoring', rq && rq.checks && rq.checks.ok === true && rq.hint === null, rq && { checks: rq.checks, hint: rq.hint });
+await call(r1, 'POST', `/reviewer/reviews/${rq.review_assignment_id}`, { scores: { c1: 4, c2: 4, c3: 4, c4: 3, c5: 3 }, recommendation: 'pass', submit: true });
+rq = (await call(r1, 'GET', '/reviewer/queue')).body.find((q) => q.assignment_id === sa);
+check('2.1 after scoring, the reviewer sees the key hint: all 9 found, top band suggested', rq.hint && rq.hint.found === 9 && rq.hint.suggested === 4 && rq.hint.duplicate_of_another === false, rq.hint);
+r = await call(admin, 'GET', '/admin/assignments');
+const aa = r.body.find((x) => x.id === sa);
+check('2.1 admins see origin, preflight, checks and hint', aa.origin === 'self' && aa.preflight_done && aa.checks && aa.hint && aa.hint.found === 9);
+check('2.1 the audit log records the self-start', (await call(admin, 'GET', '/admin/audit')).body.some((e) => e.action === 'assessment.start'));
+
+// payment claims for invoices paid through the button
+r = await call(c1, 'GET', '/client');
+const orgId = r.body[0].id;
+await call(admin, 'POST', '/admin/invoices', { org_id: orgId, number: 'INV-2101', amount_cents: 75000 });
+check('2.1 an outsider cannot claim a payment', (await call(c2, 'POST', '/client/invoices/INV-2101/claim', { reference: '9XY12345AB678901C' })).status === 404);
+check('2.1 the client claims a PayPal payment with its transaction id', ok(await call(c1, 'POST', '/client/invoices/INV-2101/claim', { reference: '9xy12345ab678901c', note: 'Paid by card' })));
+r = await call(admin, 'GET', '/admin/payments');
+check('2.1 admins see the open claim', r.body.claims.some((c) => c.invoice === 'INV-2101' && c.status === 'open' && c.reference === '9XY12345AB678901C'));
+check('2.1 the client cannot confirm their own payment', (await call(c1, 'POST', '/admin/invoices/INV-2101/confirm-payment', { provider_ref: '9XY12345AB678901C', amount_cents: 75000 })).status === 403);
+check('2.1 a wrong amount is refused', (await call(admin, 'POST', '/admin/invoices/INV-2101/confirm-payment', { provider_ref: '9XY12345AB678901C', amount_cents: 70000 })).status === 400);
+check('2.1 the admin confirms after checking PayPal', ok(await call(admin, 'POST', '/admin/invoices/INV-2101/confirm-payment', { provider_ref: '9XY12345AB678901C', amount_cents: 75000, note: 'Seen in PayPal activity' })));
+r = await call(c1, 'GET', '/client');
+const inv = r.body[0].invoices.find((i) => i.number === 'INV-2101');
+check('2.1 the client sees the invoice paid and the claim confirmed', inv.status === 'paid' && inv.claims[0].status === 'confirmed', inv);
 
 console.log(failed === 0 ? `ALL API TESTS PASSED (${passed})` : `${failed} FAILED, ${passed} passed`);
 process.exit(failed === 0 ? 0 : 1);
