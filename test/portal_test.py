@@ -134,7 +134,9 @@ try:
         check('the project is signed off', cl.locator('.slip .stamp:has-text("Accepted")').count() >= 1)
         go(admin, '#admin/clients'); admin.click('summary:has-text("Issue an invoice")'); admin.fill('form[data-form="invoice"] input[name="amount"]', '750'); admin.click('form[data-form="invoice"] button'); toast(admin, 'Invoice issued')
         cl.reload(); go(cl, '#client'); cl.click('button[data-act="pay"]'); cl.wait_for_timeout(500)
-        check('with only the PayPal button configured (2.1), paying shows the exact amount, the note and the report box', 'PayPal transaction ID' in cl.inner_text('#main') and '$750.00' in cl.inner_text('#main'))
+        check('with only the PayPal payment link configured, paying shows the exact amount, the note and the report box', 'PayPal transaction ID' in cl.inner_text('#main') and '$750.00' in cl.inner_text('#main'))
+        check('paying links to Cupel\'s PayPal payment page in a new tab', cl.get_attribute('a[data-paylink]', 'href') == 'https://www.paypal.com/ncp/payment/QENTDUA933NDL' and cl.get_attribute('a[data-paylink]', 'target') == '_blank')
+        check('no PayPal script is loaded in the workspace for the link payment', not cl.evaluate("[...document.scripts].some(s => s.src.includes('paypal.com/sdk'))"))
         cl.screenshot(path=str(OUT / 'portal_client.png'), full_page=True)
 
         # AgentTrust through the UI

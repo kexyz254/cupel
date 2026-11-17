@@ -91,6 +91,7 @@ export function createApi({ db, paypal, config = {}, log = console }) {
     paypal: paypal && paypal.configured ? { client_id: paypal.clientId, env: paypal.env } : null,
     // the public PayPal button (the same one on the site's Pay tab): used for invoices while the REST app is not configured
     paypal_button: config.paypalButton && config.paypalButton.id ? { client_id: config.paypalButton.clientId, id: config.paypalButton.id } : null,
+    paypal_link: config.paypalButton && config.paypalButton.id ? 'https://www.paypal.com/ncp/payment/' + encodeURIComponent(config.paypalButton.id) : null,
     contact_email: config.contactEmail || null,
   }));
 
