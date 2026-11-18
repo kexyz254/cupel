@@ -66,8 +66,25 @@ let sent = null;
 const fakeFetch = async (url, opts) => { sent = { url, opts, body: JSON.parse(opts.body) }; return { ok: true, status: 200, json: async () => ({ model: 'claude-test', content: [{ type: 'text', text: '{"summary": "Looks complete.", "criteria": [{"id": "c1", "verdict": "met", "note": "Totals add up."}], "issues": ["Add a test for empty input."], "suggested_score": 4, "confidence": "medium", "reviewer_notes": "Run it on the sample."}' }], usage: { input_tokens: 900, output_tokens: 120 } }) }; };
 const realShape = makeAi({ apiKey: 'test-key-not-real', fetchImpl: fakeFetch, model: 'claude-haiku-5-5' });
 r = await realShape.firstLook({ task: { title: 'T', instructions: 'Do it', deliverable: 'A zip', rubric }, files: [], manifest: [] });
-check('the Anthropic request uses the Messages API, the version header and the key from the environment', sent.url === 'https://api.anthropic.com/v1/messages' && sent.opts.headers['x-api-key'] === 'test-key-not-real' && sent.opts.headers['anthropic-version'] === '2023-06-01' && sent.body.model === 'claude-haiku-5-5' && sent.body.max_tokens === 1500 && sent.body.system.includes('untrusted'));
+check('the Anthropic request uses the Messages API, the version header and the key from the environment', sent.url === 'https://api.anthropic.com/v1/messages' && sent.opts.headers['x-api-key'] === 'test-key-not-real' && sent.opts.headers['anthropic-version'] === '2023-06-01' && sent.body.model === 'claude-haiku-5-5' && sent.body.max_tokens === 8000 && sent.body.system.includes('untrusted')
+  && sent.body.tool_choice && sent.body.tool_choice.type === 'tool' && sent.body.tool_choice.name === 'record_reading' && sent.body.tools[0].input_schema.required.includes('requirements'));
 check('the answer is parsed with usage recorded', r.summary === 'Looks complete.' && r.suggested_score === 4 && r.usage.input_tokens === 900);
+// 2.5.3: the reading comes back as a forced tool call; a reply cut off in prose (the production failure) is retried, then reported as cut off
+let calls = 0;
+const toolAi = makeAi({ apiKey: 'k', fetchImpl: async () => { calls++; return { ok: true, status: 200, json: async () => ({ model: 'claude-test', stop_reason: 'tool_use', content: [{ type: 'tool_use', name: 'record_reading', input: { summary: 'All there.', requirements: [], criteria: [{ id: 'c1', verdict: 'met', note: 'ok' }], issues: [], suggested_score: 5, confidence: 'high', reviewer_notes: '' } }] }) }; } });
+r = await toolAi.firstLook({ task: { title: 'T', instructions: 'Do it', deliverable: 'A zip', rubric }, files: [] });
+check('2.5.3: the reading is taken from the record_reading tool call', r.summary === 'All there.' && r.suggested_score === 5 && r.criteria[0].verdict === 'met' && calls === 1, r);
+calls = 0;
+const cutAi = makeAi({ apiKey: 'k', fetchImpl: async () => { calls++; return { ok: true, status: 200, json: async () => ({ stop_reason: 'max_tokens', content: [{ type: 'text', text: 'Let me check each requirement in turn. R1 asks for' }] }) }; } });
+threw = null; try { await cutAi.firstLook({ task: { rubric }, files: [] }); } catch (e) { threw = e.message; }
+check('2.5.3: a reading cut off before its answer is tried twice, then reported as cut off', calls === 2 && /cut off/.test(threw || ''), [calls, threw]);
+calls = 0;
+const fenceAi = makeAi({ apiKey: 'k', fetchImpl: async () => { calls++; return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: 'Here is my reading:\n```json\n{"summary": "Fenced.", "suggested_score": 3, "confidence": "medium"}\n```' }] }) }; } });
+r = await fenceAi.firstLook({ task: { rubric }, files: [] });
+check('2.5.3: JSON in a code fence still reads', r.summary === 'Fenced.' && r.suggested_score === 3);
+const strongSeen = []; const strongAi = makeAi({ apiKey: 'k', model: 'fast-m', testModel: 'strong-m', fetchImpl: async (u, o) => { strongSeen.push(JSON.parse(o.body)); return { ok: true, status: 200, json: async () => ({ content: [{ type: 'tool_use', name: 'record_reading', input: { summary: 's', suggested_score: 4, confidence: 'high' } }] }) }; } });
+r = await strongAi.firstLook({ task: { rubric, requirements: [{ id: 'R1', text: 'x' }] }, files: [], strong: true, overrides: { R1: 'It is in main.py line 4.' } });
+check('2.5.3: the second reading uses the strong model, sees the worker\'s explanations and is marked second', strongSeen[0].model === 'strong-m' && strongSeen[0].max_tokens === 16000 && strongSeen[0].messages[0].content.includes('<worker_explanations>') && strongSeen[0].messages[0].content.includes('<second_reading>') && r.second === true);
 const errAi = makeAi({ apiKey: 'k', fetchImpl: async () => ({ ok: false, status: 529, json: async () => ({ error: { type: 'overloaded_error' } }) }) });
 threw = null; try { await errAi.firstLook({ task: { rubric }, files: [] }); } catch (e) { threw = e.message; }
 check('an API error is reported with its status', /529/.test(threw) && /overloaded/.test(threw), threw);

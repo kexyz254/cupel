@@ -112,6 +112,7 @@ try:
         check('the worker does not see the owner-only score suggestion or notes', 'suggests 4' not in low and 'Run it on the sample file' not in txt and 'Try an empty file' not in txt)
         wk.screenshot(path=str(OUT / 'v22_worker_fullcheck.png'), full_page=True)
         wk.fill('form[data-form="submitTask"] textarea[name="note"]', 'Used the csv module. No AI help.')
+        psql("update app.task_settings set paid_auto_review = false")   # 2.5.3 decides calibration work itself; this test covers Cupel's own review (the switch off)
         wk.click('form[data-form="submitTask"] button[value="submit"]'); wk.wait_for_timeout(400)
         check('submitting without explaining R2 is stopped', 'Explain why R2' in wk.inner_text('form[data-form="submitTask"] .err'))
         wk.fill('textarea[name="ov:R2"]', 'csv.DictReader on an empty file yields no rows, so totals returns {} (line 4).')

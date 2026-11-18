@@ -267,7 +267,9 @@ const reader = { configured: true, model: 'stand-in', async firstLook(input) {
 const api2 = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: reader, config: { adminEmails: ['admin@cupel.test'] }, log: quiet });
 const call2 = async (user, method, path, body) => api2.handle({ method, path, user, rawBody: body === undefined ? '' : JSON.stringify(body) });
 res = await call2(admin, 'POST', '/admin/tasks/submissions/' + lsid + '/auto-review');
-check('once the key is in, Cupel can have older starter work reviewed automatically: accepted with the score', ok(res) && res.body.decision === 'accepted' && res.body.score === 4, res.body);
+check('once the key is in, Cupel can queue older starter work for the automatic review', ok(res) && res.body.decision === 'queued', res.body);
+let qrun = await api2.runReviewQueue();
+check('2.5.3: the queue reviews it: accepted', qrun.ok && qrun.done.some((x) => x.id === lsid && x.decision === 'accepted'), qrun);
 res = await call(learner, 'GET', '/tasks/mine');
 const lcl = ok(res) && res.body.claims.find((c) => c.id === lc);
 check('the learner sees the acceptance and the automatic feedback', lcl && lcl.status === 'accepted' && /Reviewed automatically/.test(lcl.submissions[0].review.feedback), lcl && lcl.submissions && lcl.submissions[0]);
@@ -290,7 +292,11 @@ const czip = makeZip([{ path: 'clamp.py', data: 'def clamp(x, lo, hi):\n    retu
 res = await call2(expert, 'POST', '/tasks/claims/' + ec + '/precheck', { file_name: 'c.zip', data_b64: czip });
 check('the full check reads every requirement of the paid task', ok(res) && res.body.ready && res.body.ai_status === 'done', res.body);
 res = await call2(expert, 'POST', '/tasks/claims/' + ec + '/submit', { ai_policy: true, file_name: 'c.zip', data_b64: czip, note: '', overrides: {} });
-check('a highly confident reading accepts paid calibration work at once and records the pay', ok(res) && res.body.auto && res.body.auto.decision === 'accepted' && res.body.auto.pay_cents === 300, res.body);
+check('2.5.3: the hand-in is queued for the automatic review (no web request waits on it)', ok(res) && res.body.auto && res.body.auto.decision === 'queued', res.body);
+res = await call(expert, 'GET', '/tasks/submissions/' + res.body.submission_id + '/auto');
+check('2.5.3: the expert can follow their hand-in in the queue', ok(res) && res.body.state === 'queued' && res.body.decided === false, res.body);
+qrun = await api2.runReviewQueue();
+check('a highly confident reading accepts paid calibration work and records the pay', qrun.done.length === 1 && qrun.done[0].decision === 'accepted', qrun);
 res = await call(expert, 'GET', '/tasks/mine');
 check('the expert sees the acceptance and $3.00 in their balance', ok(res) && res.body.summary.available_cents >= 300 && res.body.claims.find((c) => c.id === ec).status === 'accepted', res.body.summary);
 res = await call2(admin, 'GET', '/admin/tasks');
@@ -311,7 +317,18 @@ res = await call3(expert, 'POST', '/tasks/' + ct + '/claim');
 const ec2 = res.body.claim_id;
 await call3(expert, 'POST', '/tasks/claims/' + ec2 + '/precheck', { file_name: 'c.zip', data_b64: czip });
 res = await call3(expert, 'POST', '/tasks/claims/' + ec2 + '/submit', { ai_policy: true, file_name: 'c.zip', data_b64: czip, note: '', overrides: {} });
-check('paid work the reading is only fairly sure about waits for Cupel', ok(res) && res.body.auto && res.body.auto.decision === 'cupel', res.body);
+const ec2sid = res.body.submission_id;
+check('paid work is queued', ok(res) && res.body.auto && res.body.auto.decision === 'queued', res.body);
+// 2.5.3: a first reading that is only fairly sure gets a second, stronger reading, which decides; only a second reading with low confidence goes to Cupel
+const lowReader = { configured: true, model: 'stand-in', async firstLook(input) { const r = await reader.firstLook(input); return { ...r, confidence: input.strong ? 'low' : 'medium' }; } };
+const apiLow = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: lowReader, config: { adminEmails: ['admin@cupel.test'] }, log: quiet });
+qrun = await apiLow.runReviewQueue();
+check('paid work that even the second reading cannot confirm waits for Cupel', qrun.done.length === 1 && qrun.done[0].decision === 'cupel', qrun);
+res = await call2(admin, 'GET', '/admin/tasks');
+check('2.5.3: Cupel sees why it is waiting', ok(res) && res.body.auto_queue[ec2sid] && res.body.auto_queue[ec2sid].state === 'cupel', res.body.auto_queue);
+res = await call2(admin, 'POST', '/admin/tasks/submissions/' + ec2sid + '/auto-review');
+qrun = await api3.runReviewQueue();
+check('2.5.3: queued again, a second reading that is fairly sure decides: accepted', ok(res) && res.body.decision === 'queued' && qrun.done.length === 1 && qrun.done[0].decision === 'accepted', [res.body, qrun]);
 res = await call(admin, 'POST', '/admin/tasks/auto-review', { kind: 'practice', on: false });
 check('Cupel can switch automatic review of paid work off', ok(res) && res.body.kind === 'practice' && res.body.on === false, res.body);
 res = await call2(admin, 'GET', '/admin/tasks');
@@ -337,8 +354,9 @@ res = await call4(learner2, 'POST', '/tasks/claims/' + c11 + '/precheck', { file
 check('2.5: the full check grades against the hidden solution, and the learner\'s reply does not contain it', ok(res) && seen && /^HIDDEN SOLUTION, S-0011/.test(seen.solution) && seen.key_values.includes('1.10.0') && !JSON.stringify(res.body).includes('HIDDEN SOLUTION'), seen && seen.solution.slice(0, 40));
 seen = null;
 res = await call4(learner2, 'POST', '/tasks/claims/' + c11 + '/submit', { ai_policy: true, file_name: 'w.zip', data_b64: z11, note: '', overrides: {} });
-check('2.5: the hand-in is decided from that same reading (graded against the solution), without reading it twice', ok(res) && res.body.auto && res.body.auto.decision === 'accepted' && seen === null, res.body.auto);
 const sid11 = res.body.submission_id;
+qrun = await api4.runReviewQueue();
+check('2.5: the hand-in is decided from that same reading (graded against the solution), without reading it twice', ok(res) && res.body.auto && res.body.auto.decision === 'queued' && qrun.done[0] && qrun.done[0].decision === 'accepted' && seen === null, [res.body.auto, qrun]);
 res = await call4(admin, 'POST', '/tasks/submissions/' + sid11 + '/first-look', { again: true });
 check('2.5: Cupel\'s "run the reading again" grades against the hidden solution too', ok(res) && res.body.ai_status === 'done' && seen && /^HIDDEN SOLUTION, S-0011/.test(seen.solution), res.body);
 res = await call4(learner2, 'GET', '/admin/tasks/' + s11.id + '/solution');
@@ -418,5 +436,36 @@ check('2.5.2: an owner switches it off again, and Cupel\'s board shows the setti
 res = await call2(admin, 'POST', '/tasks/submissions/' + csub + '/first-look', { again: true });
 check('2.5.2: and the AI is off for that work again', ok(res) && res.body.ai_status === 'off', res.body);
 
-console.log(failed ? `${failed} FAILED, ${passed} passed` : `ALL 2.3 TO 2.5.2 WORK TESTS PASSED (${passed})`);
+// ===== 2.5.3: the queue retries a failed reading; a first reading that would send work back is checked by the strong model =====
+res = await call4(learner2, 'GET', '/tasks');
+const s13 = res.body.tasks.find((x) => x.code === 'S-0013');
+res = await call4(learner2, 'POST', '/tasks/' + s13.id + '/claim');
+const c13 = res.body.claim_id;
+const z13 = makeZip([{ path: 'reconcile.py', data: 'x' }, { path: 'test_reconcile.py', data: 'y' }, { path: 'answers.txt', data: 'a' }, { path: 'README.md', data: 'z' }]).toString('base64');
+const broken = { configured: true, model: 'stand-in', async firstLook() { throw new Error('the first look did not return JSON (the reply was cut off at the output limit)'); } };
+const apiBroken = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: broken, config: { adminEmails: ['admin@cupel.test'] }, log: quiet });
+await apiBroken.handle({ method: 'POST', path: '/tasks/claims/' + c13 + '/precheck', user: learner2, rawBody: JSON.stringify({ file_name: 'w.zip', data_b64: z13 }) });
+res = await apiBroken.handle({ method: 'POST', path: '/tasks/claims/' + c13 + '/submit', user: learner2, rawBody: JSON.stringify({ ai_policy: true, file_name: 'w.zip', data_b64: z13, note: '', overrides: {} }) });
+const sid13 = res.body.submission_id;
+qrun = await apiBroken.runReviewQueue();
+res = await call4(admin, 'GET', '/admin/tasks');
+const q13 = res.body.auto_queue[sid13];
+check('2.5.3: a reading that fails is recorded as failed with its reason, to be tried again', qrun.done[0].decision === 'failed' && q13 && q13.state === 'failed' && q13.attempts === 1 && /cut off/.test(q13.error), [qrun, q13]);
+qrun = await api4.runReviewQueue();
+check('2.5.3: and it is not retried before the wait', qrun.done.length === 0, qrun);
+psql(['-d', DB, '-c', `update app.task_submissions set auto_claimed_at = now() - interval '5 minutes' where id = '${sid13}'`]);
+let reads = [];
+const strict = { configured: true, model: 'fast', testModel: 'strong', async firstLook(input) {
+  reads.push(input.strong ? 'strong' : 'fast');
+  const r = await reader.firstLook(input);
+  return input.strong ? { ...r, model: 'strong' } : { ...r, model: 'fast', requirements: r.requirements.map((x, i) => (i === 0 ? { ...x, verdict: 'not_met', note: 'R1 looks wrong.' } : x)) };
+} };
+const apiStrict = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: strict, config: { adminEmails: ['admin@cupel.test'] }, log: quiet });
+qrun = await apiStrict.runReviewQueue();
+check('2.5.3: the retry runs; the fast reading would send it back, so the strong model reads it again and its reading decides (accepted)', qrun.done[0] && qrun.done[0].decision === 'accepted' && reads.join(',') === 'fast,strong', [qrun, reads]);
+res = await call(learner2, 'GET', '/tasks/mine');
+const cl13 = res.body.claims.find((c) => c.id === c13);
+check('2.5.3: the learner sees the acceptance', cl13 && cl13.status === 'accepted' && /Reviewed automatically/.test(cl13.submissions[0].review.feedback), cl13 && cl13.status);
+
+console.log(failed ? `${failed} FAILED, ${passed} passed` : `ALL 2.3 TO 2.5.3 WORK TESTS PASSED (${passed})`);
 process.exit(failed ? 1 : 0);

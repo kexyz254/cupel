@@ -89,6 +89,10 @@ http.createServer(async (req, res) => {
   try {
     if (path.startsWith('/.netlify/identity')) return identity(req, res, path.replace('/.netlify/identity', ''), body);
     if (path === '/__test/emails') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(emails)); }
+    if (path === '/api-bg/review-queue' && req.method === 'POST') {   // the review queue (2.5.3): here it runs before answering, so tests see the result at once
+      if (bearer(req)) await api.runReviewQueue();
+      res.writeHead(202); return res.end();
+    }
     if (path === '/api-bg/ai-test' && req.method === 'POST') {   // the background function: answer 202 at once, run afterwards
       const u = bearer(req); let id = '';
       try { id = JSON.parse(body || '{}').test_id || ''; } catch { /* not JSON */ }
