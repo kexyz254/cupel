@@ -689,9 +689,9 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
       title: v.str(b.title, 'title', 5, 160),
       summary: v.str(b.summary, 'summary', 10, 400),
       instructions: v.str(b.instructions, 'problem statement', 20, 20000),
-      context: v.optStr(b.context, 'context', 8000) || '',
+      context: v.optStr(b.context, 'context', 20000) || '',
       requirements: requirementList(b.requirements),
-      examples: v.optStr(b.examples, 'examples', 12000) || '',
+      examples: v.optStr(b.examples, 'examples', 20000) || '',
       constraints: v.optStr(b.constraints, 'constraints', 4000) || '',
       reviewer_notes: v.optStr(b.reviewer_notes, 'reviewer notes', 8000) || '',
       deliverable: v.str(b.deliverable, 'deliverable', 10, 4000),
@@ -700,7 +700,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
       kind: b.kind === undefined ? 'practice' : v.oneOf(b.kind, 'kind', ['practice', 'project', 'starter']),
       project_id: b.project_id ? v.uuid(b.project_id, 'project_id') : null,
       confidential: b.confidential === undefined ? false : v.bool(b.confidential, 'confidential'),
-      pay_cents: b.kind === 'starter' ? 0 : v.int(b.pay_cents, 'pay_cents', 100, b.kind === 'project' ? 50000 : 2000),
+      pay_cents: b.kind === 'starter' ? 0 : v.int(b.pay_cents, 'pay_cents', 100, b.kind === 'project' ? 50000 : 6000),   // calibration: about $10 an hour, up to $60
       level: v.oneOf(b.level, 'level', ['basic', 'standard', 'advanced', 'expert']),
       hours_allowed: v.int(b.hours_allowed === undefined || b.hours_allowed === null ? 48 : b.hours_allowed, 'hours_allowed', 2, b.kind === 'project' ? 720 : 168),
       est_minutes: v.int(b.est_minutes === undefined || b.est_minutes === null ? 60 : b.est_minutes, 'est_minutes', 10, 1200),
@@ -759,7 +759,8 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
       if (c.checks_used >= readingsFor(c)) status = 'limit';
       else {
         let text = { files: [], skipped: [] }; try { text = textForReview(buf); } catch { /* the model sees the file list only */ }
-        try { result = await ai.firstLook({ task: c.task, files: text.files, skipped: text.skipped, manifest, note: '' }); status = 'done'; }
+        const solution = await db.asService((tx) => tx.value('select app.task_solution_for_review($1::uuid)', [c.task.id]));
+        try { result = await ai.firstLook({ task: c.task, files: text.files, skipped: text.skipped, manifest, note: '', solution }); status = 'done'; }
         catch (e) { log.warn && log.warn('full check failed:', e && e.message); status = 'failed'; result = { error: String((e && e.message) || 'failed').slice(0, 200) }; }
       }
     }
@@ -817,7 +818,8 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
       const store = (status, result) => db.asService((tx) => tx.value('select app.store_task_ai($1::uuid, $2::text, $3::jsonb)', [sid, status, result === null ? null : J(result)]));
       let text = { files: [], skipped: [] };
       try { if (inp.file_b64) text = textForReview(Buffer.from(inp.file_b64, 'base64')); } catch { /* the model sees the file list only */ }
-      try { r = await ai.firstLook({ task: inp.task, files: text.files, skipped: text.skipped, manifest: inp.manifest, note: inp.note }); await store('done', r); }
+      const solution = await db.asService((tx) => tx.value('select app.task_solution_for_submission($1::uuid)', [sid]));
+      try { r = await ai.firstLook({ task: inp.task, files: text.files, skipped: text.skipped, manifest: inp.manifest, note: inp.note, solution }); await store('done', r); }
       catch (e) { log.warn && log.warn('automatic review failed:', e && e.message); await store('failed', { error: String((e && e.message) || 'failed').slice(0, 200) }); return { decision: 'cupel' }; }
     }
     const d = autoDecision(r, inp.overrides, kind);
@@ -861,7 +863,8 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     let text = { files: [], skipped: [] };
     try { if (inp.file_b64) text = textForReview(Buffer.from(inp.file_b64, 'base64')); } catch { /* unreadable: the model sees the file list only */ }
     try {
-      const r = await ai.firstLook({ task: inp.task, files: text.files, skipped: text.skipped, manifest: inp.manifest, note: inp.note });
+      const solution = await db.asService((tx) => tx.value('select app.task_solution_for_submission($1::uuid)', [id]));
+      const r = await ai.firstLook({ task: inp.task, files: text.files, skipped: text.skipped, manifest: inp.manifest, note: inp.note, solution });
       await store('done', r);
       return { ai_status: 'done', ai: view(r) };
     } catch (e) {
@@ -887,8 +890,27 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     await requireAdmin(tx);
     await tx.value('select app.purge_old_task_files()');
     return { ...(await tx.value('select app.admin_task_board()')), projects: await tx.value('select app.task_project_choices()'), ai_first_look: Boolean(ai && ai.configured),
-      auto_reviews: await tx.value('select app.admin_auto_reviews(40)'), starter_auto_review: await tx.value("select app.auto_review_on('starter')"), paid_auto_review: await tx.value("select app.auto_review_on('practice')") };
+      auto_reviews: await tx.value('select app.admin_auto_reviews(40)'), starter_auto_review: await tx.value("select app.auto_review_on('starter')"), paid_auto_review: await tx.value("select app.auto_review_on('practice')"),
+      extras: await tx.value('select app.admin_task_extras()'), ai_test_model: ai && ai.configured ? ai.testModel || null : null };
   }));
+  // Cupel 2.5: the hidden solution (administrators only) and the Test with AI runs
+  route('GET', '/admin/tasks/:id/solution', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    return asUser(ctx, async (tx) => { await requireAdmin(tx); return tx.value('select app.admin_task_solution($1::uuid)', [id]); });
+  });
+  route('PUT', '/admin/tasks/:id/solution', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    const solution = v.optStr(ctx.body.solution, 'solution', 120000) || '';
+    const keys = ctx.body.key_values === undefined || ctx.body.key_values === null ? [] : v.strArr(ctx.body.key_values, 'key_values', 80, 200);
+    await asUser(ctx, async (tx) => { await requireAdmin(tx); await tx.value('select app.save_task_solution($1::uuid, $2::text, $3::text[])', [id, solution, keys]); });
+    return { ok: true };
+  }, { maxBody: 400_000 });
+  route('POST', '/admin/tasks/:id/ai-tests', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    if (!ai || !ai.configured) throw new HttpError(503, 'the AI test needs the automatic reading: add ANTHROPIC_API_KEY in Netlify (Functions) and redeploy');
+    const testId = await asUser(ctx, async (tx) => { await requireAdmin(tx); return tx.value('select app.start_ai_test($1::uuid)', [id]); });
+    return { test_id: testId, model: ai.testModel || null };
+  });
   // starter work handed in before the reading was switched on (or that failed): Cupel runs the automatic review on request
   route('POST', '/admin/tasks/submissions/:id/auto-review', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'submission');
@@ -1174,7 +1196,40 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     return { status: 500, body: { error: 'something went wrong on the server' } };
   }
 
+  // The Test with AI run, called only from the background function (it can take minutes). It never throws: a failure is
+  // recorded on the test, so the platform does not retry and pay for the attempt twice.
+  async function runAiTest(user, testId) {
+    try {
+      if (!ai || !ai.configured || !user || typeof user.sub !== 'string' || !UUID.test(user.sub) || !UUID.test(String(testId || ''))) return { ok: false };
+      const admin = await db.asUser(user.sub.toLowerCase(), (tx) => tx.value('select app.is_admin()'));
+      if (!admin) return { ok: false };
+      const inp = await db.asService((tx) => tx.value('select app.begin_ai_test($1::uuid)', [testId]), user.sub.toLowerCase());
+      if (!inp) return { ok: false };
+      const finish = (status, solver, grader, attempt, reading, decision, score, error) => db.asService((tx) => tx.value(
+        'select app.finish_ai_test($1::uuid, $2::text, $3::text, $4::text, $5::jsonb, $6::jsonb, $7::text, $8::int, $9::text)',
+        [testId, status, solver, grader, attempt === null ? null : J(attempt), reading === null ? null : J(reading), decision, score, error]));
+      let att = null;
+      try {
+        att = await ai.attempt({ task: inp.task });
+        const files = att.files.map((f) => ({ path: f.path, text: f.content.slice(0, 24000) }));
+        const reading = await ai.firstLook({ task: inp.task, files, skipped: [], manifest: att.files.map((f) => ({ path: f.path, size: f.content.length })), note: att.note || '', solution: inp.solution });
+        const d = autoDecision(reading, {}, inp.kind === 'starter' ? 'starter' : 'practice');
+        await finish('done', att.model, reading.model, { files: att.files.map((f) => ({ path: f.path, content: f.content.slice(0, 40000) })), note: att.note, stop_reason: att.stop_reason, usage: att.usage },
+          reading, d ? d.decision : 'cupel', d && d.decision === 'accepted' ? d.score : null, null);
+        return { ok: true, decision: d ? d.decision : 'cupel' };
+      } catch (e) {
+        log.warn && log.warn('AI test failed:', e && e.message);
+        await finish('failed', att ? att.model : ai.testModel || null, null, att ? { files: att.files, note: att.note } : null, null, null, null, String((e && e.message) || 'failed'));
+        return { ok: false };
+      }
+    } catch (e) {
+      log.error && log.error('AI test could not be recorded:', e && e.message);
+      return { ok: false };
+    }
+  }
+
   return {
+    runAiTest,
     routes: () => routes.map((r) => `${r.method} ${r.re.source}`),
     async handle({ method, path, query = {}, headers = {}, rawBody = '', user = null }) {
       try {

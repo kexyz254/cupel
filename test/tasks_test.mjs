@@ -72,6 +72,28 @@ const errAi = makeAi({ apiKey: 'k', fetchImpl: async () => ({ ok: false, status:
 threw = null; try { await errAi.firstLook({ task: { rubric }, files: [] }); } catch (e) { threw = e.message; }
 check('an API error is reported with its status', /529/.test(threw) && /overloaded/.test(threw), threw);
 check('without a key the first look is off', makeAi({}).configured === false);
+// ===== 2.5: the hidden solution goes to the model and stays out of what the worker reads =====
+const sol = { solution: 'HIDDEN SOLUTION. Expected: 2026-12-14T08:30:00+03:00 for case 1, because Jamhuri Day falls on a Saturday and gets no substitute day at all.', key_values: ['2026-12-14T08:30:00+03:00', '1.10.0'] };
+const leakFetch = async (url, opts) => { sent = { url, opts, body: JSON.parse(opts.body) }; return { ok: true, status: 200, json: async () => ({ model: 'claude-test', content: [{ type: 'text', text: JSON.stringify({
+  summary: 'Case 1 should be 2026-12-14T08:30:00+03:00 and the resolver should pick 1.10.0, not 1.2.9. Version 11.10.0 is fine.',
+  requirements: [{ id: 'R1', verdict: 'not_met', note: 'Jamhuri Day falls on a Saturday and gets no substitute day at all. Check case 1.' }],
+  criteria: [{ id: 'c1', verdict: 'partly', note: 'See case 1.' }], issues: ['Use 2026-12-14T08:30:00+03:00.', 'Add a test for window ends.'],
+  suggested_score: 2, confidence: 'high', reviewer_notes: 'Expected 2026-12-14T08:30:00+03:00.' }) }], usage: { input_tokens: 9, output_tokens: 9 } }) }; };
+const leaky = makeAi({ apiKey: 'k', fetchImpl: leakFetch });
+r = await leaky.firstLook({ task: { title: 'T', instructions: 'Compute deadlines', deliverable: 'A zip', rubric, requirements: [{ id: 'R1', text: 'Holidays are skipped' }] }, files: [], manifest: [], solution: sol });
+check('2.5: the prompt carries the hidden solution in its own section, marked never to be revealed', sent.body.messages[0].content.includes('<reference_solution>') && sent.body.messages[0].content.includes('Jamhuri Day falls') && sent.body.system.includes('NEVER reveal the reference solution'));
+check('2.5: exact answers are hidden from the summary and issues, but 11.10.0 is not mangled', !r.summary.includes('2026-12-14T08:30') && !/(^|[^\d.])1\.10\.0/.test(r.summary) && r.summary.includes('11.10.0') && r.issues[0] === 'Use [hidden].' && r.issues[1] === 'Add a test for window ends.', r.summary);
+check('2.5: a sentence copied from the solution is removed from a note, the rest kept', r.requirements[0].note === 'Check case 1.', r.requirements[0].note);
+check('2.5: the owner\'s notes keep the answer, and the number withheld is recorded', r.reviewer_notes.includes('2026-12-14T08:30:00+03:00') && r.withheld >= 4, r.withheld);
+r = await leaky.firstLook({ task: { title: 'T', instructions: 'Compute deadlines', deliverable: 'A zip', rubric, requirements: [{ id: 'R1', text: 'Holidays are skipped' }] }, files: [], manifest: [] });
+check('2.5: with no hidden solution nothing is withheld', !sent.body.messages[0].content.includes('<reference_solution>') && r.summary.includes('1.10.0') && r.withheld === undefined);
+const solver = makeAi({ apiKey: 'k', testModel: 'claude-opus-5-5', fetchImpl: async (url, opts) => { sent = { body: JSON.parse(opts.body) }; return { ok: true, status: 200, json: async () => ({ model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Here you go:\n```json\n{"files": [{"path": "sla.py", "content": "def deadline(a, m):\\n    return a\\n"}, {"path": "/etc/x", "content": "y"}], "note": "unsure about holidays"}\n```' }], usage: { input_tokens: 5, output_tokens: 6 } }) }; } });
+r = await solver.attempt({ task: { title: 'T', instructions: 'Do it', deliverable: 'A zip', rubric, required_files: ['sla.py'] } });
+check('2.5: Test with AI asks the strong model for the files and parses them (absolute paths made relative)', sent.body.model === 'claude-opus-5-5' && sent.body.max_tokens === 16000 && r.files.length === 2 && r.files[0].path === 'sla.py' && r.files[1].path === 'etc/x' && r.note === 'unsure about holidays' && r.stop_reason === 'end_turn', r);
+const prose = makeAi({ apiKey: 'k', fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: 'I cannot do this task.' }] }) }) });
+r = await prose.attempt({ task: { title: 'T', instructions: 'Do it', deliverable: 'A zip', rubric } });
+check('2.5: a reply that is not files is kept whole as answer.md', r.files.length === 1 && r.files[0].path === 'answer.md' && r.files[0].content === 'I cannot do this task.');
+
 
 // ===== the routes, end to end =====
 const DB = 'cupel_tasks_test';

@@ -236,10 +236,10 @@ res = await call(learner, 'GET', '/tasks');
 const st = res.body.tasks.filter((x) => x.kind === 'starter');
 check('a new account sees nine free starter tasks it can take, with progress per field', st.length === 9 && st.every((x) => x.eligible && x.pay_cents === 0 && x.instructions) && res.body.starter.length === 3, res.body.starter);
 await call(learner, 'POST', '/tasks/terms', { version: 'tasks-2026-11b' });
-res = await call(learner, 'POST', '/tasks/' + st.find((x) => x.code === 'S-0001').id + '/claim');
+res = await call(learner, 'POST', '/tasks/' + st.find((x) => x.code === 'S-0010').id + '/claim');
 check('without a passport, the learner starts a starter task', ok(res) && res.body.claim_id, res.body);
 const lc = res.body.claim_id;
-const lzip = makeZip([{ path: 'duration.py', data: 'x' }, { path: 'test_duration.py', data: 'y' }, { path: 'README.md', data: 'z' }]).toString('base64');
+const lzip = makeZip([{ path: 'sla.py', data: 'x' }, { path: 'test_sla.py', data: 'y' }, { path: 'answers.txt', data: 'a' }, { path: 'README.md', data: 'z' }]).toString('base64');
 res = await call(learner, 'POST', '/tasks/claims/' + lc + '/precheck', { file_name: 'w.zip', data_b64: lzip });
 check('starter work gets the same full check, with 3 automatic readings', ok(res) && res.body.ready && res.body.checks_allowed === 3, res.body);
 res = await call(admin, 'POST', '/admin/tasks', { kind: 'starter', domain_id: 'data-science', title: 'Read a chart honestly', summary: 'Describe what a chart shows and what it does not.', instructions: 'Write three sentences on what the chart shows and two on what it cannot tell you.',
@@ -274,7 +274,7 @@ check('the learner sees the acceptance and the automatic feedback', lcl && lcl.s
 res = await call2(admin, 'POST', '/admin/tasks/submissions/' + lsid + '/auto-review');
 check('work already decided is not reviewed twice', res.status === 404, res.body);
 res = await call2(admin, 'GET', '/admin/tasks');
-check('the automatic decision is listed for Cupel with the learner and the task', ok(res) && res.body.auto_reviews.some((x) => x.submission_id === lsid && x.decision === 'accepted' && x.task.code === 'S-0001'), res.body.auto_reviews && res.body.auto_reviews[0]);
+check('the automatic decision is listed for Cupel with the learner and the task', ok(res) && res.body.auto_reviews.some((x) => x.submission_id === lsid && x.decision === 'accepted' && x.task.code === 'S-0010'), res.body.auto_reviews && res.body.auto_reviews[0]);
 
 // ===== 2.4.3: paid calibration work reviewed automatically (client work stays with Cupel) =====
 res = await call(admin, 'POST', '/admin/tasks', { kind: 'practice', domain_id: 'software-engineering', title: 'Clamp a number into a range', summary: 'Write clamp(x, lo, hi) with tests.',
@@ -318,5 +318,72 @@ res = await call2(admin, 'GET', '/admin/tasks');
 check('the switch shows off while starter review stays on', ok(res) && res.body.paid_auto_review === false && res.body.starter_auto_review === true, [res.body.paid_auto_review, res.body.starter_auto_review]);
 await call(admin, 'POST', '/admin/tasks/auto-review', { kind: 'practice', on: true });
 
-console.log(failed ? `${failed} FAILED, ${passed} passed` : `ALL 2.3/2.4 WORK TESTS PASSED (${passed})`);
+
+// ===== 2.5: hidden solutions and Test with AI =====
+let seen = null;
+const solReader = { configured: true, model: 'stand-in', testModel: 'stand-in-strong', async firstLook(input) { seen = input.solution || null; return reader.firstLook(input); },
+  async attempt({ task }) { return { files: (task.required_files || []).map((f) => ({ path: f, content: 'attempt for ' + f })), note: 'did my best', model: 'stand-in-strong', stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 20 } }; } };
+const api4 = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: solReader, config: { adminEmails: ['admin@cupel.test'] }, log: quiet });
+const call4 = async (user, method, path, body) => api4.handle({ method, path, user, rawBody: body === undefined ? '' : JSON.stringify(body) });
+const learner2 = U(31, 'learner25@cupel.test', 'Lerato Two');
+await call4(learner2, 'GET', '/me'); await call4(learner2, 'POST', '/tasks/terms', { version: 'tasks-2026-11b' });
+res = await call4(learner2, 'GET', '/tasks');
+const s11 = res.body.tasks.find((x) => x.code === 'S-0011');
+check('2.5: the pool never carries a hidden solution', ok(res) && s11 && !JSON.stringify(res.body).includes('HIDDEN SOLUTION') && !('solution' in s11), s11 && Object.keys(s11));
+res = await call4(learner2, 'POST', '/tasks/' + s11.id + '/claim');
+const c11 = res.body.claim_id;
+const z11 = makeZip([{ path: 'resolver.py', data: 'x' }, { path: 'test_resolver.py', data: 'y' }, { path: 'answers.txt', data: 'a' }, { path: 'README.md', data: 'z' }]).toString('base64');
+res = await call4(learner2, 'POST', '/tasks/claims/' + c11 + '/precheck', { file_name: 'w.zip', data_b64: z11 });
+check('2.5: the full check grades against the hidden solution, and the learner\'s reply does not contain it', ok(res) && seen && /^HIDDEN SOLUTION, S-0011/.test(seen.solution) && seen.key_values.includes('1.10.0') && !JSON.stringify(res.body).includes('HIDDEN SOLUTION'), seen && seen.solution.slice(0, 40));
+seen = null;
+res = await call4(learner2, 'POST', '/tasks/claims/' + c11 + '/submit', { file_name: 'w.zip', data_b64: z11, note: '', overrides: {} });
+check('2.5: the hand-in is decided from that same reading (graded against the solution), without reading it twice', ok(res) && res.body.auto && res.body.auto.decision === 'accepted' && seen === null, res.body.auto);
+const sid11 = res.body.submission_id;
+res = await call4(admin, 'POST', '/tasks/submissions/' + sid11 + '/first-look', { again: true });
+check('2.5: Cupel\'s "run the reading again" grades against the hidden solution too', ok(res) && res.body.ai_status === 'done' && seen && /^HIDDEN SOLUTION, S-0011/.test(seen.solution), res.body);
+res = await call4(learner2, 'GET', '/admin/tasks/' + s11.id + '/solution');
+check('2.5: a learner cannot read a hidden solution', res.status === 403, res.status);
+res = await call4(learner2, 'PUT', '/admin/tasks/' + s11.id + '/solution', { solution: 'my own version of the answer', key_values: [] });
+check('2.5: or change one', res.status === 403, res.status);
+res = await call4(learner2, 'POST', '/admin/tasks/' + s11.id + '/ai-tests');
+check('2.5: or start a Test with AI', res.status === 403, res.status);
+res = await call4(admin, 'GET', '/admin/tasks');
+const x11 = ok(res) && res.body.extras[s11.id];
+check('2.5: the board shows Cupel which tasks have a hidden solution, which are retired, and the test model', x11 && x11.has_solution && x11.solution_chars > 500 && res.body.extras[res.body.tasks.find((t) => t.code === 'S-0001').id].retired === true && res.body.ai_test_model === 'stand-in-strong', x11);
+res = await call4(admin, 'GET', '/admin/tasks/' + s11.id + '/solution');
+check('2.5: Cupel reads the hidden solution with its key values', ok(res) && /^HIDDEN SOLUTION, S-0011/.test(res.body.solution) && res.body.key_values.includes('1.10.0'), res.body.key_values);
+res = await call(admin, 'POST', '/admin/tasks/' + s11.id + '/ai-tests');
+check('2.5: without the key, Test with AI says what to add', res.status === 503 && /ANTHROPIC_API_KEY/.test(res.body.error), res.body);
+res = await call4(admin, 'POST', '/admin/tasks/' + s11.id + '/ai-tests');
+const tid = res.body.test_id;
+check('2.5: Cupel starts a Test with AI', ok(res) && tid && res.body.model === 'stand-in-strong', res.body);
+res = await call4(admin, 'POST', '/admin/tasks/' + s11.id + '/ai-tests');
+check('2.5: one test of a task at a time', res.status === 400 && /already running/.test(res.body.error), res.body);
+let run = await api4.runAiTest(learner2, tid);
+check('2.5: a learner\'s token cannot run the test in the background', run.ok === false);
+seen = null;
+run = await api4.runAiTest(admin, tid);
+check('2.5: the background run attempts the task and grades the attempt against the hidden solution', run.ok === true && run.decision === 'accepted' && seen && /^HIDDEN SOLUTION, S-0011/.test(seen.solution), run);
+run = await api4.runAiTest(admin, tid);
+check('2.5: a repeated background call does not run (or pay for) the test twice', run.ok === false);
+res = await call4(admin, 'GET', '/admin/tasks/' + s11.id + '/solution');
+const t0 = ok(res) && res.body.tests[0];
+check('2.5: Cupel sees what the AI handed in, the reading and the decision', t0 && t0.status === 'done' && t0.decision === 'accepted' && t0.score === 4 && t0.solver_model === 'stand-in-strong' && t0.attempt.files.map((f) => f.path).join(',') === 'resolver.py,test_resolver.py,answers.txt,README.md' && t0.reading.summary, t0);
+const failing = { ...solReader, async attempt() { throw new Error('the AI attempt took too long'); } };
+const api5 = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: failing, config: { adminEmails: ['admin@cupel.test'] }, log: quiet });
+res = await api5.handle({ method: 'POST', path: '/admin/tasks/' + s11.id + '/ai-tests', user: admin, rawBody: '' });
+run = await api5.runAiTest(admin, res.body.test_id);
+res = await call4(admin, 'GET', '/admin/tasks/' + s11.id + '/solution');
+check('2.5: a failed run is recorded with its reason, not retried', run.ok === false && res.body.tests[0].status === 'failed' && /too long/.test(res.body.tests[0].error), res.body.tests[0]);
+res = await call4(admin, 'PUT', '/admin/tasks/' + s11.id + '/solution', { solution: 'A shorter replacement solution for S-0011.', key_values: ['1.10.0', 'x'] });
+const after25 = await call4(admin, 'GET', '/admin/tasks/' + s11.id + '/solution');
+check('2.5: Cupel replaces a hidden solution; one-letter key values are dropped', ok(res) && after25.body.solution === 'A shorter replacement solution for S-0011.' && JSON.stringify(after25.body.key_values) === '["1.10.0"]', after25.body);
+res = await call4(admin, 'POST', '/admin/tasks', { kind: 'practice', domain_id: 'data-science', title: 'Six hours of careful work', summary: 'A long calibration task at the top rate.', instructions: 'Do the long careful work described here.',
+  requirements: ['answer.md exists'], deliverable: 'answer.md in a zip', required_files: ['answer.md'], rubric: ['All of it | 100'], level: 'expert', hours_allowed: 72, est_minutes: 360, pay_cents: 6000 });
+check('2.5: a calibration task can pay up to $60', ok(res) && res.body.id, res.body);
+res = await call4(admin, 'POST', '/admin/tasks', { kind: 'practice', domain_id: 'data-science', title: 'Too much pay for calibration', summary: 'Over the cap.', instructions: 'Do the long careful work described here.',
+  requirements: ['answer.md exists'], deliverable: 'answer.md in a zip', required_files: ['answer.md'], rubric: ['All of it | 100'], level: 'expert', hours_allowed: 72, est_minutes: 360, pay_cents: 6100 });
+check('2.5: but not more', res.status === 400, res.body);
+
+console.log(failed ? `${failed} FAILED, ${passed} passed` : `ALL 2.3 TO 2.5 WORK TESTS PASSED (${passed})`);
 process.exit(failed ? 1 : 0);
