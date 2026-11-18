@@ -54,7 +54,7 @@ app_csp = ("default-src 'self'; script-src 'self' %s https://*.paypal.com https:
            "form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; upgrade-insecure-requests") % app_hashes
 for path in ['/app', '/app.html', '/verify', '/verify/*']: blocks.append((path, ["Content-Security-Policy: " + app_csp, "Cache-Control: no-cache"]))
 for path in ['/404.html']: blocks.append((path, ["Content-Security-Policy: " + plain_csp]))
-for path in ['/disputes', '/disputes.html', '/terms/business', '/business-terms.html']: blocks.append((path, ["Content-Security-Policy: " + plain_csp]))
+for path in ['/disputes', '/disputes.html', '/terms/business', '/terms/business.html', '/business-terms.html']: blocks.append((path, ["Content-Security-Policy: " + plain_csp]))
 (N / '_headers').write_text('\n'.join(p + '\n' + '\n'.join('  ' + l for l in ls) for p, ls in blocks) + '\n')
 (N / 'robots.txt').write_text("User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /api/\n")
 (N / '404.html').write_text('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found | Cupel</title><style>body{margin:0;background:#EEF1F4;color:#16202C;font:17px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:grid;place-items:center;min-height:100vh}main{max-width:36rem;padding:24px}a{color:#8E1B3A;font-weight:600}</style></head><body><main><h1>That page does not exist.</h1><p>Go back to the <a href="/">Cupel home page</a> to request an audit or take an assessment.</p></main></body></html>')
@@ -88,10 +88,13 @@ def legal_pages():
     (N / 'disputes.html').write_text(page('Disputes and appeals', 'How a business disputes a Cupel delivery or appeals a ruling: revisions, appeals, re-review and arbitration.', body))
     body = ('<h1>Cupel business terms</h1><p class="ver">Version ' + e(k['v']) + '. A business accepts these when it opens its account; the version accepted is recorded, and an owner accepts a new version before the next quote.</p>' +
             ''.join('<h2>' + e(t) + '</h2><p>' + link(x) + '</p>' for t, x in k['terms']))
-    (N / 'business-terms.html').write_text(page('Business terms', 'The terms for businesses that post work on Cupel: payment first, automatic acceptance, revisions, appeals, arbitration and the fee.', body))
+    terms = page('Business terms', 'The terms for businesses that post work on Cupel: payment first, automatic acceptance, revisions, appeals, arbitration and the fee.', body)
+    (N / 'business-terms.html').write_text(terms)
+    # the page also lives at its own address (terms/business.html is served as /terms/business), so it never depends on a redirect rule
+    (N / 'terms').mkdir(exist_ok=True); (N / 'terms' / 'business.html').write_text(terms)
 legal_pages()
 with zipfile.ZipFile(D / 'cupel-netlify-site.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-    for name in ['index.html', 'app.html', '_headers', 'robots.txt', '404.html', 'disputes.html', 'business-terms.html']:
+    for name in ['index.html', 'app.html', '_headers', 'robots.txt', '404.html', 'disputes.html', 'business-terms.html', 'terms/business.html']:
         z.write(N / name, 'cupel-site/' + name)
 print('netlify package', [p.name for p in N.iterdir()], len(scripts), '+', len(app_scripts), 'inline scripts hashed')
 
