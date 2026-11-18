@@ -29,3 +29,14 @@ status = 200
 from = "/verify/*"
 to = "/app.html"
 status = 200
+
+# 2.3.1: the public business terms and the disputes and appeals page
+[[redirects]]
+from = "/disputes"
+to = "/disputes.html"
+status = 200
+
+[[redirects]]
+from = "/terms/business"
+to = "/business-terms.html"
+status = 200
