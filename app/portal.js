@@ -752,12 +752,12 @@ function readingHtml(a, task, owner, title) {
     ((a.criteria || []).length ? '<p style="margin:8px 0 2px;font-weight:620">Scoring criteria</p><ul>' + verdictList(a.criteria, (id) => rub[id] || id) + '</ul>' : '') +
     ((a.issues || []).length ? '<p style="margin:8px 0 2px;font-weight:620">To fix</p><ul>' + a.issues.map((x) => '<li class="ck-flag"><span aria-hidden="true">!</span> ' + esc(x) + '</li>').join('') + '</ul>' : '') +
     (owner && a.reviewer_notes ? '<p class="muted" style="font-size:14px"><b>For you:</b> ' + esc(a.reviewer_notes) + '</p>' : '') +
-    '<p class="muted" style="font-size:13px">' + (owner ? 'A machine reading: it cannot run code. You decide.' : 'An automatic reading to help you catch gaps. It cannot run your code, and it does not decide: Cupel reviews every submission.') + '</p></div>';
+    '<p class="muted" style="font-size:13px">' + (owner ? 'A machine reading: it cannot run code. You decide.' : task && task.kind === 'starter' ? 'An automatic reading of every requirement. It cannot run your code. On a starter task it decides when you hand in; when it is unsure, Cupel reviews your work by hand.' : 'An automatic reading to help you catch gaps. It cannot run your code, and it does not decide: Cupel reviews every submission.') + '</p></div>';
 }
 function storedReading(s, task, owner) {
   if (!s) return '';
   if (s.ai_status === 'done') return readingHtml(s.ai, task, owner, 'Automatic reading at submission') + (owner ? '<p><button class="linkish" data-act="firstLook" data-id="' + esc(s.submission_id || s.id) + '" data-again="1">Run the reading again</button></p>' : '');
-  if (s.ai_status === 'off') return '<div class="checks"><h4>Automatic reading</h4><p class="muted">Not switched on' + (owner ? '. Add ANTHROPIC_API_KEY in Netlify to switch it on.' : '. Cupel reviews your work directly.') + '</p></div>';
+  if (s.ai_status === 'off') return '<div class="checks"><h4>Automatic reading</h4><p class="muted">' + (owner ? 'None was made when this was handed in (the automatic reading was not switched on then). <button class="linkish" data-act="firstLook" data-id="' + esc(s.submission_id || s.id) + '" data-again="1">Run it now</button> (needs ANTHROPIC_API_KEY in Netlify)' : 'Not switched on. Cupel reviews your work directly.') + '</p></div>';
   return '<div class="checks"><h4>Automatic reading</h4><p class="muted">Not available for this version. ' + (owner ? '<button class="linkish" data-act="firstLook" data-id="' + esc(s.submission_id || s.id) + '" data-again="1">Run it now</button>' : 'Cupel reviews it directly.') + '</p></div>';
 }
 function overridesHtml(ov, task) {
@@ -1007,6 +1007,7 @@ ADMIN.tasks = async () => {
       '<details><summary>' + r.manifest.length + ' files in the zip</summary><ul style="font-size:14px">' + r.manifest.slice(0, 80).map((m) => '<li><span class="code">' + esc(m.path) + '</span> ' + kbytes(m.size) + '</li>').join('') + '</ul></details>' +
       checksHtml(r.checks, 'File checks') + storedReading(r, r.task, true) +
       '<details><summary>The task as written, with your private notes</summary>' + taskBrief(r.task, true) + '</details>' +
+      (r.starter ? '<p class="muted" style="font-size:14px"><button class="btn sm" data-act="autoReviewNow" data-id="' + esc(r.submission_id) + '">Review automatically now</button> Uses the automatic reading to accept it or send it back, as at hand-in. If the reading is unsure, it stays here for you.</p>' : '') +
       '<form data-form="taskReview" data-id="' + esc(r.submission_id) + '"><h3>Your decision</h3><div class="grid"><label class="fld">Decision<select name="decision">' + opt('accepted', r.starter ? 'Accept (counts toward a passport)' : 'Accept and pay ' + money(r.task.pay_cents, 'USD')) + opt('changes', 'Ask for changes (72 more hours)') + opt('rejected', 'Do not accept') + '</select></label>' +
       '<label class="fld">Score if accepted<select name="score">' + opt('', 'Choose') + [5, 4, 3, 2, 1].map((n) => opt(n, n + (n === 5 ? ' excellent' : n === 3 ? ' acceptable' : n === 1 ? ' barely' : ''), r.ai && r.ai.suggested_score === n)).join('') + '</select></label>' +
       '<label class="fld wide">Feedback the worker will read<textarea name="feedback" required minlength="5" placeholder="Per requirement: what was good, what to fix, and why"></textarea></label>' +
@@ -1047,6 +1048,11 @@ function autoReviewsHtml(b) {
       (r.decision === 'accepted' && !r.overturned_at ? '<form data-form="overturnReview" data-id="' + esc(r.review_id) + '" class="inline"><label class="fld">Overturn: the reason the learner will read<input type="text" name="reason" required minlength="10" maxlength="1000"></label><button class="btn sm" type="submit" data-confirm="Overturn this acceptance? If the learner no longer qualifies, their starter passport in this field is revoked.">Overturn</button><p class="err" role="alert" style="flex-basis:100%"></p></form>' : '') + '</div>';
   return '<h2>Starter work reviewed automatically</h2>' + sw + (list.length ? list.map(row).join('') : empty('No automatic decisions yet.'));
 }
+ACTS.autoReviewNow = async (d) => {
+  const r = await api('POST', '/admin/tasks/submissions/' + d.id + '/auto-review');
+  await after(r.decision === 'accepted' ? 'Accepted automatically, score ' + r.score + ' of 5.' : r.decision === 'changes' ? 'Sent back automatically with what to fix.' : r.decision === 'rejected' ? 'Attempt ended automatically.'
+    : r.decision === 'off' ? 'Automatic review is switched off. Switch it on below first.' : 'The reading is unsure about this one: please review it yourself.');
+};
 ACTS.autoReview = async (d) => { await api('POST', '/admin/tasks/auto-review', { on: d.on === 'true' }); await after(d.on === 'true' ? 'Automatic review is on.' : 'Automatic review is off. Starter work waits for you.'); };
 FORMS.overturnReview = async (f, v) => { const r = await api('POST', '/admin/tasks/reviews/' + f.dataset.id + '/overturn', { reason: v.reason }); await after(r.passports_revoked ? 'Overturned. The learner\'s starter passport was revoked.' : 'Overturned. The learner sees your reason.'); };
 function taskForm(t, doms, projects) {

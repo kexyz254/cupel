@@ -50,3 +50,13 @@ Builds on 2.4. One additive migration (0013). Peter asked on 18 Nov: "also submi
 - API: API 159, tasks 71, work 77, function 10, checks 25.
 - Browser: 2.4 24 (typed answer, locked/unlocked Submit, draft kept on reload, automatic accept, unsure reading left
   for Cupel, partly met sent back then accepted, passport, overturn revokes it), 2.2 37, 2.3 37, 2.1 29, portal 30.
+
+## 2.4.2: work handed in before the key
+
+- A submission records whether a reading was made when it was handed in. Work handed in while the key was missing
+  showed "Not switched on" with no way forward. Peter now sees "Run it now" on those (once the key is in).
+- Starter work waiting in Peter's queue has "Review automatically now": the same automatic decision as at hand-in
+  (a fresh reading if none was made); if the reading is unsure, it stays for him. Without the key it says what to add.
+- The learner's caption under a reading now says that on starter tasks the reading decides.
+- Tests: work API 85 (8 new: no key, 503 with what to add, admin only, accepted once the key is in, not twice, listed),
+  2.4 browser 25.

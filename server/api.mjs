@@ -877,6 +877,15 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     return { ...(await tx.value('select app.admin_task_board()')), projects: await tx.value('select app.task_project_choices()'), ai_first_look: Boolean(ai && ai.configured),
       auto_reviews: await tx.value('select app.admin_auto_reviews(40)'), starter_auto_review: await tx.value('select app.starter_auto_review_on()') };
   }));
+  // starter work handed in before the reading was switched on (or that failed): Cupel runs the automatic review on request
+  route('POST', '/admin/tasks/submissions/:id/auto-review', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'submission');
+    const waiting = await asUser(ctx, async (tx) => { await requireAdmin(tx); const b = await tx.value('select app.admin_task_board()'); return (b.reviews || []).find((r) => r.submission_id === id); });
+    if (!waiting) throw new HttpError(404, 'this submission is not waiting for review');
+    if (!waiting.starter) throw bad('only starter work is reviewed automatically: review paid work yourself');
+    if (!ai || !ai.configured) throw new HttpError(503, 'the automatic reading is not switched on: add ANTHROPIC_API_KEY in Netlify (Functions) and redeploy');
+    return (await autoReviewStarter(id)) || { decision: 'off' };
+  });
   route('POST', '/admin/tasks/auto-review', 'user', async (ctx) => {
     const on = v.bool(ctx.body.on, 'on');
     await asUser(ctx, (tx) => tx.value('select app.set_starter_auto_review($1::boolean)', [on]));

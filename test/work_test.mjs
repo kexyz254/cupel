@@ -239,13 +239,42 @@ await call(learner, 'POST', '/tasks/terms', { version: 'tasks-2026-11b' });
 res = await call(learner, 'POST', '/tasks/' + st.find((x) => x.code === 'S-0001').id + '/claim');
 check('without a passport, the learner starts a starter task', ok(res) && res.body.claim_id, res.body);
 const lc = res.body.claim_id;
-res = await call(learner, 'POST', '/tasks/claims/' + lc + '/precheck', { file_name: 'w.zip', data_b64: makeZip([{ path: 'duration.py', data: 'x' }, { path: 'test_duration.py', data: 'y' }, { path: 'README.md', data: 'z' }]).toString('base64') });
+const lzip = makeZip([{ path: 'duration.py', data: 'x' }, { path: 'test_duration.py', data: 'y' }, { path: 'README.md', data: 'z' }]).toString('base64');
+res = await call(learner, 'POST', '/tasks/claims/' + lc + '/precheck', { file_name: 'w.zip', data_b64: lzip });
 check('starter work gets the same full check, with 3 automatic readings', ok(res) && res.body.ready && res.body.checks_allowed === 3, res.body);
 res = await call(admin, 'POST', '/admin/tasks', { kind: 'starter', domain_id: 'data-science', title: 'Read a chart honestly', summary: 'Describe what a chart shows and what it does not.', instructions: 'Write three sentences on what the chart shows and two on what it cannot tell you.',
   requirements: ['answer.md has five sentences in two parts'], deliverable: 'answer.md in a zip', required_files: ['answer.md'], rubric: ['Accurate reading | 60', 'Honest limits | 40'], level: 'basic', hours_allowed: 48, est_minutes: 30 });
 check('Cupel writes a new starter task without a price', ok(res) && res.body.id, res.body);
 res = await call(null, 'GET', '/tasks/public');
 check('the public numbers count starter tasks apart from paid work', ok(res) && res.body.starter_open === 9 && res.body.starter_fields.length === 3, res.body);
+
+// ===== 2.4.1: starter work handed in before the reading was switched on =====
+res = await call(learner, 'POST', '/tasks/claims/' + lc + '/submit', { file_name: 'w.zip', data_b64: lzip, note: 'First try.', overrides: {} });
+check('without the automatic reading, starter work is handed in and waits for Cupel', ok(res) && res.body.submission_id && res.body.auto === null, res.body);
+const lsid = res.body.submission_id;
+res = await call(admin, 'GET', '/admin/tasks');
+const lrev = ok(res) && res.body.reviews.find((r) => r.submission_id === lsid);
+check('Cupel sees it in the queue with no reading, the switch on and no automatic decisions yet', lrev && lrev.starter && lrev.ai_status === 'off' && res.body.starter_auto_review === true && res.body.ai_first_look === false && Array.isArray(res.body.auto_reviews), lrev);
+res = await call(admin, 'POST', '/admin/tasks/submissions/' + lsid + '/auto-review');
+check('asking for an automatic review without the key says what to add', res.status === 503 && /ANTHROPIC_API_KEY/.test(res.body.error), res.body);
+res = await call(staff, 'POST', '/admin/tasks/submissions/' + lsid + '/auto-review');
+check('only Cupel can ask for an automatic review', res.status === 403, res.body);
+// the same database once the key is in: a stand-in for the model reads every requirement as met
+const reader = { configured: true, model: 'stand-in', async firstLook(input) {
+  return { summary: 'All three files are there and match the task.', requirements: (input.task.requirements || []).map((r) => ({ id: r.id, verdict: 'met', note: 'Shown in the files.' })),
+    criteria: (input.task.rubric || []).map((c) => ({ id: c.id, verdict: 'met', note: 'ok' })), issues: ['Cover one more invalid input.'], suggested_score: 4, confidence: 'high', reviewer_notes: '', model: 'stand-in', usage: null };
+} };
+const api2 = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: reader, config: { adminEmails: ['admin@cupel.test'] }, log: quiet });
+const call2 = async (user, method, path, body) => api2.handle({ method, path, user, rawBody: body === undefined ? '' : JSON.stringify(body) });
+res = await call2(admin, 'POST', '/admin/tasks/submissions/' + lsid + '/auto-review');
+check('once the key is in, Cupel can have older starter work reviewed automatically: accepted with the score', ok(res) && res.body.decision === 'accepted' && res.body.score === 4, res.body);
+res = await call(learner, 'GET', '/tasks/mine');
+const lcl = ok(res) && res.body.claims.find((c) => c.id === lc);
+check('the learner sees the acceptance and the automatic feedback', lcl && lcl.status === 'accepted' && /Reviewed automatically/.test(lcl.submissions[0].review.feedback), lcl && lcl.submissions && lcl.submissions[0]);
+res = await call2(admin, 'POST', '/admin/tasks/submissions/' + lsid + '/auto-review');
+check('work already decided is not reviewed twice', res.status === 404, res.body);
+res = await call2(admin, 'GET', '/admin/tasks');
+check('the automatic decision is listed for Cupel with the learner and the task', ok(res) && res.body.auto_reviews.some((x) => x.submission_id === lsid && x.decision === 'accepted' && x.task.code === 'S-0001'), res.body.auto_reviews && res.body.auto_reviews[0]);
 
 console.log(failed ? `${failed} FAILED, ${passed} passed` : `ALL 2.3/2.4 WORK TESTS PASSED (${passed})`);
 process.exit(failed ? 1 : 0);
