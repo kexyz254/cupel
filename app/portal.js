@@ -110,7 +110,7 @@ document.addEventListener('submit', async (e) => {
   const err = f.querySelector('.err'); if (err) err.textContent = '';
   try { await fn(f, Object.fromEntries(new FormData(f)), intent); }
   catch (x) { if (err) err.textContent = x.message; else toast(x.message, true); }
-  finally { btns.forEach((b) => { b.disabled = false; }); }
+  finally { btns.forEach((b) => { b.disabled = b.hasAttribute('data-locked'); }); }
 });
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
@@ -736,7 +736,7 @@ function taskBrief(t, owner) {
     (t.examples ? sec('Examples and test cases', '<pre class="mat" tabindex="0">' + esc(t.examples) + '</pre>') : '') +
     (t.constraints ? sec('Constraints', para(t.constraints)) : '') +
     sec('What to hand in', para(t.deliverable) + ((t.required_files || []).length ? '<p class="muted" style="font-size:14.5px">One .zip file containing ' + t.required_files.map((f) => '<span class="code">' + esc(f) + '</span>').join(', ') + '. A single top folder is fine.</p>' : '')) +
-    sec('How it is scored', '<table class="tbl"><thead><tr><th>Criterion</th><th class="num">Weight</th></tr></thead><tbody>' + (t.rubric || []).map((c) => '<tr><td>' + esc(c.criterion) + '</td><td class="num">' + Math.round((Number(c.weight) || 0) * 100 / total) + '%</td></tr>').join('') + '</tbody></table><p class="muted" style="font-size:14px">Cupel reviews every submission and scores accepted work from 1 to 5.</p>') +
+    sec('How it is scored', '<table class="tbl"><thead><tr><th>Criterion</th><th class="num">Weight</th></tr></thead><tbody>' + (t.rubric || []).map((c) => '<tr><td>' + esc(c.criterion) + '</td><td class="num">' + Math.round((Number(c.weight) || 0) * 100 / total) + '%</td></tr>').join('') + '</tbody></table><p class="muted" style="font-size:14px">' + (t.kind === 'starter' ? 'Starter work is reviewed automatically against every requirement and scored from 1 to 5 within a minute of handing in; Cupel reviews it by hand when the reading is unsure.' : 'Cupel reviews every submission and scores accepted work from 1 to 5.') + '</p>') +
     (owner && t.reviewer_notes ? sec('Your private notes (workers never see these)', para(t.reviewer_notes)) : '') + '</div>';
 }
 function verdictList(list, label) {
@@ -772,25 +772,76 @@ function claimTimeline(c) {
   return '<ol class="pfbar">' + steps.map((x, i) => '<li class="' + (i < at ? 'done' : i === at ? 'cur' : '') + '"><span>' + (i + 1) + '</span>' + esc(x) + '</li>').join('') + '</ol>';
 }
 S.pre = S.pre || {};
+// starter tasks whose files are all text can be typed or pasted in the page instead of zipped
+const TEXT_FILE_RE = /\.(md|txt|py|csv|tsv|json|sql|js|ts|r|ya?ml)$/i;
+function canType(t) { const req = (t && t.required_files) || []; return t && t.kind === 'starter' && req.length > 0 && req.length <= 6 && req.every((n) => TEXT_FILE_RE.test(n)); }
+// a plain (stored) zip built in the browser, with a fixed date so the same text always gives the same bytes
+const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_TABLE[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function makeZip(files) {
+  const enc = new TextEncoder(); const local = []; const central = []; let off = 0;
+  const dosDate = ((2026 - 1980) << 9) | (1 << 5) | 1; const dosTime = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name); const data = enc.encode(f.text); const crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true); h.setUint16(10, dosTime, true); h.setUint16(12, dosDate, true);
+    h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+    local.push(new Uint8Array(h.buffer), name, data);
+    const d = new DataView(new ArrayBuffer(46));
+    d.setUint32(0, 0x02014b50, true); d.setUint16(4, 20, true); d.setUint16(6, 20, true); d.setUint16(8, 0x0800, true); d.setUint16(10, 0, true); d.setUint16(12, dosTime, true); d.setUint16(14, dosDate, true);
+    d.setUint32(16, crc, true); d.setUint32(20, data.length, true); d.setUint32(24, data.length, true); d.setUint16(28, name.length, true); d.setUint32(42, off, true);
+    central.push(new Uint8Array(d.buffer), name);
+    off += 30 + name.length + data.length;
+  }
+  const cdSize = central.reduce((n, a) => n + a.length, 0);
+  const e = new DataView(new ArrayBuffer(22)); e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cdSize, true); e.setUint32(16, off, true);
+  const parts = [...local, ...central, new Uint8Array(e.buffer)]; const out = new Uint8Array(parts.reduce((n, a) => n + a.length, 0)); let p = 0;
+  for (const a of parts) { out.set(a, p); p += a.length; }
+  return out;
+}
+function bytesB64(b) { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); }
+// what is being handed in, from the zip or from the typed files; sig says whether it changed since the check
+async function handIn(f) {
+  if (f.querySelector('input[name="mode"]') && f.querySelector('input[name="mode"]').value === 'text') {
+    const files = [...f.querySelectorAll('textarea[name^="tf:"]')].map((t) => ({ name: t.name.slice(3), text: t.value }));
+    const empty = files.find((x) => !x.text.trim()); if (empty) throw new Error('Write ' + empty.name + ' first, or upload a .zip instead.');
+    const sig = 'text:' + crc32(new TextEncoder().encode(files.map((x) => x.name + '\u0000' + x.text).join('\u0001'))) + ':' + files.reduce((n, x) => n + x.text.length, 0);
+    const bytes = makeZip(files);
+    if (bytes.length > 4 * 1048576) throw new Error('The files come to ' + kbytes(bytes.length) + '. The limit is 4 MB.');
+    return { name: 'answer.zip', size: bytes.length, sig, b64: () => bytesB64(bytes) };
+  }
+  const file = f.querySelector('input[type=file][name="zip"]').files[0]; if (!file) throw new Error('Choose your zip file first.');
+  if (file.size > 4 * 1048576) throw new Error('The zip is ' + kbytes(file.size) + '. The limit is 4 MB: leave out data you were given, virtual environments and build folders.');
+  return { name: file.name, size: file.size, sig: 'zip:' + file.name + ':' + file.size + ':' + file.lastModified, b64: () => readFileB64(file) };
+}
+function lockSubmit(f, locked) {
+  const btn = f.querySelector('[data-submit]'); if (!btn) return;
+  btn.toggleAttribute('data-locked', locked); btn.disabled = locked; btn.title = locked ? 'Run the full check first' : '';
+  const hint = f.querySelector('[data-hint]'); if (hint) hint.hidden = !locked;
+}
 function claimSlip(c) {
   const t = c.task; const sub = (c.submissions || [])[0]; const live = c.status === 'active' || c.status === 'changes';
   const head = '<div class="slip-h"><div><h3>' + esc(t.title) + ' <span class="muted code" style="font-size:14px">' + esc(t.code) + '</span></h3><p>' + (t.kind === 'starter' ? 'Starter task, free' : money(c.pay_cents, 'USD')) + '. Claimed ' + fmtTime(c.claimed_at) + (live ? '. Due ' + fmtTime(c.due_at) + ' (' + timeLeft(c.due_at) + ')' : '') + '</p></div>' + tStamp(c.status) + '</div>';
   let body = claimTimeline(c);
+  const typed = canType(t);
   if (live) {
     const last = c.revision_round && c.revision_note ? '<div class="notice" style="margin-bottom:12px"><b>Revision ' + esc(c.revision_round) + ' of 2, asked by the client:</b> <span style="white-space:pre-wrap">' + esc(c.revision_note) + '</span><br>Your pay stays held until the client accepts; if the revision is not handed in on time, the task goes back to the pool and the pay is cancelled.</div>'
-      : sub && sub.review ? '<div class="notice" style="margin-bottom:12px"><b>Feedback on version ' + esc(sub.version) + ':</b> ' + esc(sub.review.feedback) + '</div>' : '';
+      : sub && sub.review ? '<div class="notice" style="margin-bottom:12px"><b>Feedback on version ' + esc(sub.version) + ':</b> <span style="white-space:pre-wrap">' + esc(sub.review.feedback) + '</span></div>' : '';
     body += last + '<details' + (sub ? '' : ' open') + '><summary>The task</summary>' + taskFacts(t) + taskBrief(t, false) + '</details>' +
       (t.starter ? '<p><button class="btn sm" data-act="download" data-kind="starter" data-id="' + esc(t.id) + '">Download ' + esc(t.starter.name) + '</button> <span class="muted" style="font-size:14px">' + kbytes(t.starter.size) + ', the input for this task</span></p>' : '') +
       '<form data-form="submitTask" data-id="' + esc(c.id) + '"><h3>' + (sub ? 'Hand in the new version' : 'Hand in your work') + '</h3>' +
-      '<ol class="howto"><li>Put everything in one .zip file (up to 4 MB).</li><li>Run the full check: the file checks, then an automatic reading of every requirement. You can run it up to ' + (t.kind === 'starter' ? 3 : 10) + ' times on this task.</li><li>Fix anything marked not met, or explain why it is met. Then submit.</li></ol>' +
-      '<label class="fld">Your .zip file<input type="file" name="zip" accept=".zip,application/zip" required></label>' +
+      '<ol class="howto"><li>' + (typed ? 'Type or paste each file the task asks for in the boxes below (or upload them all in one .zip, up to 4 MB).' : 'Put everything in one .zip file (up to 4 MB).') + '</li><li>Run the full check: the file checks, then an automatic reading of every requirement. You can run it up to ' + (t.kind === 'starter' ? 3 : 10) + ' times on this task.</li><li>Fix anything marked not met, or explain why it is met. Then submit.</li></ol>' +
+      (typed ? '<div class="seg" role="group" aria-label="How to hand in your work"><button type="button" data-handin="text" aria-pressed="true">Type or paste the files</button><button type="button" data-handin="zip" aria-pressed="false">Upload a .zip</button></div>' +
+        '<input type="hidden" name="mode" value="text"><div data-mode="text">' + t.required_files.map((n) => { const prose = /\.(md|txt)$/i.test(n); return '<label class="fld"><span class="code">' + esc(n) + '</span><textarea name="tf:' + esc(n) + '" rows="' + (prose ? 9 : 14) + '" maxlength="200000" spellcheck="' + prose + '"' + (prose ? '' : ' class="mono"') + ' required placeholder="' + (prose ? 'Write ' + esc(n) + ' here' : 'Paste the code of ' + esc(n) + ' here') + '"></textarea></label>'; }).join('') + '</div>' : '') +
+      '<div data-mode="zip"' + (typed ? ' hidden' : '') + '><label class="fld">Your .zip file<input type="file" name="zip" accept=".zip,application/zip"' + (typed ? '' : ' required') + '></label></div>' +
       '<div id="tchecks-' + esc(c.id) + '"></div>' +
       '<label class="fld">Note for the reviewer<textarea name="note" maxlength="2000" placeholder="What you did, anything you could not finish, and any AI help you used"></textarea></label>' +
-      '<p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit" value="check">Run the full check</button><button class="btn seal" type="submit" value="submit" data-submit hidden data-confirm="Submit this zip for review?">Submit for review</button>' +
-      '<button class="btn quiet" type="button" data-act="releaseTask" data-id="' + esc(c.id) + '" data-confirm="Release this task? It goes back to the pool and someone else can take it.">Release the task</button><span class="muted" style="font-size:13.5px">Full checks used: ' + esc(c.checks_used || 0) + ' of ' + (t.kind === 'starter' ? 3 : 10) + '</span></div></form>';
+      '<p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit" value="check">Run the full check</button><button class="btn seal" type="submit" value="submit" data-submit disabled data-locked title="Run the full check first" data-confirm="Submit this work for review?">Submit for review</button>' +
+      '<button class="btn quiet" type="button" data-act="releaseTask" data-id="' + esc(c.id) + '" data-confirm="Release this task? It goes back to the pool and someone else can take it.">Release the task</button><span class="muted" style="font-size:13.5px">Full checks used: ' + esc(c.checks_used || 0) + ' of ' + (t.kind === 'starter' ? 3 : 10) + '</span></div>' +
+      '<p class="muted subhint" data-hint>Submit for review unlocks once the full check of this exact work passes the file checks.</p></form>';
   } else {
     if (sub) body += '<section><p>Version ' + esc(sub.version) + ', ' + esc(sub.file_name) + ' (' + kbytes(sub.size_bytes) + '), submitted ' + fmtTime(sub.submitted_at) + '.</p>' + checksHtml(sub.checks, 'File checks') + storedReading(sub, t, false) + overridesHtml(sub.overrides, t) +
-      (sub.review ? '<div class="notice"><b>' + (sub.review.decision === 'accepted' ? 'Accepted, score ' + esc(sub.review.score) + ' of 5' : sub.review.decision === 'rejected' ? 'Not accepted' : 'Changes asked') + ':</b> ' + esc(sub.review.feedback) + '</div>' : c.status === 'submitted' ? '<p class="muted">Cupel is reviewing it. You will see the decision and feedback here.</p>' : '') + '</section>';
+      (sub.review ? '<div class="notice"><b>' + (sub.review.decision === 'accepted' ? 'Accepted, score ' + esc(sub.review.score) + ' of 5' : sub.review.decision === 'rejected' ? 'Not accepted' : 'Changes asked') + ':</b> <span style="white-space:pre-wrap">' + esc(sub.review.feedback) + '</span></div>' : c.status === 'submitted' ? '<p class="muted">Cupel is reviewing it. You will see the decision and feedback here.</p>' : '') + '</section>';
     if (c.end_note) body += '<p class="muted">' + esc(c.end_note) + '.</p>';
     if (c.earning) body += '<p>' + (c.earning.status === 'held' ? money(c.earning.amount_cents, 'USD') + ' held until the client accepts' + (c.earning.held_until ? ' (by ' + fmtDate(c.earning.held_until) + ' at the latest)' : '') + '.' : c.earning.status === 'cancelled' ? 'Pay cancelled: the revision was not handed in on time.' : c.earning.payout_status === 'paid' ? 'Paid ' + fmtDate(c.earning.paid_at) + '.' : c.earning.payout_status === 'requested' ? 'In your requested payout.' : money(c.earning.amount_cents, 'USD') + ' added to your balance.') + '</p>';
   }
@@ -817,7 +868,7 @@ function starterSection(pool, starters, holding) {
       '<div class="actions">' + (can ? '<button class="btn seal" data-act="claimTask" data-id="' + esc(t.id) + '" data-confirm="Start this starter task? You have ' + esc(t.hours_allowed) + ' hours to hand it in.">Start this task</button>' : mine ? '' : '<span class="muted" style="font-size:14px">' + (!pool.terms_accepted ? 'Accept the terms above first' : 'Finish or release your current task first') + '</span>') + '</div></div>';
   };
   const byField = {}; starters.forEach((t) => { (byField[t.domain] = byField[t.domain] || []).push(t); });
-  return '<h2>Starter tasks: learn the standard, earn a passport</h2><div class="slip st-info"><p style="margin-top:0">Free tasks anyone can take, written and reviewed exactly like paid work. Complete <b>' + esc(rule.needed) + ' in one field</b>, each accepted with a score of at least ' + esc(rule.min_score) + ' and an average of at least ' + esc(rule.min_avg) + ', and Cupel issues you a passport in that field. Paid tasks in the field then open to you.</p>' + prog + '</div>' +
+  return '<h2>Starter tasks: learn the standard, earn a passport</h2><div class="slip st-info"><p style="margin-top:0">Free tasks anyone can take, written to the same standard as paid work and reviewed automatically against every requirement, so you get your result and feedback within a minute of handing in (Cupel reviews it by hand when the reading is unsure). Complete <b>' + esc(rule.needed) + ' in one field</b>, each accepted with a score of at least ' + esc(rule.min_score) + ' and an average of at least ' + esc(rule.min_avg) + ', and Cupel issues you a passport in that field. Paid tasks in the field then open to you.</p>' + prog + '</div>' +
     Object.keys(byField).map((f) => '<h3 class="fieldh">' + esc(f) + '</h3>' + byField[f].map(scard).join('')).join('');
 }
 function tasksHero(pool) {
@@ -861,22 +912,49 @@ VIEWS.tasks = async () => {
         : '<p class="muted">You can ask for a payout once your balance reaches ' + money(mine.min_payout_cents, 'USD') + '.</p>')) +
     ((mine.payouts || []).length ? '<div class="tblwrap"><table class="tbl"><thead><tr><th>Amount</th><th>To</th><th>Status</th><th>Requested</th><th>Transaction</th></tr></thead><tbody>' + mine.payouts.map((p) => '<tr><td class="num">' + money(p.amount_cents, 'USD') + '</td><td>' + esc(p.method === 'mpesa' ? 'M-PESA ' : 'PayPal ') + esc(p.destination) + '</td><td>' + tStamp(p.status === 'rejected' ? 'rejected' : p.status) + (p.status === 'rejected' && p.note ? '<div class="muted" style="font-size:13px">' + esc(p.note) + '</div>' : '') + '</td><td>' + fmtDate(p.requested_at) + '</td><td class="code">' + esc(p.reference || '') + '</td></tr>').join('') + '</tbody></table></div>' : '') : '';
   main('<div class="wrap">' + tasksHero(pool) + lock + terms + yours + (hasPassport ? stats + poolHtml + starterHtml : starterHtml + stats + poolHtml) + history + payout + '</div>');
+  restoreTaskDrafts();
 };
 FORMS.taskTerms = async () => { await api('POST', '/tasks/terms', { version: CupelKit.TASK_TERMS_VERSION }); await after('Terms accepted. You can claim a task.'); };
 ACTS.claimTask = async (d) => { await api('POST', '/tasks/' + d.id + '/claim'); await after('Task claimed. The clock has started.'); };
 FORMS.claimConfidential = async (f, v) => { if (v.ack !== 'on') throw new Error('Confirm confidentiality to claim this task.'); await api('POST', '/tasks/' + f.dataset.id + '/claim', { confidential_ack: true }); await after('Task claimed. Keep it confidential. The clock has started.'); };
 ACTS.releaseTask = async (d) => { await api('POST', '/tasks/claims/' + d.id + '/release'); await after('Task released.'); };
 // "Run the full check" then "Submit": the submit button appears only once this exact file has been checked
+function workChanged(f) {
+  delete S.pre[f.dataset.id]; lockSubmit(f, true);
+  const box = document.getElementById('tchecks-' + f.dataset.id); if (box) box.innerHTML = '';
+}
 document.addEventListener('change', (e) => {
   const f = e.target.closest('form[data-form="submitTask"]'); if (!f || e.target.type !== 'file') return;
-  delete S.pre[f.dataset.id]; const btn = f.querySelector('[data-submit]'); if (btn) btn.hidden = true;
-  const box = document.getElementById('tchecks-' + f.dataset.id); if (box) box.innerHTML = '';
+  workChanged(f);
 });
+document.addEventListener('input', (e) => {
+  const f = e.target.closest('form[data-form="submitTask"]'); if (!f || !e.target.name || !e.target.name.startsWith('tf:')) return;
+  if (S.pre[f.dataset.id]) workChanged(f);
+  const d = {}; for (const t of f.querySelectorAll('textarea[name^="tf:"]')) d[t.name] = t.value;
+  store.set('cupel.taskdraft.' + f.dataset.id, d);
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-handin]'); if (!b) return;
+  const f = b.closest('form[data-form="submitTask"]'); if (!f) return;
+  const mode = b.dataset.handin; f.querySelector('input[name="mode"]').value = mode;
+  for (const x of f.querySelectorAll('[data-handin]')) x.setAttribute('aria-pressed', String(x.dataset.handin === mode));
+  for (const sec of f.querySelectorAll('[data-mode]')) sec.hidden = sec.dataset.mode !== mode;
+  for (const t of f.querySelectorAll('textarea[name^="tf:"]')) t.required = mode === 'text';
+  f.querySelector('input[type=file][name="zip"]').required = mode === 'zip';
+  workChanged(f);
+});
+function restoreTaskDrafts() {
+  for (const f of document.querySelectorAll('form[data-form="submitTask"]')) {
+    const d = store.get('cupel.taskdraft.' + f.dataset.id); if (!d) continue;
+    for (const t of f.querySelectorAll('textarea[name^="tf:"]')) if (!t.value && typeof d[t.name] === 'string') t.value = d[t.name];
+  }
+}
 FORMS.submitTask = async (f, v, intent) => {
-  const file = f.querySelector('input[type=file]').files[0]; if (!file) throw new Error('Choose your zip file first.');
-  if (file.size > 4 * 1048576) throw new Error('The zip is ' + kbytes(file.size) + '. The limit is 4 MB: leave out data you were given, virtual environments and build folders.');
+  const work = await handIn(f);
   const box = document.getElementById('tchecks-' + f.dataset.id); const id = f.dataset.id;
-  const body = { file_name: file.name, data_b64: await readFileB64(file) };
+  const pre0 = S.pre[id];
+  // the check and the submission send the very same bytes (the reading is matched to them)
+  const body = { file_name: work.name, data_b64: intent !== 'check' && pre0 && pre0.sig === work.sig && pre0.b64 ? pre0.b64 : await work.b64() };
   const claim = ((S.tasksMine && S.tasksMine.claims) || []).find((c) => c.id === id);
   if (intent === 'check') {
     box.innerHTML = '<div class="checks"><h4>Full check</h4><p class="muted">Checking the files, then reading every requirement. This can take up to a minute.</p></div>';
@@ -887,22 +965,27 @@ FORMS.submitTask = async (f, v, intent) => {
       html += r.ai_status === 'done' ? readingHtml(r.ai, task, false, 'Automatic reading of the requirements') : '<div class="checks"><h4>Automatic reading</h4><p class="muted">' + esc(r.message || 'Not switched on. Cupel reviews your work directly.') + '</p></div>';
       if (r.not_met.length) html += '<div class="slip st-act" style="margin-top:10px"><h3 style="margin-top:0">Before you submit</h3><p>The reading says ' + r.not_met.join(', ') + (r.not_met.length === 1 ? ' is' : ' are') + ' not met. Fix it and run the check again, or explain in a sentence why it is met. Cupel reads your explanation.</p>' +
         r.not_met.map((rid) => { const q = (task.requirements || []).find((x) => x.id === rid); return '<label class="fld">' + esc(rid) + (q ? ': ' + esc(q.text) : '') + '<textarea name="ov:' + esc(rid) + '" minlength="15" maxlength="1000" placeholder="Why this requirement is met, pointing to the file"></textarea></label>'; }).join('') + '</div>';
-      S.pre[id] = { name: file.name, size: file.size, notMet: r.not_met };
-    }
+      S.pre[id] = { sig: work.sig, b64: body.data_b64, notMet: r.not_met };
+    } else delete S.pre[id];
     box.innerHTML = html; box.scrollIntoView({ block: 'nearest' });
-    const btn = f.querySelector('[data-submit]'); if (btn) btn.hidden = !r.ready;
+    lockSubmit(f, !r.ready);
     const used = f.querySelector('.actions .muted'); if (used && r.checks_used !== undefined) used.textContent = 'Full checks used: ' + r.checks_used + ' of ' + (r.checks_allowed || 10);
     if (r.ready) toast(r.not_met.length ? 'Check done: ' + r.not_met.length + ' requirement(s) to fix or explain.' : 'Check done. You can submit.');
     return;
   }
   const pre = S.pre[id];
-  if (!pre || pre.name !== file.name || pre.size !== file.size) throw new Error('Run the full check on this zip first.');
+  if (!pre || pre.sig !== work.sig) { lockSubmit(f, true); throw new Error('Run the full check on this exact work first.'); }
   const overrides = {};
   for (const rid of pre.notMet) { const t = String(v['ov:' + rid] || '').trim(); if (t.length < 15) throw new Error('Explain why ' + rid + ' is met (a sentence), or fix it and run the check again.'); overrides[rid] = t; }
-  try { await api('POST', '/tasks/claims/' + id + '/submit', Object.assign(body, { note: v.note || '', overrides })); }
+  let res;
+  try { res = await api('POST', '/tasks/claims/' + id + '/submit', Object.assign(body, { note: v.note || '', overrides })); }
   catch (e) { if (e.checks) { box.innerHTML = checksHtml(e.checks, 'File checks'); box.scrollIntoView({ block: 'nearest' }); } throw e; }
-  delete S.pre[id];
-  await after('Submitted. Cupel will review it; you can follow it here.');
+  delete S.pre[id]; store.del('cupel.taskdraft.' + id);
+  const a = res && res.auto;
+  await after(a && a.decision === 'accepted' ? 'Submitted and reviewed: accepted, score ' + a.score + ' of 5.'
+    : a && a.decision === 'changes' ? 'Submitted and reviewed: not accepted yet. Read what to fix and hand it in again.'
+    : a && a.decision === 'rejected' ? 'Submitted and reviewed: this attempt has ended. Read the feedback; you can take the task again.'
+    : 'Submitted. Cupel will review it; you can follow it here.');
 };
 ACTS.firstLook = async (d) => { const r = await api('POST', '/tasks/submissions/' + d.id + '/first-look', d.again ? { again: true } : {}); if (r.error) toast(r.error, true); await after(r.ai_status === 'done' ? 'Reading ready.' : r.ai_status === 'off' ? 'The automatic reading is not switched on.' : ''); };
 FORMS.taskPayout = async (f, v) => { await api('POST', '/tasks/payouts', { method: v.method, destination: v.destination }); await after('Payout requested. Cupel pays within 7 days.'); };
@@ -947,8 +1030,25 @@ ADMIN.tasks = async () => {
       (['draft', 'open', 'closed'].includes(t.status) ? '<details><summary>Edit</summary>' + taskForm(t, doms, projects) + '</details>' : '') +
       '<div class="actions">' + actions(t) + '</div></div>').join('') : empty('No tasks yet. Write the first one below.')) +
     '<details' + (b.tasks.length ? '' : ' open') + '><summary>Write a new task</summary><div class="slip st-info">' + taskForm(null, doms, projects) + '</div></details>';
-  return '<div class="head"><div><h1>Expert work</h1><p>Write every task the way a benchmark task is written, as calibration work from the monthly budget or as part of a client project you hand to passport holders. Workers run the full check before submitting; you review every submission yourself, with no reviewer limit. Accepted work is owed to the worker and counts on their passport.</p></div></div>' + budget + reviews + payouts + list;
+  return '<div class="head"><div><h1>Expert work</h1><p>Write every task the way a benchmark task is written, as calibration work from the monthly budget or as part of a client project you hand to passport holders. Workers run the full check before submitting; you review every submission yourself, with no reviewer limit. Accepted work is owed to the worker and counts on their passport. Starter work is reviewed automatically when the reading is sure; the rest waits for you.</p></div></div>' + budget + reviews + autoReviewsHtml(b) + payouts + list;
 };
+// starter work the model decided: the owner sees every decision and can overturn an acceptance
+function autoReviewsHtml(b) {
+  const on = b.starter_auto_review !== false; const list = b.auto_reviews || [];
+  const sw = '<p class="muted" style="font-size:14px">Automatic review of starter work: <b>' + (on && b.ai_first_look ? 'on' : 'off') + '</b>' +
+    (b.ai_first_look ? '' : ' (it needs the automatic reading: add ANTHROPIC_API_KEY in Netlify and redeploy)') + '. ' +
+    '<button class="btn sm quiet" data-act="autoReview" data-on="' + (on ? 'false' : 'true') + '" data-confirm="' + (on ? 'Switch automatic review off? Starter work will then wait for you.' : 'Switch automatic review on? Starter work the reading is sure about is decided at once.') + '">' + (on ? 'Switch off' : 'Switch on') + '</button></p>';
+  const row = (r) => '<div class="slip ' + (r.overturned_at ? 'st-act' : r.decision === 'accepted' ? 'st-ok' : 'st-wait') + '"><div class="slip-h"><div><h3>' + esc(r.task.title) + ' <span class="muted code" style="font-size:14px">' + esc(r.task.code) + '</span></h3><p>' +
+      esc(r.worker.name) + ' (' + esc(r.worker.email || '') + '), version ' + esc(r.version) + ', ' + fmtTime(r.decided_at) + '. ' +
+      (r.overturned_at ? '<b>Overturned</b> ' + fmtTime(r.overturned_at) : r.decision === 'accepted' ? '<b>Accepted, score ' + esc(r.score) + ' of 5</b>' : r.decision === 'changes' ? '<b>Sent back for changes</b>' : '<b>Attempt ended</b>') +
+      (r.passport ? '. Starter passport ' + esc(r.passport.code) + ' (' + esc(r.passport.status) + ')' : '') + '</p></div></div>' +
+      '<details><summary>Feedback the learner sees</summary><p style="white-space:pre-wrap">' + esc(r.feedback) + '</p></details>' +
+      '<p><button class="btn sm quiet" data-act="download" data-kind="submission" data-id="' + esc(r.submission_id) + '">Download the work</button></p>' +
+      (r.decision === 'accepted' && !r.overturned_at ? '<form data-form="overturnReview" data-id="' + esc(r.review_id) + '" class="inline"><label class="fld">Overturn: the reason the learner will read<input type="text" name="reason" required minlength="10" maxlength="1000"></label><button class="btn sm" type="submit" data-confirm="Overturn this acceptance? If the learner no longer qualifies, their starter passport in this field is revoked.">Overturn</button><p class="err" role="alert" style="flex-basis:100%"></p></form>' : '') + '</div>';
+  return '<h2>Starter work reviewed automatically</h2>' + sw + (list.length ? list.map(row).join('') : empty('No automatic decisions yet.'));
+}
+ACTS.autoReview = async (d) => { await api('POST', '/admin/tasks/auto-review', { on: d.on === 'true' }); await after(d.on === 'true' ? 'Automatic review is on.' : 'Automatic review is off. Starter work waits for you.'); };
+FORMS.overturnReview = async (f, v) => { const r = await api('POST', '/admin/tasks/reviews/' + f.dataset.id + '/overturn', { reason: v.reason }); await after(r.passports_revoked ? 'Overturned. The learner\'s starter passport was revoked.' : 'Overturned. The learner sees your reason.'); };
 function taskForm(t, doms, projects) {
   const x = t || { kind: 'practice', level: 'standard', hours_allowed: 48, est_minutes: 60, rubric: [], requirements: [], required_files: [], also_open_to: [] };
   const part = (n, title, hint) => '<h3 class="fpart"><span>' + n + '</span>' + esc(title) + (hint ? ' <small>' + esc(hint) + '</small>' : '') + '</h3>';

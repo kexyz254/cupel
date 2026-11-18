@@ -25,7 +25,8 @@ def make_zip(path, files):
     return str(path)
 zips = {'S-0001': make_zip('/tmp/e24_1.zip', {'duration.py': 'def parse_duration(t):\n    return 0\n', 'test_duration.py': 'def test_a():\n    assert True\n', 'README.md': 'pytest\n'}),
         'S-0002': make_zip('/tmp/e24_2.zip', {'phone.py': 'def normalise(t):\n    return t\n', 'test_phone.py': 'def test_a():\n    assert True\n', 'README.md': 'pytest\n'}),
-        'S-0003': make_zip('/tmp/e24_3.zip', {'stats.py': 'def median(xs):\n    return 0\n', 'test_median.py': 'def test_a():\n    assert True\n', 'README.md': 'The even case used the wrong index.\n'})}
+        'S-0003': make_zip('/tmp/e24_3.zip', {'stats.py': 'def median(xs):\n    # TODO: the even case\n    return 0\n', 'test_median.py': 'def test_a():\n    assert True\n', 'README.md': 'The even case used the wrong index.\n'})}
+zips['S-0002'] = make_zip('/tmp/e24_2.zip', {'phone.py': 'def normalise(t):\n    return t\n', 'test_phone.py': 'def test_a():\n    assert True\n', 'README.md': 'pytest\n', 'unsure_cases.md': 'Numbers I was not sure about.\n'})
 errors = []
 try:
     with sync_playwright() as p:
@@ -63,8 +64,9 @@ try:
         def cycle(code, score):
             go(lr, '#tasks')
             lr.locator('.taskcard.starter:has-text("' + code + '") button[data-act="claimTask"]').click(); toast(lr, 'Task claimed')
+            lr.click('form[data-form="submitTask"] button[data-handin="zip"]')   # the zip route still works for starter tasks
             lr.set_input_files('form[data-form="submitTask"] input[type=file]', zips[code]); lr.click('form[data-form="submitTask"] button[value="check"]')
-            lr.wait_for_selector('[data-submit]:not([hidden])', timeout=20000)
+            lr.wait_for_selector('[data-submit]:not([disabled])', timeout=20000)
             lr.click('form[data-form="submitTask"] button[value="submit"]'); toast(lr, 'Submitted')
             go(own, '#admin/tasks')
             rv = own.locator('.slip:has(form[data-form="taskReview"])').first
@@ -74,17 +76,52 @@ try:
         go(lr, '#tasks'); lr.locator('.taskcard.starter:has-text("S-0001") button[data-act="claimTask"]').click(); toast(lr, 'Task claimed')
         slip = lr.locator('.slip:has(form[data-form="submitTask"])')
         check('the held starter task says it is free and allows 3 automatic readings', 'Starter task, free' in slip.inner_text() and 'of 3' in slip.inner_text())
-        lr.set_input_files('form[data-form="submitTask"] input[type=file]', zips['S-0001']); lr.click('form[data-form="submitTask"] button[value="check"]')
-        lr.wait_for_selector('[data-submit]:not([hidden])', timeout=20000); lr.click('form[data-form="submitTask"] button[value="submit"]'); toast(lr, 'Submitted')
+        f = 'form[data-form="submitTask"] '
+        sub_btn = lr.locator(f + 'button[data-submit]')
+        check('Submit for review is on the page from the start, locked until the full check passes', sub_btn.is_visible() and sub_btn.is_disabled() and lr.locator(f + '[data-hint]').is_visible())
+        check('a starter task can be typed or pasted: one box per file the task asks for, no zip needed', lr.locator(f + 'button[data-handin="text"][aria-pressed="true"]').count() == 1 and [lr.locator(f + 'textarea[name^="tf:"]').nth(i).get_attribute('name') for i in range(lr.locator(f + 'textarea[name^="tf:"]').count())] == ['tf:duration.py', 'tf:test_duration.py', 'tf:README.md'] and not lr.locator(f + 'input[type=file]').is_visible())
+        lr.fill(f + 'textarea[name="tf:duration.py"]', 'import re\n\ndef parse_duration(text):\n    m = re.fullmatch(r"(?:(\\d+)h)?(?:(\\d+)m)?", text)\n    return int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60\n')
+        lr.fill(f + 'textarea[name="tf:test_duration.py"]', 'from duration import parse_duration\n\ndef test_mix():\n    assert parse_duration("1h30m") == 5400\n')
+        go(lr, '#tasks')
+        check('typed files are kept on this device if the page reloads', 'parse_duration' in lr.input_value(f + 'textarea[name="tf:duration.py"]') and 'test_mix' in lr.input_value(f + 'textarea[name="tf:test_duration.py"]'))
+        lr.fill(f + 'textarea[name="tf:README.md"]', 'Run: pytest\n')
+        lr.screenshot(path=str(OUT / 'v241_typed_starter.png'), full_page=True)
+        lr.click(f + 'button[value="check"]'); lr.wait_for_selector(f + '[data-submit]:not([disabled])', timeout=20000)
+        check('after the full check passes, Submit unlocks and the hint goes', sub_btn.is_enabled() and not lr.locator(f + '[data-hint]').is_visible())
+        lr.fill(f + 'textarea[name="tf:README.md"]', 'Run: pytest -q\n')
+        check('changing the work after the check locks Submit again', sub_btn.is_disabled())
+        lr.click(f + 'button[value="check"]'); lr.wait_for_selector(f + '[data-submit]:not([disabled])', timeout=20000)
+        lr.click(f + 'button[value="submit"]'); toast(lr, 'Submitted and reviewed: accepted, score 4 of 5')
+        row = psql("select s.file_name || '|' || s.ai_status || '|' || (select string_agg(m->>'path', ',' order by m->>'path') from jsonb_array_elements(s.manifest) m) from app.task_submissions s join app.task_claims c on c.id = s.claim_id join app.paid_tasks t on t.id = c.task_id where t.code = 'S-0001'")
+        check('the typed answer arrives as a zip of the three files, matched to its automatic reading', row == 'answer.zip|done|README.md,duration.py,test_duration.py', row)
+        done = lr.locator('.slip:has-text("Accepted, score 4 of 5")').first.inner_text()
+        check('starter work is reviewed automatically at once: accepted with a score and feedback, no wait for Cupel', 'S-0001' in done and "Reviewed automatically by Cupel's checker" in done, done[:400])
+        check('after one accepted task the learner sees 1 of 3', lr.locator('.sprog:has-text("Software Engineering"):has-text("1 of 3 accepted")').count() == 1)
+        lr.screenshot(path=str(OUT / 'v241_auto_accepted.png'), full_page=True)
+        # an unsure reading is left for Cupel to review by hand
+        go(lr, '#tasks'); lr.locator('.taskcard.starter:has-text("S-0002") button[data-act="claimTask"]').click(); toast(lr, 'Task claimed')
+        lr.click(f + 'button[data-handin="zip"]'); lr.set_input_files(f + 'input[type=file]', zips['S-0002']); lr.click(f + 'button[value="check"]')
+        lr.wait_for_selector(f + '[data-submit]:not([disabled])', timeout=20000); lr.click(f + 'button[value="submit"]'); toast(lr, 'Submitted. Cupel will review it')
         go(own, '#admin/tasks')
         rv = own.locator('.slip:has(form[data-form="taskReview"])').first
-        check('Cupel\'s review shows it is a free starter task and the learner\'s progress', 'Starter task (free)' in rv.inner_text() and '0 of 3 qualifying' in rv.inner_text() and rv.locator('option:has-text("Accept (counts toward a passport)")').count() == 1)
-        own.screenshot(path=str(OUT / 'v24_admin_starter_review.png'), full_page=False)
-        rv.locator('select[name="decision"]').select_option('accepted'); rv.locator('select[name="score"]').select_option('4')
+        check('when the reading is unsure, Cupel reviews the starter work by hand, seeing the learner\'s progress', 'S-0002' in rv.inner_text() and 'Starter task (free)' in rv.inner_text() and '1 of 3 qualifying' in rv.inner_text() and rv.locator('option:has-text("Accept (counts toward a passport)")').count() == 1)
+        auto = own.inner_text('#main')
+        check('Cupel sees every automatic decision, with the feedback the learner got', 'Starter work reviewed automatically' in auto and 'Automatic review of starter work: on' in auto and own.locator('form[data-form="overturnReview"]').count() == 1)
+        own.screenshot(path=str(OUT / 'v24_admin_starter_review.png'), full_page=True)
+        rv.locator('select[name="decision"]').select_option('accepted'); rv.locator('select[name="score"]').select_option('5')
         rv.locator('textarea[name="feedback"]').fill('Correct; good README.'); rv.locator('button[type="submit"]').click(); toast(own, 'Decision recorded')
-        go(lr, '#tasks')
-        check('after one accepted task the learner sees 1 of 3', lr.locator('.sprog:has-text("Software Engineering"):has-text("1 of 3 accepted")').count() == 1)
-        cycle('S-0002', 5); cycle('S-0003', 4)
+        # work that misses a requirement is sent back with what to fix; the new version, typed, is accepted
+        go(lr, '#tasks'); lr.locator('.taskcard.starter:has-text("S-0003") button[data-act="claimTask"]').click(); toast(lr, 'Task claimed')
+        lr.click(f + 'button[data-handin="zip"]'); lr.set_input_files(f + 'input[type=file]', zips['S-0003']); lr.click(f + 'button[value="check"]')
+        lr.wait_for_selector(f + '[data-submit]:not([disabled])', timeout=20000)
+        lr.click(f + 'button[value="submit"]'); toast(lr, 'Submitted and reviewed: not accepted yet')
+        back = lr.inner_text('#main')
+        check('work that only partly meets a requirement is sent back at once with what to fix and 72 hours', 'R1 (partly met): Part of the work is still marked TODO.' in back and 'hand it in again within 72 hours' in back and lr.locator(f).count() == 1, back[:600])
+        lr.fill(f + 'textarea[name="tf:stats.py"]', 'def median(xs):\n    s = sorted(xs)\n    n = len(s)\n    return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2\n')
+        lr.fill(f + 'textarea[name="tf:test_median.py"]', 'from stats import median\n\ndef test_even():\n    assert median([1, 2, 3, 4]) == 2.5\n')
+        lr.fill(f + 'textarea[name="tf:README.md"]', 'The even case used the wrong index; fixed and tested.\n')
+        lr.click(f + 'button[value="check"]'); lr.wait_for_selector(f + '[data-submit]:not([disabled])', timeout=20000)
+        lr.click(f + 'button[value="submit"]'); toast(lr, 'Submitted and reviewed: accepted, score 4 of 5')
         go(lr, '#tasks')
         code = psql("select public_code from app.passports p join app.profiles pr on pr.id = p.expert_id where pr.email = 'lerato@cupel.test'")
         check('three accepted starter tasks earn a passport, shown in the progress', code.startswith('CP-') and lr.locator('.sprog:has-text("Passport")').count() == 1 and code in lr.inner_text('.sprog:has-text("Software Engineering")'))
@@ -93,6 +130,14 @@ try:
         lr.screenshot(path=str(OUT / 'v24_passport_earned.png'), full_page=True)
         vis = person(); vis.goto(BASE + '/verify/' + code); vis.wait_for_selector('.passport')
         check('the public passport check says it was earned through 3 reviewed starter tasks', 'Earned through reviewed work: 3 starter tasks' in vis.inner_text('.passport') and 'average score 4.33' in vis.inner_text('.passport'))
+        go(own, '#admin/tasks')
+        ov = own.locator('form[data-form="overturnReview"]').first
+        ov.locator('input[name="reason"]').fill('The tests do not cover an odd-length list, which R2 asks for.'); ov.locator('button[type="submit"]').click()
+        toast(own, 'starter passport was revoked')
+        vis.reload(); vis.wait_for_selector('.passport')
+        check('Cupel can overturn an automatic acceptance: the passport that no longer qualifies is revoked publicly', 'revoked' in vis.inner_text('.passport').lower(), vis.inner_text('.passport')[:300])
+        go(lr, '#tasks')
+        check('the learner sees why, and paid work in the field closes again', 'Overturned on review by Cupel: The tests do not cover an odd-length list' in lr.inner_text('#main') and lr.locator('.taskcard:not(.starter):has-text("T-0001") button[data-act="claimTask"]').count() == 0)
         site = person(); site.goto(BASE + '/'); site.wait_for_timeout(800)
         check('the site\'s expert work section offers free starter tasks', '9 free, in 3 fields' in site.inner_text('#ws-starter') and site.locator('#expertwork a:has-text("Start a free starter task")').count() == 1)
         phone = person(390, 844); phone.goto(BASE + '/app'); phone.wait_for_selector('form[data-form="signin"]')
