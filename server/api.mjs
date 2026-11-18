@@ -770,6 +770,50 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
       message: status === 'failed' ? 'The automatic reading did not work this time (' + result.error + '). You can try again, or submit: Cupel reviews every submission.'
         : status === 'limit' ? 'You have used the ' + readingsFor(c) + ' automatic readings for this task. The file checks still run, and you can submit.' : null };
   }, ZIP_BODY);
+  // Cupel 2.4.1: starter work is decided automatically from the model's reading, so a learner gets the result at once.
+  // Accepted (with the model's score) only when every requirement reads as met (at most one it cannot tell), the score is
+  // at least 3 and the model is not unsure; otherwise sent back with what to fix. A reading that is unsure, failed, or
+  // that the learner argued with (an explanation for a requirement it doubted) is left for Cupel to review by hand.
+  function starterDecision(r, overrides) {
+    if (!r || !Number.isInteger(r.suggested_score) || r.confidence === 'low') return null;
+    const reqs = r.requirements || [];
+    const gaps = reqs.filter((x) => x.verdict === 'not_met' || x.verdict === 'partly');
+    const unsure = reqs.filter((x) => x.verdict === 'cannot_tell');
+    if (gaps.some((x) => overrides && typeof overrides[x.id] === 'string' && overrides[x.id].trim())) return null;
+    if (!gaps.length && unsure.length <= 1 && r.suggested_score >= 3) return { decision: 'accepted', score: r.suggested_score, gaps, unsure };
+    return { decision: 'changes', score: null, gaps, unsure };
+  }
+  function starterFeedback(d, r) {
+    const parts = ["Reviewed automatically by Cupel's checker. " + (r.summary || '')];
+    const issues = (r.issues || []).map((x) => '- ' + x);
+    if (d.decision === 'accepted') {
+      parts.push('Accepted with a score of ' + d.score + ' of 5.');
+      if (issues.length) parts.push('To do even better next time:\n' + issues.join('\n'));
+    } else {
+      const fix = [...d.gaps.map((x) => '- ' + x.id + ' (' + (x.verdict === 'partly' ? 'partly met' : 'not met') + '): ' + (x.note || 'see the task')), ...issues];
+      parts.push('Not accepted yet. Fix these and hand it in again within 72 hours:\n' + (fix.length ? fix.join('\n') : '- The work meets the requirements on paper but is not yet at the standard (below 3 of 5). Read the criteria again and improve it.'));
+      parts.push('If you think the reading is wrong about a requirement, explain why in the box the full check shows; Cupel then reviews it by hand.');
+    }
+    return parts.join('\n\n').slice(0, 3800);
+  }
+  async function autoReviewStarter(sid) {
+    if (!ai || !ai.configured) return null;
+    if (!(await db.asService((tx) => tx.value('select app.starter_auto_review_on()')))) return null;
+    const inp = await db.asService((tx) => tx.value('select app.task_ai_inputs($1::uuid)', [sid]));
+    if (!inp) return null;
+    let r = inp.ai_status === 'done' ? inp.ai_result : null;
+    if (!r) {   // no reading matched to these bytes yet (the check was not run on them, or failed): read once now
+      const store = (status, result) => db.asService((tx) => tx.value('select app.store_task_ai($1::uuid, $2::text, $3::jsonb)', [sid, status, result === null ? null : J(result)]));
+      let text = { files: [], skipped: [] };
+      try { if (inp.file_b64) text = textForReview(Buffer.from(inp.file_b64, 'base64')); } catch { /* the model sees the file list only */ }
+      try { r = await ai.firstLook({ task: inp.task, files: text.files, skipped: text.skipped, manifest: inp.manifest, note: inp.note }); await store('done', r); }
+      catch (e) { log.warn && log.warn('starter review failed:', e && e.message); await store('failed', { error: String((e && e.message) || 'failed').slice(0, 200) }); return { decision: 'cupel' }; }
+    }
+    const d = starterDecision(r, inp.overrides);
+    if (!d) return { decision: 'cupel' };
+    const out = await db.asService((tx) => tx.value('select app.auto_review_starter($1::uuid, $2::text, $3::int, $4::text)', [sid, d.decision, d.score, starterFeedback(d, r)]));
+    return ['accepted', 'changes', 'rejected'].includes(out) ? { decision: out, score: out === 'accepted' ? d.score : null } : { decision: 'cupel' };
+  }
   route('POST', '/tasks/claims/:id/submit', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'claim');
     const fileName = v.str(ctx.body.file_name, 'file_name', 5, 200);
@@ -783,7 +827,11 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     if (!pub.ok) { const e = new HttpError(400, 'fix the problems the checks found before submitting'); e.checks = pub; throw e; }
     const sid = await asUser(ctx, (tx) => tx.value('select app.submit_task_work($1::uuid, $2::text, $3::text, $4::jsonb, $5::jsonb, $6::text, $7::jsonb)',
       [id, fileName, buf.toString('base64'), J(manifest), J(pub), note, J(overrides)]));
-    return { submission_id: sid, checks: pub };
+    let auto = null;
+    if (c.task && c.task.kind === 'starter') {
+      try { auto = await autoReviewStarter(sid); } catch (e) { log.warn && log.warn('starter review not recorded:', e && e.message); auto = { decision: 'cupel' }; }
+    }
+    return { submission_id: sid, checks: pub, auto };
   }, ZIP_BODY);
   // the automatic first look: the worker (once a submission, up to three tries) or the owner (again: true runs it afresh)
   route('POST', '/tasks/submissions/:id/first-look', 'user', async (ctx) => {
@@ -826,8 +874,19 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
   route('GET', '/admin/tasks', 'user', (ctx) => asUser(ctx, async (tx) => {
     await requireAdmin(tx);
     await tx.value('select app.purge_old_task_files()');
-    return { ...(await tx.value('select app.admin_task_board()')), projects: await tx.value('select app.task_project_choices()'), ai_first_look: Boolean(ai && ai.configured) };
+    return { ...(await tx.value('select app.admin_task_board()')), projects: await tx.value('select app.task_project_choices()'), ai_first_look: Boolean(ai && ai.configured),
+      auto_reviews: await tx.value('select app.admin_auto_reviews(40)'), starter_auto_review: await tx.value('select app.starter_auto_review_on()') };
   }));
+  route('POST', '/admin/tasks/auto-review', 'user', async (ctx) => {
+    const on = v.bool(ctx.body.on, 'on');
+    await asUser(ctx, (tx) => tx.value('select app.set_starter_auto_review($1::boolean)', [on]));
+    return { ok: true, on };
+  });
+  route('POST', '/admin/tasks/reviews/:id/overturn', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'review');
+    const reason = v.str(ctx.body.reason, 'reason', 10, 1000);
+    return asUser(ctx, (tx) => tx.value('select app.overturn_auto_review($1::uuid, $2::text)', [id, reason]));
+  });
   route('POST', '/admin/tasks', 'user', async (ctx) => {
     const f = taskFields(ctx.body);
     const id = await asUser(ctx, (tx) => tx.value('select app.save_paid_task(null, $1::jsonb)', [J(f)]));
