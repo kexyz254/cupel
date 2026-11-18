@@ -465,7 +465,7 @@ VIEWS.start = async (code) => {
     body = '<form data-form="pfStep" id="pfForm"><div class="grid"><label class="fld wide">Your field, in a few words<input type="text" name="headline" maxlength="300" required value="' + esc(S.pf.data.headline) + '" placeholder="For example: careful generalist, or numerical methods for fluid dynamics"></label>' +
       '<label class="fld">Links to your work (optional)<textarea name="links" placeholder="One https link per line">' + esc(S.pf.data.links) + '</textarea></label><label class="fld">Hours a week you could give<input type="number" name="hours" min="0" max="80" value="' + esc(S.pf.data.hours) + '"></label></div><p class="err" role="alert"></p></form>';
   } else if (st === 2) {
-    body = '<div class="notice" style="margin-bottom:12px">' + [b.policy && b.policy.ai, b.policy && b.policy.nda, b.policy && b.policy.privacy].filter(Boolean).map(esc).join('<br><br>') + '</div>' +
+    body = '<div class="notice" style="margin-bottom:12px">' + [b.policy && b.policy.ai, b.policy && b.policy.nda, b.policy && b.policy.privacy].filter(Boolean).map(esc).join('<br><br>') + '<br><br><a href="/ai-policy" target="_blank" rel="noopener">Read the AI-use policy</a></div>' +
       '<form data-form="pfStep" id="pfForm"><div style="display:grid;gap:8px">' + CupelKit.PREFLIGHT.filter((x) => x.id !== 'time_ok').map((x) => '<label class="check"><input type="checkbox" name="pf:' + x.id + '"' + (S.pf.data['pf:' + x.id] ? ' checked' : '') + ' required> ' + esc(x.text) + '</label>').join('') + '</div><p class="err" role="alert"></p></form>';
   } else {
     let storage = false; try { localStorage.setItem('cupel.t', '1'); localStorage.removeItem('cupel.t'); storage = true; } catch (x) { /* blocked */ }
@@ -841,8 +841,9 @@ function claimSlip(c) {
         '<input type="hidden" name="mode" value="text"><div data-mode="text">' + t.required_files.map((n) => { const prose = /\.(md|txt)$/i.test(n); return '<label class="fld"><span class="code">' + esc(n) + '</span><textarea name="tf:' + esc(n) + '" rows="' + (prose ? 9 : 14) + '" maxlength="200000" spellcheck="' + prose + '"' + (prose ? '' : ' class="mono"') + ' required placeholder="' + (prose ? 'Write ' + esc(n) + ' here' : 'Paste the code of ' + esc(n) + ' here') + '"></textarea></label>'; }).join('') + '</div>' : '') +
       '<div data-mode="zip"' + (typed ? ' hidden' : '') + '><label class="fld">Your .zip file<input type="file" name="zip" accept=".zip,application/zip"' + (typed ? '' : ' required') + '></label></div>' +
       '<div id="tchecks-' + esc(c.id) + '"></div>' +
-      '<label class="fld">Note for the reviewer<textarea name="note" maxlength="2000" placeholder="What you did, anything you could not finish, and any AI help you used"></textarea></label>' +
-      '<p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit" value="check">Run the full check</button><button class="btn seal" type="submit" value="submit" data-submit disabled data-locked title="Run the full check first" data-confirm="Submit this work for review?">Submit for review</button>' +
+      '<label class="fld">Note for the reviewer<textarea name="note" maxlength="2000" placeholder="What you did, anything you could not finish, and any tool the task allowed that you used"></textarea></label>' +
+      '<p class="muted" style="font-size:14px;margin:6px 0 0">Submitting confirms that you followed the <a href="/ai-policy" target="_blank" rel="noopener">AI-use policy</a>: no AI chatbots, assistants or autocomplete wrote, rewrote, solved or checked any part of this work.</p>' +
+      '<p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit" value="check">Run the full check</button><button class="btn seal" type="submit" value="submit" data-submit disabled data-locked title="Run the full check first" data-confirm="Submit this work for review? You confirm that you followed the AI-use policy.">Submit for review</button>' +
       '<button class="btn quiet" type="button" data-act="releaseTask" data-id="' + esc(c.id) + '" data-confirm="Release this task? It goes back to the pool and someone else can take it.">Release the task</button><span class="muted" style="font-size:13.5px">Full checks used: ' + esc(c.checks_used || 0) + ' of ' + (t.kind === 'starter' ? 3 : 10) + '</span></div>' +
       '<p class="muted subhint" data-hint>Submit for review unlocks once the full check of this exact work passes the file checks.</p></form>';
   } else {
@@ -856,6 +857,7 @@ function claimSlip(c) {
 function termsHtml() {
   return '<div class="slip st-info"><div class="slip-h"><div><h3>Expert work terms</h3><p>Read these once before your first task. They set the standard every piece of work is held to.</p></div></div>' +
     CupelKit.TASK_TERMS.map((x) => '<h3 style="margin-top:12px">' + esc(x[0]) + '</h3><p>' + esc(x[1]) + '</p>').join('') +
+    '<p>Read the full <a href="/ai-policy" target="_blank" rel="noopener">AI-use policy</a>: what you may use, how Cupel checks, and what happens if the rule is broken.</p>' +
     '<form data-form="taskTerms"><label class="check"><input type="checkbox" name="agree" required> I accept the expert work terms.</label><p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit">Accept and continue</button></div></form></div>';
 }
 // starter tasks: free, open to everyone signed in, and three accepted ones in a field earn a passport in it
@@ -878,7 +880,7 @@ function starterSection(pool, starters, holding) {
     Object.keys(byField).map((f) => '<h3 class="fieldh">' + esc(f) + '</h3>' + byField[f].map(scard).join('')).join('');
 }
 function tasksHero(pool) {
-  const pays = pool.tasks.filter((t) => t.kind !== 'starter').map((t) => t.pay_cents); const lo = pays.length ? Math.min(...pays) : 100; const hi = pays.length ? Math.max(...pays) : 2000;
+  const pays = pool.tasks.filter((t) => t.kind !== 'starter').map((t) => t.pay_cents); const lo = pays.length ? Math.min(...pays) : 100; const hi = pays.length ? Math.max(...pays) : 6000;
   const fields = [...new Set(pool.tasks.filter((t) => t.kind !== 'starter').map((t) => t.domain))];
   return '<div class="hero"><div><p class="eyebrow">Cupel expert work</p><h1>Expert work, held to a written standard.</h1>' +
     '<p>Every task is specified the way an AI benchmark task is: a problem statement, numbered requirements, test cases and weighted criteria. Paid tasks go to passport holders; free starter tasks are open to everyone and lead to a passport. Every requirement is checked before submission, every submission is reviewed and scored by Cupel, and accepted work is paid and recorded on your passport, where clients can verify it.</p></div>' +
@@ -984,7 +986,7 @@ FORMS.submitTask = async (f, v, intent) => {
   const overrides = {};
   for (const rid of pre.notMet) { const t = String(v['ov:' + rid] || '').trim(); if (t.length < 15) throw new Error('Explain why ' + rid + ' is met (a sentence), or fix it and run the check again.'); overrides[rid] = t; }
   let res;
-  try { res = await api('POST', '/tasks/claims/' + id + '/submit', Object.assign(body, { note: v.note || '', overrides })); }
+  try { res = await api('POST', '/tasks/claims/' + id + '/submit', Object.assign(body, { note: v.note || '', overrides, ai_policy: true })); }
   catch (e) { if (e.checks) { box.innerHTML = checksHtml(e.checks, 'File checks'); box.scrollIntoView({ block: 'nearest' }); } throw e; }
   delete S.pre[id]; store.del('cupel.taskdraft.' + id);
   const a = res && res.auto;
@@ -993,7 +995,7 @@ FORMS.submitTask = async (f, v, intent) => {
     : a && a.decision === 'rejected' ? 'Submitted and reviewed: this attempt has ended. Read the feedback; you can take the task again.'
     : 'Submitted. Cupel will review it; you can follow it here.');
 };
-ACTS.firstLook = async (d) => { const r = await api('POST', '/tasks/submissions/' + d.id + '/first-look', d.again ? { again: true } : {}); if (r.error) toast(r.error, true); await after(r.ai_status === 'done' ? 'Reading ready.' : r.ai_status === 'off' ? 'The automatic reading is not switched on.' : ''); };
+ACTS.firstLook = async (d) => { const r = await api('POST', '/tasks/submissions/' + d.id + '/first-look', d.again ? { again: true } : {}); if (r.error) toast(r.error, true); await after(r.ai_status === 'done' ? 'Reading ready.' : r.ai_status === 'off' ? (r.message || 'The automatic reading is not switched on.') : ''); };
 FORMS.taskPayout = async (f, v) => { await api('POST', '/tasks/payouts', { method: v.method, destination: v.destination }); await after('Payout requested. Cupel pays within 7 days.'); };
 
 // the owner: tasks written like benchmark tasks, reviews, payouts, budget
@@ -1195,7 +1197,7 @@ ADMIN.people = async () => {
       '<button class="btn sm quiet" data-act="role" data-user="' + esc(p.id) + '" data-role="reviewer" data-action="' + (isRev ? 'revoke' : 'grant') + '">' + (isRev ? 'Remove reviewer' : 'Make reviewer') + '</button>' +
       '<button class="btn sm quiet" data-act="role" data-user="' + esc(p.id) + '" data-role="admin" data-action="' + (isAdm ? 'revoke' : 'grant') + '"' + (isAdm ? '' : ' data-confirm="Give ' + esc(p.full_name) + ' full administrator access?"') + '>' + (isAdm ? 'Remove admin' : 'Make admin') + '</button></div></td>' +
       '<td>' + (p.expert_status ? stamp(p.expert_status) + '<div>' + esc(p.headline) + '</div>' + (p.links || []).map((l) => '<div><a href="' + esc(l) + '" rel="noopener noreferrer" target="_blank" style="font-size:13.5px">' + esc(l) + '</a></div>').join('') + (p.hours_per_week != null ? '<div class="muted" style="font-size:13.5px">' + esc(p.hours_per_week) + ' hours a week</div>' : '') : '<span class="muted">not applied</span>') +
-      p.passports.map((x) => '<div>' + verifyLink(x.code) + ' ' + stamp(x.status) + '</div>').join('') + '</td>' +
+      p.passports.map((x) => '<div>' + verifyLink(x.code) + ' ' + stamp(x.status) + passportStatusForm(x) + '</div>').join('') + '</td>' +
       '<td>' + (p.expert_status ? '<form data-form="assign" data-expert="' + esc(p.id) + '"><select name="template" aria-label="Assessment">' + tpl + '</select><input type="date" name="due" aria-label="Due date" style="margin-top:6px"><p class="err" role="alert"></p><button class="btn sm" type="submit" style="margin-top:6px">Assign assessment</button></form>' : '') + '</td></tr>';
   }).join('');
   return '<div class="head"><div><h1>People</h1><p>Roles, applications and passports. Reviewers you appoint here can then be assigned to submissions.</p></div></div><div class="tblwrap"><table class="tbl"><thead><tr><th>Person</th><th>Roles</th><th>Expert</th><th>Assess</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
@@ -1230,6 +1232,14 @@ ADMIN.assessments = async () => {
 };
 FORMS.reviewers = async (f, v) => { await api('POST', '/admin/assignments/' + f.dataset.id + '/reviewers', { reviewer_1: v.r1, reviewer_2: v.r2 }); await after('Reviewers assigned.'); };
 FORMS.adjudicate = async (f, v) => { const scores = {}; for (const [k, val] of Object.entries(v)) if (k.startsWith('s:')) scores[k.slice(2)] = Number(val); await api('POST', '/admin/assignments/' + f.dataset.id + '/adjudicate', { scores, notes: v.notes }); await after('Adjudication recorded.'); };
+// 2.5.2: suspend, reinstate or revoke any passport (assessment or starter) from People, with a reason the audit log keeps
+function passportStatusForm(x) {
+  if (!x.code || x.status === 'revoked' || String(x.code).startsWith('CPA-')) return '';
+  const next = x.status === 'active' ? [['suspended', 'Suspend'], ['revoked', 'Revoke']] : [['active', 'Reinstate'], ['revoked', 'Revoke']];
+  return '<details class="pstat"><summary style="font-size:13.5px">Change status</summary><form data-form="passportStatus" data-code="' + esc(x.code) + '" class="inline"><label class="fld" style="flex:0 0 150px">New status<select name="status">' +
+    next.map((n) => opt(n[0], n[1])).join('') + '</select></label><label class="fld">Reason (kept in the audit log)<input type="text" name="reason" required minlength="10" maxlength="1000" placeholder="For example: AI-generated work on task S-0012, second case"></label>' +
+    '<button class="btn sm" type="submit" data-confirm="Change this passport? Paid work in its field opens or closes for this person at once, and the public verification page shows the new status.">Save</button><p class="err" role="alert" style="flex-basis:100%"></p></form></details>';
+}
 FORMS.passportStatus = async (f, v) => { await api('POST', '/admin/passports/' + encodeURIComponent(f.dataset.code) + '/status', { status: v.status, reason: v.reason }); await after('Passport updated.'); };
 ACTS.decide = async (d) => { const r = await api('POST', '/admin/assignments/' + d.id + '/decide'); await after('Decision recorded: ' + (r.outcome === 'pass' ? 'pass' : 'not passed') + '.'); };
 ACTS.passport = async (d) => { const r = await api('POST', '/admin/assignments/' + d.id + '/passport'); await after('Passport ' + r.code + ' issued.'); };
@@ -1607,11 +1617,25 @@ VIEWS.order = async (id) => {
   if (o.refund_owed_cents || (o.refunds || []).length) html += '<div class="notice">' + (o.refund_owed_cents ? money(o.refund_owed_cents, 'USD') + ' is owed back to you for cancelled items; Cupel refunds it through PayPal. ' : '') + (o.refunds || []).map((r) => money(r.amount_cents, 'USD') + ' refunded ' + fmtDate(r.recorded_at) + ' (' + esc(r.reference) + ')').join('; ') + '</div>';
   if (o.status !== 'draft' && o.status !== 'returned') html += '<details><summary>The request as written</summary>' + specHtml(o) + '</details>';
   if (o.attachment) html += '<p><button class="btn sm" data-act="workDownload" data-kind="brief" data-id="' + esc(o.id) + '">Download ' + esc(o.attachment.name) + '</button> <span class="muted" style="font-size:14px">the input file you attached</span></p>';
+  html += aiChecksHtml(o, owner);
   if (o.status !== 'draft') html += noteForm(o, false);
   html += eventsHtml(o, false);
   if (owner && ['draft', 'requested', 'returned', 'quoted', 'awaiting_payment'].includes(o.status)) html += '<details><summary>Cancel this work</summary><form data-form="workCancel" data-id="' + esc(o.id) + '" class="inline"><label class="fld">Reason<input type="text" name="reason" required minlength="5" maxlength="300"></label><button class="btn" type="submit" data-confirm="Cancel this work? Any unpaid invoice is voided.">Cancel the work</button><p class="err" role="alert" style="flex-basis:100%"></p></form></details>';
   main('<div class="wrap">' + html + '</div>');
 };
+// 2.5.2: AI checks on an order are off unless an owner allows them
+function aiChecksHtml(o, owner) {
+  if (o.status === 'closed') return '';
+  const on = Boolean(o.ai_checks_ok);
+  return '<div class="slip ' + (on ? 'st-info' : '') + '" id="aichecks"><div class="slip-h"><div><h3>AI checks: ' + (on ? 'allowed' : 'off') + '</h3><p>' +
+    (on ? 'Cupel may use Anthropic\'s Claude, through its API, to check the work on this order against your requirements. Cupel still reviews every item by hand, and nothing an AI writes is delivered to you.'
+        : 'Cupel checks the work on this order by hand. Your task text and the experts\' work are not sent to any AI service.') +
+    ' <a href="/ai-policy" target="_blank" rel="noopener">AI-use policy</a></p></div></div>' +
+    (owner ? '<div class="actions"><button class="btn sm' + (on ? ' quiet' : '') + '" data-act="workAiChecks" data-id="' + esc(o.id) + '" data-on="' + (on ? '0' : '1') + '"' +
+        (on ? '' : ' data-confirm="Allow AI checks on this order? Cupel may then send your task text and the experts\' work to Anthropic\'s API to check it. You can switch this off at any time."') + '>' + (on ? 'Switch AI checks off' : 'Allow AI checks') + '</button></div>'
+      : '<p class="muted" style="font-size:14px">An owner of the business can change this.</p>') + '</div>';
+}
+ACTS.workAiChecks = async (d) => { await api('POST', '/business/orders/' + d.id + '/ai-checks', { on: d.on === '1' }); await after(d.on === '1' ? 'AI checks allowed on this order.' : 'AI checks switched off. Cupel checks this work by hand.'); };
 ACTS.workSubmit = async (d) => { await api('POST', '/business/orders/' + d.id + '/submit'); notifyCupel('Work sent for review', S.bizName, { id: d.id, title: document.querySelector('h1') ? document.querySelector('h1').textContent : '' }); await after('Sent to Cupel. Cupel replies within one working day.'); };
 ACTS.workWithdraw = async (d) => { await api('POST', '/business/orders/' + d.id + '/withdraw'); await after('Taken back. Edit it and send it again.'); };
 ACTS.workQuote = async (d) => { const r = await api('POST', '/business/quotes/' + d.id + '/decision', { accept: true }); notifyCupel('Quote accepted, invoice ' + r.invoice, S.bizName, null); await after('Quote accepted. Invoice ' + r.invoice + ' is ready to pay.'); };
@@ -1643,7 +1667,7 @@ ADMIN.work = async () => {
     '<div><dt>Appeals to decide</dt><dd class="num">' + esc(c.appeals || 0) + '</dd></div><div><dt>Reminders to send</dt><dd class="num">' + esc(c.reminders || 0) + '</dd></div></dl>' +
     '<details><summary>Fee: ' + esc(w.fee_pct) + '% of expert pay</summary><form data-form="workFee" class="inline"><label class="fld">Cupel fee, percent of expert pay<input type="number" name="pct" min="0" max="100" value="' + esc(w.fee_pct) + '" required></label><button class="btn" type="submit">Save</button><p class="err" role="alert" style="flex-basis:100%"></p></form><p class="muted" style="font-size:14px">Applies to quotes sent from now on.</p></details>';
   const head = (o) => '<div class="slip-h"><div><h3>' + esc(o.title) + ' <span class="muted" style="font-size:14px;font-weight:500">' + esc(kindName(o.kind)) + '</span></h3><p>' + esc(o.org) + (o.business ? ' (' + esc(o.business.country) + (o.business.website ? ', ' + esc(o.business.website.replace(/^https?:\/\//, '')) : '') + ', invoices to ' + esc(o.business.billing_email) + ')' : '') +
-    ' · ' + esc(o.domain || '') + (o.confidential ? ' · confidential' : '') + (o.wanted_by ? ' · wanted by ' + dayText(o.wanted_by) : '') + (o.budget_cents ? ' · budget ' + money(o.budget_cents, 'USD') : '') + (o.submitted_at ? ' · sent ' + fmtTime(o.submitted_at) : '') + '</p></div>' + wStamp(W_STATE, o.status) + '</div>';
+    ' · ' + esc(o.domain || '') + (o.confidential ? ' · confidential' : '') + ' · AI checks ' + (o.ai_checks_ok ? 'allowed' : 'off') + (o.wanted_by ? ' · wanted by ' + dayText(o.wanted_by) : '') + (o.budget_cents ? ' · budget ' + money(o.budget_cents, 'USD') : '') + (o.submitted_at ? ' · sent ' + fmtTime(o.submitted_at) : '') + '</p></div>' + wStamp(W_STATE, o.status) + '</div>';
   const draftTask = (i) => { const t = byId[i.task_id]; return '<div class="slip"><div class="slip-h"><div><h3>' + esc(i.title) + ' <span class="muted code" style="font-size:14px">' + esc(i.code) + '</span></h3><p>Expert pay ' + money(i.pay_cents, 'USD') + ' + fee = ' + money(Math.round(i.pay_cents * (1 + w.fee_pct / 100)), 'USD') + ' · ' + esc(i.hours_allowed) + ' hours</p></div>' + tStamp('draft') + '</div>' +
     (t ? '<details><summary>Edit the task the expert will see</summary>' + taskForm(t, doms, projects) + '</details>' : '') + '</div>'; };
   const review = (o) => {

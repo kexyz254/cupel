@@ -3,7 +3,7 @@
 window.CUPEL_BANK = {
   version: '1.0',
   policy: {
-    ai: 'Use the references and tools you would use at work: documentation, papers, compilers, solvers, calculators. Do not paste these materials into an AI assistant, and do not submit AI-written text. Every submission is followed by a short live call where you walk us through your choices.',
+    ai: 'Use the references and tools you would use at work: documentation, papers, compilers, solvers, calculators. Do not paste these materials into an AI assistant, and do not submit AI-written text. Every submission is followed by a short live call where you walk us through your choices. The full rules are in the AI-use policy at getcupel.com/ai-policy.',
     nda: 'Do not include anything from client, employer or platform work that you are bound to keep confidential. Build everything from scratch for this assessment.',
     privacy: 'We use your submission only to assess you. Reviewers see a submission code, not your name.'
   },
