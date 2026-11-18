@@ -240,3 +240,7 @@ details.terms h4{margin:12px 0 2px;font-size:15px}details.terms p{font-size:14.5
 .sprog{margin:10px 0}.sprog-h{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:15px}
 .sprog .bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:4px}.sprog .bar span{display:block;height:100%;background:var(--ok)}
 .fieldh{margin:18px 0 6px;font-size:17px}
+.btn[data-locked]{cursor:not-allowed}
+.subhint{font-size:13.5px;margin:8px 0 0}
+form[data-form="submitTask"] .seg{max-width:460px}
+form[data-form="submitTask"] .fld .code{font-weight:700}
