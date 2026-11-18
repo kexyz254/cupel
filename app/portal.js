@@ -262,7 +262,7 @@ async function renderVerify() {
           : '<dl class="facts"><div><dt>Domain</dt><dd>' + esc(p.domain) + '</dd></div>' + (p.specialisation ? '<div><dt>Specialisation</dt><dd>' + esc(p.specialisation) + '</dd></div>' : '') + '<div><dt>Level</dt><dd>' + esc(p.level === 'senior' ? 'Senior' : 'Verified') + '</dd></div><div><dt>Issued</dt><dd>' + fmtDate(p.issued_at) + '</dd></div><div><dt>Expires</dt><dd>' + fmtDate(p.expires_at) + '</dd></div>' +
             (p.tasks_accepted ? '<div><dt>Paid tasks in this field</dt><dd>' + esc(p.tasks_accepted) + ' accepted, average score ' + esc(p.task_avg_score) + ' of 5</dd></div>' : '') + '</dl>' +
             (p.basis === 'starter_tasks' ? '<section><p class="muted" style="font-size:14.5px">Earned through reviewed work: ' + esc(p.starter_tasks) + ' starter tasks in this field, each written to a published standard and accepted by Cupel, average score ' + esc(p.starter_avg_score) + ' of 5. Cupel verifies skills in this domain; it does not verify professional licences.</p></section>'
-              : '<section><p class="muted" style="font-size:14.5px">Issued after a written assessment scored by two independent reviewers against a published rubric. Cupel verifies skills in this domain; it does not verify professional licences.</p></section>')) +
+              : '<section><p class="muted" style="font-size:14.5px">Issued after a written assessment graded against a published rubric and a hidden answer key, with every decision audited by Cupel. Cupel verifies skills in this domain; it does not verify professional licences.</p></section>')) +
         (live ? '' : '<section><p class="err">This passport is not currently valid.</p></section>') + '</div>';
     } catch (e) { body = '<div class="empty" style="margin-top:22px">' + esc(e.message) + '</div>'; }
   }
@@ -292,7 +292,7 @@ VIEWS.overview = async () => {
   if (me.tasks && me.tasks.live) todo.push(['act', 'You hold a task', 'Hand in your work before the time runs out, or follow its review.', '#tasks', 'Open my task']);
   else if (!me.passports.some((p) => p.status === 'active')) todo.push(['info', 'Start with free starter tasks', 'Real tasks written to the same standard as paid work. Three accepted in a field earn you a passport, and paid work in that field opens.', '#tasks', 'See starter tasks']);
   if (me.passports.some((p) => p.status === 'active') && !(me.tasks && me.tasks.live)) todo.push(['info', 'Expert work is open to you', 'Tasks in your field, specified like benchmark tasks and reviewed by Cupel. Accepted work is paid and recorded on your passport.', '#tasks', 'See open work']);
-  if (!me.expert) todo.push(['info', 'Get verified', 'Choose one of 12 assessments, specialist or generalist. Preflight, write, run the checks, submit; two reviewers score it without seeing your name. A pass earns a passport clients can check.', '#expert', 'Choose an assessment']);
+  if (!me.expert) todo.push(['info', 'Get verified', 'Choose one of 12 assessments, specialist or generalist. Preflight, write, run the checks, submit; Claude grades it against the rubric and answer key, and Cupel audits every decision. A pass earns a passport clients can check.', '#expert', 'Choose an assessment']);
   const due = me.business_due || {};
   if (due.deliveries) todo.unshift(['act', due.deliveries + (due.deliveries === 1 ? ' delivery is' : ' deliveries are') + ' waiting for your review', 'The first is accepted automatically ' + autoText(due.soonest) + ' unless you accept it or ask for a revision.', '#client', 'Review now']);
   if (me.business_actions && !due.deliveries) todo.unshift(['act', me.business_actions + ' business item(s) need you', 'A quote to decide, an invoice to pay, or a request Cupel returned with notes.', '#client', 'Open Business']);
@@ -355,7 +355,7 @@ VIEWS.expert = async () => {
   const [list, cat] = await Promise.all([me.expert ? api('GET', '/expert/assignments') : Promise.resolve([]), catalog()]);
   const busy = list.some((a) => a.status === 'assigned');
   const e = me.expert;
-  const intro = '<div class="head"><div><h1>Assessments</h1><p>' + (e ? stamp(e.status) + ' ' + esc(e.headline) : 'Cupel verifies people on written work, not CVs. Choose an assessment: preflight, write, run the checks, submit. Two reviewers score it without seeing your name; a pass earns a passport.') + '</p></div></div>';
+  const intro = '<div class="head"><div><h1>Assessments</h1><p>' + (e ? stamp(e.status) + ' ' + esc(e.headline) : 'Cupel verifies people on written work, not CVs. Choose an assessment: preflight, write, run the checks, submit. Claude grades it against the rubric and answer key, and Cupel audits every decision; a pass earns a passport.') + '</p></div></div>';
   main('<div class="wrap">' + intro + (list.length ? list.map(assignmentSlip).join('') : '') +
     '<h2>' + (list.length ? 'Start another assessment' : 'Choose an assessment') + '</h2>' + catalogHtml(cat, busy) +
     (e ? '<details style="margin-top:28px"><summary>Your profile details</summary><div class="slip">' + appForm(e) + '</div></details>'
@@ -368,7 +368,17 @@ VIEWS.expert = async () => {
     if (src) for (const [k, val] of Object.entries(src)) { const el = f.querySelector('[name="' + k + '"]'); if (el && !el.value && typeof val === 'string') el.value = val; }
     const n = f.querySelector('.draftnote'); if (n && server) n.textContent = 'Draft saved to your account ' + fmtTime(server.updated_at) + '.';
   }
+  for (const el of document.querySelectorAll('[data-result]')) loadResult(el);
 };
+// 2.6: the grader's scores and feedback under a decided assessment
+async function loadResult(el) {
+  let r = null; try { r = await api('GET', '/expert/assignments/' + el.dataset.result + '/result'); } catch (e) { return; }
+  if (!r || !r.rubric) return;
+  const rows = r.rubric.map((c) => '<tr><td>' + esc(c.name) + '</td><td class="num">' + esc(c.weight) + '%</td><td class="num">' + (r.scores && r.scores[c.id] !== undefined ? esc(r.scores[c.id]) + ' of 4' : '-') + '</td></tr>').join('');
+  el.innerHTML = (r.scores ? '<div class="tblwrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>Criterion</th><th>Weight</th><th>Score</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '') +
+    (r.feedback ? '<h3 style="margin-top:12px">Feedback</h3><p style="white-space:pre-wrap">' + esc(r.feedback) + '</p>' : '') +
+    (r.automatic ? '<p class="muted" style="font-size:14px">Graded by Claude against the rubric and Cupel\'s answer key; Cupel audits every decision and can change it within 14 days. To ask for a second look, write to Cupel through the <a href="/#contact">contact form</a> within 7 days.</p>' : '');
+}
 function assignmentSlip(a) {
   const b = a.brief || {}; const parts = b.parts || [];
   const head = '<div class="slip-h"><div><h3>' + esc(a.title) + '</h3><p>' + esc(a.domain) + ', version ' + esc(a.version) + (a.started_at ? '. Started ' + sinceText(a.started_at) : '') + (a.due_at ? '. Due ' + fmtDate(a.due_at) : '') + '</p></div>' + stamp(a.status) + '</div>';
@@ -396,9 +406,10 @@ function assignmentSlip(a) {
     state = '<dl class="facts"><div><dt>Outcome</dt><dd>' + stamp(a.decision.outcome) + '</dd></div><div><dt>Weighted score</dt><dd class="num">' + esc(Number(a.decision.weighted_score).toFixed(2)) + ' of 4</dd></div><div><dt>Decided</dt><dd>' + fmtDate(a.decision.decided_at) + '</dd></div>' +
       (a.passport_code ? '<div><dt>Passport</dt><dd>' + verifyLink(a.passport_code) + '</dd></div>' : '') + '</dl>' +
       (a.decision.outcome === 'pass' && !a.passport_code ? '<p class="muted">Your passport is being issued.</p>' : '') +
-      (a.decision.outcome === 'fail' ? '<p class="muted">This attempt did not pass. You can retake this assessment 90 days after the decision, and start a different one at any time.</p>' : '');
+      (a.decision.outcome === 'fail' ? '<p class="muted">This attempt did not pass. You can retake this assessment 90 days after the decision, and start a different one at any time.</p>' : '') +
+      '<div data-result="' + esc(a.id) + '"></div>';
   } else {
-    state = '<p>Submitted ' + fmtDate(a.submission && a.submission.submitted_at) + '. Two reviewers score it independently against the rubric. You will see the decision here.</p>';
+    state = '<p data-grading="' + esc(a.id) + '">Submitted ' + fmtDate(a.submission && a.submission.submitted_at) + '. It is graded against the rubric and Cupel\'s answer key, and Cupel audits every decision. You will see the result and feedback here.</p>';
   }
   return '<div class="slip ' + slipCls(a.decision ? a.decision.outcome : a.status) + '">' + head + '<section>' + state + ck + answers + rubric + '</section></div>';
 }
@@ -419,15 +430,28 @@ ACTS.runChecks = async (d) => {
   box.innerHTML = checksHtml(r, 'Automated checks'); box.scrollIntoView({ block: 'nearest' });
 };
 FORMS.submitAssessment = async (f, v) => {
-  const { answers, links } = formAnswers(f);
+  const { answers, links } = formAnswers(f); let res = null;
   try {
-    await api('POST', '/expert/assignments/' + f.dataset.id + '/submit', { answers, links, declarations: { own_work: v.own_work === 'on', no_confidential: v.no_confidential === 'on' } });
+    res = await api('POST', '/expert/assignments/' + f.dataset.id + '/submit', { answers, links, declarations: { own_work: v.own_work === 'on', no_confidential: v.no_confidential === 'on' } });
   } catch (e) {
     if (e.checks) { const box = document.getElementById('checks-' + f.dataset.id); if (box) { box.innerHTML = checksHtml(e.checks, 'Automated checks'); box.scrollIntoView({ block: 'nearest' }); } }
     throw e;
   }
   store.del('cupel.draft.' + f.dataset.id);
-  await after('Assessment submitted. Two reviewers will score it.');
+  if (res && res.auto && res.auto.decision === 'queued') {
+    const box = document.getElementById('checks-' + f.dataset.id);
+    if (box) { box.innerHTML = '<div class="notice"><b>Submitted. Claude is grading your assessment</b> against the rubric and Cupel\'s answer key. This usually takes a few minutes; you can leave this page and the result will be here.</div>'; box.scrollIntoView({ block: 'nearest' }); }
+    await kickReviewQueue();
+    let q = null;
+    for (let i = 0; i < 40; i++) {
+      try { q = await api('GET', '/expert/assignments/' + f.dataset.id + '/grading'); } catch (e) { q = null; }
+      if (q && (q.decided || q.state === 'skipped' || (q.state === 'failed' && q.attempts >= 4))) break;
+      await new Promise((ok) => setTimeout(ok, 5000));
+    }
+    await after(q && q.decided ? 'Assessment graded: your result and feedback are below.' : 'Assessment submitted. Claude is still grading it; the result will appear here.');
+    return;
+  }
+  await after('Assessment submitted. You will see the result here.');
 };
 // drafts go to the account a few seconds after typing stops (and stay on this device as a backup)
 const draftT = {};
@@ -460,7 +484,7 @@ VIEWS.start = async (code) => {
       '<h3>The parts</h3><ol>' + (b.parts || []).map((p) => '<li><b>' + esc(p.title.replace(/^Part \d+\.\s*/, '')) + '</b>, about ' + esc(p.minutes) + ' minutes. <span class="muted">' + esc(p.prompt.split('. ')[0]) + '.</span></li>').join('') + '</ol>' +
       ((b.good || []).length ? '<h3>What good work looks like</h3><ul>' + b.good.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : '') +
       '<h3>How it is scored</h3><ul>' + (t.rubric || []).map((c) => '<li>' + esc(c.name) + ', ' + esc(c.weight) + '%' + (c.objective ? ' (must reach 2 of 4)' : '') + '</li>').join('') + '</ul>' +
-      '<p class="muted">Two reviewers score each criterion from 0 to 4 against written anchors, without seeing your name. A weighted score of ' + esc((t.pass_rules && t.pass_rules.verified_min) || 2.6) + ' passes; ' + esc((t.pass_rules && t.pass_rules.senior_min) || 3.2) + ' earns a senior passport. Before you submit, automated checks look for empty parts, missing labelled sections, unusable links and pasted material.</p>';
+      '<p class="muted">Each criterion is scored from 0 to 4 against written anchors: Claude grades it against Cupel\'s answer key and model answers, a close call gets a second, independent grading, and Cupel audits every decision. A weighted score of ' + esc((t.pass_rules && t.pass_rules.verified_min) || 2.6) + ' passes; ' + esc((t.pass_rules && t.pass_rules.senior_min) || 3.2) + ' earns a senior passport. Before you submit, automated checks look for empty parts, missing labelled sections, unusable links and pasted material.</p>';
   } else if (st === 1) {
     body = '<form data-form="pfStep" id="pfForm"><div class="grid"><label class="fld wide">Your field, in a few words<input type="text" name="headline" maxlength="300" required value="' + esc(S.pf.data.headline) + '" placeholder="For example: careful generalist, or numerical methods for fluid dynamics"></label>' +
       '<label class="fld">Links to your work (optional)<textarea name="links" placeholder="One https link per line">' + esc(S.pf.data.links) + '</textarea></label><label class="fld">Hours a week you could give<input type="number" name="hours" min="0" max="80" value="' + esc(S.pf.data.hours) + '"></label></div><p class="err" role="alert"></p></form>';
@@ -1234,7 +1258,7 @@ ADMIN.people = async () => {
 ACTS.role = async (d) => { await api('POST', '/admin/roles', { user_id: d.user, role: d.role, action: d.action }); await after('Role updated.'); };
 FORMS.assign = async (f, v) => { await api('POST', '/admin/assignments', { expert_id: f.dataset.expert, template_id: v.template, due_at: v.due ? new Date(v.due + 'T23:59:00').toISOString() : null }); await after('Assessment assigned.'); };
 ADMIN.assessments = async () => {
-  const [list, people] = await Promise.all([api('GET', '/admin/assignments'), api('GET', '/admin/people')]);
+  const [list, people, G] = await Promise.all([api('GET', '/admin/assignments'), api('GET', '/admin/people'), api('GET', '/admin/assessment-gradings').catch(() => null)]);
   const reviewers = people.filter((p) => p.roles.includes('reviewer'));
   const slips = list.map((a) => {
     const crit = a.rubric || [];
@@ -1251,13 +1275,16 @@ ADMIN.assessments = async () => {
     const decide = a.status === 'under_review' && ag && ag.complete && (!ag.needs_adjudication || a.adjudication) ? '<div class="actions"><button class="btn seal" data-act="decide" data-id="' + esc(a.id) + '" data-confirm="Record the decision from these scores?">Record decision</button></div>' : '';
     const issue = a.decision && a.decision.outcome === 'pass' && !a.passport_code ? '<div class="actions"><button class="btn seal" data-act="passport" data-id="' + esc(a.id) + '" data-confirm="Issue the passport?">Issue passport</button></div>' : '';
     const pstat = a.passport_code ? '<form data-form="passportStatus" data-code="' + esc(a.passport_code) + '" class="inline"><label class="fld" style="flex:0 0 160px">Passport status<select name="status">' + opt('active', 'Active') + opt('suspended', 'Suspended') + opt('revoked', 'Revoked') + '</select></label><label class="fld">Reason<input type="text" name="reason" required minlength="10"></label><button class="btn" type="submit" data-confirm="Change this passport\'s status? Clients checking the code see it at once.">Change status</button><p class="err" role="alert" style="flex-basis:100%"></p></form>' : '';
-    return '<div class="slip ' + slipCls(a.decision ? a.decision.outcome : a.status) + '"><div class="slip-h"><div><h3>' + esc(a.expert_name) + ': ' + esc(a.title) + '</h3><p>Submission ' + short(a.id) + ', assigned ' + fmtDate(a.assigned_at) + (a.submitted_at ? ', submitted ' + fmtDate(a.submitted_at) : '') + '</p></div>' + stamp(a.status) + '</div>' +
+    return '<div class="slip ' + slipCls(a.decision ? a.decision.outcome : a.status) + '" data-asg="' + esc(a.id) + '"><div class="slip-h"><div><h3>' + esc(a.expert_name) + ': ' + esc(a.title) + '</h3><p>Submission ' + short(a.id) + ', assigned ' + fmtDate(a.assigned_at) + (a.submitted_at ? ', submitted ' + fmtDate(a.submitted_at) : '') + '</p></div>' + stamp(a.status) + '</div>' +
       '<p class="muted" style="font-size:14px">' + (a.origin === 'self' ? 'Started by the candidate' : 'Set by an administrator') + (a.preflight_done ? ', preflight confirmed' : ', preflight not yet confirmed') + (a.checks && a.checks.flags ? ', ' + a.checks.flags.length + ' check flag(s)' : '') + (a.hint && a.hint.found !== undefined ? ', key hint ' + a.hint.found + ' of ' + a.hint.of + ' (suggests ' + a.hint.suggested + ')' : '') + '.</p>' +
       (a.answers ? '<details><summary>Answers</summary>' + Object.entries(a.answers).map(([k, val]) => '<h3 style="margin-top:10px">' + esc(k) + '</h3><div class="answer">' + esc(val) + '</div>').join('') + checksHtml(a.checks, 'Automated checks') + hintHtml(a.hint) + '</details>' : '') +
       (reviews || pickers || ag ? '<section>' + pickers + reviews + agreementHtml(ag) + (a.adjudication ? '<div class="notice">Adjudicated ' + fmtDate(a.adjudication.decided_at) + ': ' + esc(a.adjudication.notes) + '</div>' : '') + adj + decide + '</section>' : '') +
-      (a.decision ? '<section><dl class="facts"><div><dt>Decision</dt><dd>' + stamp(a.decision.outcome) + '</dd></div><div><dt>Weighted score</dt><dd class="num">' + Number(a.decision.weighted_score).toFixed(3) + '</dd></div><div><dt>Passport</dt><dd>' + (a.passport_code ? verifyLink(a.passport_code) : 'none') + '</dd></div></dl>' + issue + pstat + '</section>' : '') + '</div>';
+      (a.decision ? '<section><dl class="facts"><div><dt>Decision</dt><dd>' + stamp(a.decision.outcome) + '</dd></div><div><dt>Weighted score</dt><dd class="num">' + Number(a.decision.weighted_score).toFixed(3) + '</dd></div><div><dt>Passport</dt><dd>' + (a.passport_code ? verifyLink(a.passport_code) : 'none') + '</dd></div></dl>' + issue + pstat + '</section>' : '') + gradingPanel(a.id, G) + '</div>';
   }).join('');
-  return '<div class="head"><div><h1>Assessments</h1><p>Two independent reviews, adjudication when they disagree, then a decision and passport. Each step is checked in the database and written to the audit log.</p></div></div>' + (slips || empty('No assessments assigned yet. Assign one from the People tab.'));
+  const on = G && G.on;
+  const sw = G ? '<div class="notice" style="margin-bottom:14px"><b>Automatic grading: ' + (on ? 'on' : 'off') + '.</b> ' + (on ? 'Claude grades every submission against the rubric and the answer key, decides, and issues the passport on a pass. You audit: overturn any decision within 14 days.' : 'Submissions wait for two reviewers, as before.') +
+    (G.ai ? '' : ' <span class="err">The Anthropic key is not set, so nothing is graded automatically.</span>') + ' <button class="btn sm quiet" data-act="assessAuto" data-on="' + (on ? 'false' : 'true') + '" data-confirm="' + (on ? 'Switch automatic grading off? New submissions will wait for reviewers.' : 'Switch automatic grading on? Claude decides new submissions.') + '">' + (on ? 'Switch off' : 'Switch on') + '</button></div>' : '';
+  return '<div class="head"><div><h1>Assessments</h1><p>' + (on ? 'Graded and decided by Claude against the rubric and answer key; you audit and can overturn within 14 days.' : 'Two independent reviews, adjudication when they disagree, then a decision and passport.') + ' Each step is checked in the database and written to the audit log.</p></div></div>' + sw + (slips || empty('No assessments assigned yet. Assign one from the People tab.'));
 };
 FORMS.reviewers = async (f, v) => { await api('POST', '/admin/assignments/' + f.dataset.id + '/reviewers', { reviewer_1: v.r1, reviewer_2: v.r2 }); await after('Reviewers assigned.'); };
 FORMS.adjudicate = async (f, v) => { const scores = {}; for (const [k, val] of Object.entries(v)) if (k.startsWith('s:')) scores[k.slice(2)] = Number(val); await api('POST', '/admin/assignments/' + f.dataset.id + '/adjudicate', { scores, notes: v.notes }); await after('Adjudication recorded.'); };
@@ -1269,6 +1296,23 @@ function passportStatusForm(x) {
     next.map((n) => opt(n[0], n[1])).join('') + '</select></label><label class="fld">Reason (kept in the audit log)<input type="text" name="reason" required minlength="10" maxlength="1000" placeholder="For example: AI-generated work on task S-0012, second case"></label>' +
     '<button class="btn sm" type="submit" data-confirm="Change this passport? Paid work in its field opens or closes for this person at once, and the public verification page shows the new status.">Save</button><p class="err" role="alert" style="flex-basis:100%"></p></form></details>';
 }
+// 2.6: the automatic grading panel under each assessment (filled after the tab renders)
+function gradingPanel(aid, G) {
+  const g = G && G.gradings && G.gradings[aid]; const q = G && G.queue && G.queue[aid];
+  if (!g) {
+    if (q) return '<div class="notice" style="margin-top:10px">' + (q.state === 'failed' ? '<b>Automatic grading failed</b> (' + esc(q.attempts) + ' of 4 tries' + (q.error ? ': ' + esc(q.error) : '') + '). ' + (q.attempts < 4 ? 'It is tried again within 5 minutes.' : '') + ' <button class="btn sm" data-act="gradeNow" data-id="' + esc(aid) + '">Queue it again</button>' : '<b>Claude is grading it now</b> (' + esc(q.state) + ').') + '</div>';
+    return '';
+  }
+  const crit = Object.entries(g.scores || {}).map(([k, x]) => '<tr><td>' + esc(k) + '</td><td class="num">' + esc(x) + '</td><td>' + esc((g.notes || {})[k] || '') + '</td></tr>').join('');
+  return '<details open style="margin-top:12px"><summary><b>Claude\'s grading:</b> ' + stamp(g.outcome) + ' weighted ' + esc(Number(g.weighted_score).toFixed(3)) + ' · ' + esc(g.readings) + ' reading' + (g.readings > 1 ? 's (averaged)' : '') + ' · ' + esc(g.model || '') + ' · confidence ' + esc(g.confidence || '-') + (g.overturned_at ? ' · <b>overturned by you</b>' : '') + '</summary>' +
+    '<p>' + esc(g.summary || '') + '</p><p class="muted" style="font-size:14px">Planted defects found: ' + esc((g.found || []).join(', ') || 'none') + '. False claims: ' + esc((g.false_claims || []).length) + ((g.false_claims || []).length ? ' (' + g.false_claims.map((x) => esc(x.claim)).join('; ') + ')' : '') + '.' + (g.passport ? ' Passport ' + verifyLink(g.passport.code) + ' ' + stamp(g.passport.status) : '') + '</p>' +
+    '<div class="tblwrap"><table class="tbl"><thead><tr><th>Criterion</th><th>Score</th><th>Evidence</th></tr></thead><tbody>' + crit + '</tbody></table></div>' +
+    '<details><summary>Feedback the candidate sees</summary><p style="white-space:pre-wrap">' + esc(g.feedback || '') + '</p></details>' +
+    (g.can_overturn ? '<form data-form="overturnGrading" data-id="' + esc(aid) + '" class="inline" style="margin-top:8px"><label class="fld" style="flex:0 0 170px">Change the decision to<select name="outcome">' + (g.outcome === 'pass' ? opt('fail', 'Not passed (revoke the passport)') : opt('pass', 'Pass (issue the passport)')) + '</select></label><label class="fld">Reason the candidate will read<input type="text" name="reason" required minlength="15" maxlength="1000"></label><button class="btn sm" type="submit" data-confirm="Change this decision? The candidate is told why, and the passport follows.">Overturn</button><p class="err" role="alert" style="flex-basis:100%"></p></form>' : '<p class="muted" style="font-size:14px">Older than 14 days: no longer overturned here.</p>') + '</details>';
+}
+ACTS.assessAuto = async (d) => { await api('POST', '/admin/assessments/auto', { on: d.on === 'true' }); await after(d.on === 'true' ? 'Automatic grading is on.' : 'Automatic grading is off. New submissions wait for reviewers.'); };
+ACTS.gradeNow = async (d) => { const r = await api('POST', '/admin/assessments/' + d.id + '/grade'); if (r.decision === 'queued') await kickReviewQueue(); await after(r.decision === 'queued' ? 'Queued: Claude is grading it.' : 'This assessment cannot be queued (it was decided).'); };
+FORMS.overturnGrading = async (f, v) => { const r = await api('POST', '/admin/assessments/' + f.dataset.id + '/overturn', { outcome: v.outcome, reason: v.reason }); await after(r.outcome === 'pass' ? 'Changed to a pass. Passport ' + (r.passport || '') + ' is active.' : 'Changed to not passed. The passport is revoked.'); };
 FORMS.passportStatus = async (f, v) => { await api('POST', '/admin/passports/' + encodeURIComponent(f.dataset.code) + '/status', { status: v.status, reason: v.reason }); await after('Passport updated.'); };
 ACTS.decide = async (d) => { const r = await api('POST', '/admin/assignments/' + d.id + '/decide'); await after('Decision recorded: ' + (r.outcome === 'pass' ? 'pass' : 'not passed') + '.'); };
 ACTS.passport = async (d) => { const r = await api('POST', '/admin/assignments/' + d.id + '/passport'); await after('Passport ' + r.code + ' issued.'); };
