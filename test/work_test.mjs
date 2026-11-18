@@ -32,9 +32,11 @@ psql(['-d', DB, '-c', `do $$ declare tpl uuid; a uuid; begin select id into tpl 
   insert into app.passports(public_code, expert_id, domain_id, assignment_id, weighted_score, level, expires_at) values ('CP-WORKTEST01', '${expert.sub}', 'software-engineering', a, 3.4, 'verified', now() + interval '1 year'); end $$`]);
 
 // ===== the business account =====
-let res = await call(boss, 'POST', '/business', { name: 'Acme Evals', country: 'Kenya', billing_email: 'not an email' });
+let res = await call(boss, 'POST', '/business', { name: 'Acme Evals', country: 'Kenya', billing_email: 'ap@acme.test' });
+check('a business account needs the business terms accepted', res.status === 400 && /terms/.test(res.body.error), res.body);
+res = await call(boss, 'POST', '/business', { name: 'Acme Evals', country: 'Kenya', billing_email: 'not an email', terms_version: 'business-2026-11' });
 check('a business account needs a real billing email', res.status === 400 && /email/.test(res.body.error), res.body);
-res = await call(boss, 'POST', '/business', { name: 'Acme Evals', website: 'acme.test', country: 'Kenya', billing_email: 'ap@acme.test', about: 'We build agent evals.' });
+res = await call(boss, 'POST', '/business', { name: 'Acme Evals', website: 'acme.test', country: 'Kenya', billing_email: 'ap@acme.test', about: 'We build agent evals.', terms_version: 'business-2026-11' });
 const org = res.body.org_id;
 check('the owner opens a business account', ok(res) && org, res.body);
 res = await call(boss, 'POST', '/client/orgs/' + org + '/members', { email: 'eng@acme.test', role: 'member' });
@@ -206,5 +208,44 @@ check('the work is closed with the reason and the invoice voided', o.status === 
 res = await call(outsider, 'GET', '/admin/work');
 check('the work board is for Cupel only', res.status === 403, res.body);
 
-console.log(failed ? `${failed} FAILED, ${passed} passed` : `ALL 2.3 WORK TESTS PASSED (${passed})`);
+
+// ===== 2.3.1: notes, terms, appeals, the ledger =====
+res = await call(staff, 'POST', '/business/orders/' + order + '/notes', { text: 'Can the expert also cover +0530 offsets?' });
+check('a member writes a note to Cupel on the order', ok(res), res.body);
+res = await call(admin, 'POST', '/business/orders/' + order + '/notes', { text: 'Yes, within the same requirements.' });
+res = await call(boss, 'GET', '/client');
+o = res.body[0].work.orders.find((x) => x.id === order);
+check('both notes are in the order log, with who wrote them', o.events.filter((e) => e.kind === 'note').map((e) => e.actor).join() === 'cupel,business', o.events.slice(0, 3));
+res = await call(outsider, 'POST', '/business/orders/' + order + '/notes', { text: 'hello there' });
+check('an outsider cannot write on the order', res.status === 400 || res.status === 404, res.body);
+res = await call(boss, 'POST', '/business/deliveries/' + o.items[0].deliveries[0].id + '/appeal', { reason: 'x'.repeat(60), requirements: ['R1'] });
+check('a delivery the business accepted itself cannot be appealed', res.status === 400 && /appeal is for/.test(res.body.error), res.body);
+res = await call(boss, 'POST', '/business/' + org + '/terms', { version: 'business-2020-01' });
+check('old business terms cannot be accepted', res.status === 400 && /updated/.test(res.body.error), res.body);
+res = await call(boss, 'POST', '/business/' + org + '/terms', { version: 'business-2026-11' });
+check('the owner can accept the current business terms again', ok(res), res.body);
+res = await call(admin, 'GET', '/admin/work/ledger');
+check('the ledger lists the PayPal payment and totals', ok(res) && res.body.payments.some((x) => x.provider_ref === '8XY12345AB678') && res.body.totals.paid_in_cents >= 7200, res.body.totals);
+res = await call(staff, 'GET', '/admin/work/ledger');
+check('the ledger is for Cupel only', res.status === 403, res.body);
+
+// ===== 2.4: starter tasks through the API =====
+const learner = U(9, 'learner@cupel.test', 'Lerato Learner');
+await call(learner, 'GET', '/me');
+res = await call(learner, 'GET', '/tasks');
+const st = res.body.tasks.filter((x) => x.kind === 'starter');
+check('a new account sees nine free starter tasks it can take, with progress per field', st.length === 9 && st.every((x) => x.eligible && x.pay_cents === 0 && x.instructions) && res.body.starter.length === 3, res.body.starter);
+await call(learner, 'POST', '/tasks/terms', { version: 'tasks-2026-11b' });
+res = await call(learner, 'POST', '/tasks/' + st.find((x) => x.code === 'S-0001').id + '/claim');
+check('without a passport, the learner starts a starter task', ok(res) && res.body.claim_id, res.body);
+const lc = res.body.claim_id;
+res = await call(learner, 'POST', '/tasks/claims/' + lc + '/precheck', { file_name: 'w.zip', data_b64: makeZip([{ path: 'duration.py', data: 'x' }, { path: 'test_duration.py', data: 'y' }, { path: 'README.md', data: 'z' }]).toString('base64') });
+check('starter work gets the same full check, with 3 automatic readings', ok(res) && res.body.ready && res.body.checks_allowed === 3, res.body);
+res = await call(admin, 'POST', '/admin/tasks', { kind: 'starter', domain_id: 'data-science', title: 'Read a chart honestly', summary: 'Describe what a chart shows and what it does not.', instructions: 'Write three sentences on what the chart shows and two on what it cannot tell you.',
+  requirements: ['answer.md has five sentences in two parts'], deliverable: 'answer.md in a zip', required_files: ['answer.md'], rubric: ['Accurate reading | 60', 'Honest limits | 40'], level: 'basic', hours_allowed: 48, est_minutes: 30 });
+check('Cupel writes a new starter task without a price', ok(res) && res.body.id, res.body);
+res = await call(null, 'GET', '/tasks/public');
+check('the public numbers count starter tasks apart from paid work', ok(res) && res.body.starter_open === 9 && res.body.starter_fields.length === 3, res.body);
+
+console.log(failed ? `${failed} FAILED, ${passed} passed` : `ALL 2.3/2.4 WORK TESTS PASSED (${passed})`);
 process.exit(failed ? 1 : 0);

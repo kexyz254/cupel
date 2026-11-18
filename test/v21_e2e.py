@@ -113,7 +113,7 @@ try:
         client.goto(last_link('cal@lab.test', 'signup')); client.wait_for_selector('#tabs:not(.hide)', timeout=10000)
         client.evaluate("location.hash = '#client'"); settle(client)
         client.fill('form[data-form="createBusiness"] input[name="name"]', 'Lab Corp'); client.fill('form[data-form="createBusiness"] input[name="country"]', 'Kenya')
-        client.fill('form[data-form="createBusiness"] input[name="billing_email"]', 'ap@lab.test'); client.click('form[data-form="createBusiness"] button[type="submit"]'); settle(client)
+        client.fill('form[data-form="createBusiness"] input[name="billing_email"]', 'ap@lab.test'); client.check('form[data-form="createBusiness"] input[name="terms"]'); client.click('form[data-form="createBusiness"] button[type="submit"]'); settle(client)
         org_id = client.evaluate("fetch('/api/client', {headers: {Authorization: 'Bearer ' + JSON.parse(localStorage.getItem('cupel.session')).access_token}}).then(r => r.json()).then(j => j[0].id)")
         admin.evaluate("o => fetch('/api/admin/invoices', {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + JSON.parse(localStorage.getItem('cupel.session')).access_token}, body: JSON.stringify({org_id: o, number: 'INV-3001', amount_cents: 75000})}).then(r => r.status)", org_id)
         client.reload(); settle(client)
