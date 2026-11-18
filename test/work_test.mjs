@@ -77,8 +77,8 @@ const task = res.body.id;
 check('Cupel turns the spec into a draft task', ok(res) && task, res.body);
 res = await call(admin, 'GET', '/admin/tasks');
 let t = res.body.tasks.find((x) => x.id === task);
-check('the draft carries the spec, the confidential flag, the attachment as starter and a pay estimate from the budget', t && t.kind === 'project' && t.confidential && t.requirements.length === 3 && t.starter && t.starter.name === 'samples.csv' && t.pay_cents === 6600, t);
-res = await call(admin, 'PUT', '/admin/tasks/' + task, { ...t, rubric: t.rubric.map((c) => c.criterion + ' | ' + c.weight), requirements: t.requirements.map((r) => r.text), project_id: order, pay_cents: 6000, hours_allowed: 72, reviewer_notes: 'Run their samples.csv.' });
+check('the draft carries the spec, the confidential flag, the attachment as starter and a pay estimate from the budget', t && t.kind === 'project' && t.confidential && t.requirements.length === 3 && t.starter && t.starter.name === 'samples.csv' && t.pay_cents === 7000 && t.rate_cents === 3500 && t.est_minutes === 120, t);   // 2.6.2: the budget's expert share as hours at $35
+res = await call(admin, 'PUT', '/admin/tasks/' + task, { ...t, rubric: t.rubric.map((c) => c.criterion + ' | ' + c.weight), requirements: t.requirements.map((r) => r.text), project_id: order, rate_cents: 3600, est_minutes: 100, hours_allowed: 72, reviewer_notes: 'Run their samples.csv.' });
 check('Cupel edits the task (pay $60, 72 hours)', ok(res), res.body);
 res = await call(admin, 'POST', '/admin/tasks/' + task + '/status', { status: 'open' });
 check('it cannot be published before the business pays', res.status === 400 && /pays/.test(res.body.error), res.body);
@@ -108,7 +108,7 @@ check('the work is active and the item open to verified experts', o.status === '
 // ===== the expert =====
 res = await call(expert, 'POST', '/tasks/terms', { version: 'tasks-2026-11' });
 check('the old terms are refused', res.status === 400 && /updated/.test(res.body.error), res.body);
-await call(expert, 'POST', '/tasks/terms', { version: 'tasks-2026-11c' });
+await call(expert, 'POST', '/tasks/terms', { version: 'tasks-2026-11d' });
 res = await call(expert, 'GET', '/tasks');
 const card = res.body.tasks.find((x) => x.id === task);
 check('the expert sees confidential client work, without the business name', card && card.confidential && !JSON.stringify(res.body).includes('Acme'), card);
@@ -235,7 +235,7 @@ await call(learner, 'GET', '/me');
 res = await call(learner, 'GET', '/tasks');
 const st = res.body.tasks.filter((x) => x.kind === 'starter');
 check('a new account sees nine free starter tasks it can take, with progress per field', st.length === 9 && st.every((x) => x.eligible && x.pay_cents === 0 && x.instructions) && res.body.starter.length === 3, res.body.starter);
-await call(learner, 'POST', '/tasks/terms', { version: 'tasks-2026-11c' });
+await call(learner, 'POST', '/tasks/terms', { version: 'tasks-2026-11d' });
 res = await call(learner, 'POST', '/tasks/' + st.find((x) => x.code === 'S-0010').id + '/claim');
 check('without a passport, the learner starts a starter task', ok(res) && res.body.claim_id, res.body);
 const lc = res.body.claim_id;
@@ -281,8 +281,8 @@ check('the automatic decision is listed for Cupel with the learner and the task'
 // ===== 2.4.3: paid calibration work reviewed automatically (client work stays with Cupel) =====
 res = await call(admin, 'POST', '/admin/tasks', { kind: 'practice', domain_id: 'software-engineering', title: 'Clamp a number into a range', summary: 'Write clamp(x, lo, hi) with tests.',
   instructions: 'Write clamp(x, lo, hi) that returns x limited to [lo, hi] and raises ValueError when lo > hi.', requirements: ['clamp.py defines clamp(x, lo, hi)', 'test_clamp.py covers both edges and lo > hi'],
-  deliverable: 'clamp.py and test_clamp.py in a zip', required_files: ['clamp.py', 'test_clamp.py'], rubric: ['Correct | 60', 'Tests | 40'], level: 'basic', hours_allowed: 24, est_minutes: 30, pay_cents: 300 });
-check('Cupel writes a $3 calibration task', ok(res) && res.body.id, res.body);
+  deliverable: 'clamp.py and test_clamp.py in a zip', required_files: ['clamp.py', 'test_clamp.py'], rubric: ['Correct | 60', 'Tests | 40'], level: 'basic', hours_allowed: 24, est_minutes: 12 });
+check('Cupel writes a $5 calibration task ($25 an hour, 12 minutes)', ok(res) && res.body.id, res.body);
 const ct = res.body.id;
 await call(admin, 'POST', '/admin/tasks/' + ct + '/status', { status: 'open' });
 res = await call2(expert, 'POST', '/tasks/' + ct + '/claim');
@@ -298,17 +298,17 @@ check('2.5.3: the expert can follow their hand-in in the queue', ok(res) && res.
 qrun = await api2.runReviewQueue();
 check('a highly confident reading accepts paid calibration work and records the pay', qrun.done.length === 1 && qrun.done[0].decision === 'accepted', qrun);
 res = await call(expert, 'GET', '/tasks/mine');
-check('the expert sees the acceptance and $3.00 in their balance', ok(res) && res.body.summary.available_cents >= 300 && res.body.claims.find((c) => c.id === ec).status === 'accepted', res.body.summary);
+check('the expert sees the acceptance and $5.00 in their balance', ok(res) && res.body.summary.available_cents >= 500 && res.body.claims.find((c) => c.id === ec).status === 'accepted', res.body.summary);
 res = await call2(admin, 'GET', '/admin/tasks');
 const prow = ok(res) && res.body.auto_reviews.find((x) => x.task.code && x.kind === 'practice');
-check('Cupel sees the paid automatic decision with its pay, and both switches', prow && prow.decision === 'accepted' && prow.pay_cents === 300 && prow.pay.status === 'available' && res.body.paid_auto_review === true && res.body.starter_auto_review === true, prow);
+check('Cupel sees the paid automatic decision with its pay, and both switches', prow && prow.decision === 'accepted' && prow.pay_cents === 500 && prow.pay.status === 'available' && res.body.paid_auto_review === true && res.body.starter_auto_review === true, prow);
 const before = res.body.budget ? res.body.budget.earned_cents : null;
 res = await call2(admin, 'POST', '/admin/tasks/reviews/' + prow.review_id + '/overturn', { reason: 'The tests do not check either edge, which R2 asks for.' });
-check('Cupel can overturn it before payout: the $3.00 is cancelled', ok(res) && res.body.pay_cancelled_cents === 300, res.body);
+check('Cupel can overturn it before payout: the $5.00 is cancelled', ok(res) && res.body.pay_cancelled_cents === 500, res.body);
 res = await call(expert, 'GET', '/tasks/mine');
 check('the expert sees why and the pay is gone from their balance', ok(res) && /Overturned on review by Cupel: The tests do not check either edge/.test(res.body.claims.find((c) => c.id === ec).submissions[0].review.feedback) && res.body.summary.available_cents === 0, res.body.summary);
 res = await call2(admin, 'GET', '/admin/tasks');
-check('the task is open again and the budget no longer counts the cancelled pay', ok(res) && res.body.tasks.find((t) => t.id === ct).status === 'open' && (before === null || res.body.budget.earned_cents === before - 300), res.body.budget);
+check('the task is open again and the budget no longer counts the cancelled pay', ok(res) && res.body.tasks.find((t) => t.id === ct).status === 'open' && (before === null || res.body.budget.earned_cents === before - 500), res.body.budget);
 // a medium-confidence reading leaves paid work for Cupel
 const unsureReader = { configured: true, model: 'stand-in', async firstLook(input) { const r = await reader.firstLook(input); return { ...r, confidence: 'medium' }; } };
 const api3 = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: unsureReader, config: { adminEmails: ['admin@cupel.test'] }, log: quiet });
@@ -343,7 +343,7 @@ const solReader = { configured: true, model: 'stand-in', testModel: 'stand-in-st
 const api4 = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: solReader, config: { adminEmails: ['admin@cupel.test'] }, log: quiet });
 const call4 = async (user, method, path, body) => api4.handle({ method, path, user, rawBody: body === undefined ? '' : JSON.stringify(body) });
 const learner2 = U(31, 'learner25@cupel.test', 'Lerato Two');
-await call4(learner2, 'GET', '/me'); await call4(learner2, 'POST', '/tasks/terms', { version: 'tasks-2026-11c' });
+await call4(learner2, 'GET', '/me'); await call4(learner2, 'POST', '/tasks/terms', { version: 'tasks-2026-11d' });
 res = await call4(learner2, 'GET', '/tasks');
 const s11 = res.body.tasks.find((x) => x.code === 'S-0011');
 check('2.5: the pool never carries a hidden solution', ok(res) && s11 && !JSON.stringify(res.body).includes('HIDDEN SOLUTION') && !('solution' in s11), s11 && Object.keys(s11));
@@ -397,11 +397,11 @@ res = await call4(admin, 'PUT', '/admin/tasks/' + s11.id + '/solution', { soluti
 const after25 = await call4(admin, 'GET', '/admin/tasks/' + s11.id + '/solution');
 check('2.5: Cupel replaces a hidden solution; one-letter key values are dropped', ok(res) && after25.body.solution === 'A shorter replacement solution for S-0011.' && JSON.stringify(after25.body.key_values) === '["1.10.0"]', after25.body);
 res = await call4(admin, 'POST', '/admin/tasks', { kind: 'practice', domain_id: 'data-science', title: 'Six hours of careful work', summary: 'A long calibration task at the top rate.', instructions: 'Do the long careful work described here.',
-  requirements: ['answer.md exists'], deliverable: 'answer.md in a zip', required_files: ['answer.md'], rubric: ['All of it | 100'], level: 'expert', hours_allowed: 72, est_minutes: 360, pay_cents: 6000 });
-check('2.5: a calibration task can pay up to $60', ok(res) && res.body.id, res.body);
+  requirements: ['answer.md exists'], deliverable: 'answer.md in a zip', required_files: ['answer.md'], rubric: ['All of it | 100'], level: 'expert', hours_allowed: 72, est_minutes: 360 });
+check('2.6.2: a six-hour expert calibration task pays $420 ($70 an hour)', ok(res) && res.body.id, res.body);
 res = await call4(admin, 'POST', '/admin/tasks', { kind: 'practice', domain_id: 'data-science', title: 'Too much pay for calibration', summary: 'Over the cap.', instructions: 'Do the long careful work described here.',
-  requirements: ['answer.md exists'], deliverable: 'answer.md in a zip', required_files: ['answer.md'], rubric: ['All of it | 100'], level: 'expert', hours_allowed: 72, est_minutes: 360, pay_cents: 6100 });
-check('2.5: but not more', res.status === 400, res.body);
+  requirements: ['answer.md exists'], deliverable: 'answer.md in a zip', required_files: ['answer.md'], rubric: ['All of it | 100'], level: 'expert', hours_allowed: 72, est_minutes: 360, rate_cents: 7100 });
+check('2.6.2: but not above $70 an hour', res.status === 400, res.body);
 
 // ===== 2.5.2: the AI-use policy =====
 res = await call(expert, 'POST', '/tasks/claims/' + claim + '/submit', { file_name: 'w.zip', data_b64: 'AA==' });
