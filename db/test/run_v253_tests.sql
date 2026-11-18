@@ -29,7 +29,7 @@ begin
   return s;
 end $$;
 create or replace function pg_temp.claim(u text, code text) returns uuid language plpgsql as $$
-begin perform pg_temp.as_user(u); perform app.accept_task_terms('tasks-2026-11c'); return app.claim_paid_task(pg_temp.task(code)); end $$;
+begin perform pg_temp.as_user(u); perform app.accept_task_terms('tasks-2026-11d'); return app.claim_paid_task(pg_temp.task(code)); end $$;
 create or replace function pg_temp.auto(s uuid, d text, sc int) returns text language plpgsql as $$
 declare r text; begin perform pg_temp.as_service(); r := app.auto_review_starter(s, d, sc, 'Reviewed automatically by Cupel''s checker. Feedback for the learner.'); return r; end $$;
 
