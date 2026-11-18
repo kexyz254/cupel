@@ -52,6 +52,8 @@ export const v = {
 // ---------- the API ----------
 export function createApi({ db, paypal, ai = null, config = {}, log = console }) {
   const adminEmails = new Set((config.adminEmails || []).map((e) => e.trim().toLowerCase()).filter(Boolean));
+  // 2.6.1: the Lead of Cupel is locked on the first sign-in from this address; it never reaches the browser
+  const leadEmail = String(config.leadEmail || [...adminEmails][0] || '').trim().toLowerCase();
   const ensured = new Map(); // sub -> email, per warm function instance
   const routes = [];
   const route = (method, pattern, access, handler, opts = {}) => routes.push({
@@ -60,12 +62,13 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
 
   const asUser = (ctx, fn) => db.asUser(ctx.user.sub, fn);
   async function requireAdmin(tx) { if (!(await tx.value('select app.is_admin()'))) throw new HttpError(403, 'administrators only'); }
+  async function refuseLead(tx) { if (await tx.value('select app.is_lead()')) throw new HttpError(409, 'The Lead of Cupel does not take assessments or need a passport.'); }
   async function requireEvaluator(tx) { if (!(await tx.value('select app.is_evaluator()'))) throw new HttpError(403, 'Cupel evaluators only'); }
 
   async function ensureProfile(user) {
     if (ensured.get(user.sub) === user.email) return;
-    await db.asService((tx) => tx.value('select app.ensure_profile($1::uuid, $2::text, $3::text, $4::boolean)',
-      [user.sub, user.name, user.email, adminEmails.has(user.email)]));
+    await db.asService((tx) => tx.value('select app.ensure_profile($1::uuid, $2::text, $3::text, $4::boolean, $5::boolean)',
+      [user.sub, user.name, user.email, adminEmails.has(user.email), leadEmail !== '' && user.email === leadEmail]));
     ensured.set(user.sub, user.email);
   }
 
@@ -146,7 +149,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     const headline = v.str(b.headline, 'headline', 3, 300);
     const links = v.strArr(b.links, 'links', 5, 300);
     const hours = v.optInt(b.hours_per_week, 'hours_per_week', 0, 80);
-    await asUser(ctx, (tx) => tx.value('select app.apply_as_expert($1::text, $2::text[], $3::int)', [headline, links, hours]));
+    await asUser(ctx, async (tx) => { await refuseLead(tx); return tx.value('select app.apply_as_expert($1::text, $2::text[], $3::int)', [headline, links, hours]); });
     return { ok: true };
   });
 
@@ -166,7 +169,10 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     const headline = v.optStr(ctx.body.headline, 'headline', 300);
     const links = v.strArr(ctx.body.links, 'links', 5, 300);
     const hours = v.optInt(ctx.body.hours_per_week, 'hours_per_week', 0, 80);
-    const id = await asUser(ctx, (tx) => tx.value('select app.start_assessment($1::text, $2::jsonb, $3::text, $4::text[], $5::int)', [code, J(pf), headline, links, hours]));
+    const id = await asUser(ctx, async (tx) => {
+      await refuseLead(tx);
+      return tx.value('select app.start_assessment($1::text, $2::jsonb, $3::text, $4::text[], $5::int)', [code, J(pf), headline, links, hours]);
+    });
     return { assignment_id: id };
   });
 
@@ -1328,7 +1334,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     if (e && e.expose) return { status: e.status || 400, body: e.checks ? { error: e.message, checks: e.checks } : { error: e.message } };
     if (e && e.code === 'P0001') {
       const m = e.message;
-      const status = /not found/i.test(m) ? 404 : /administrator|owner can|evaluator|not permitted|not a member|project pod can|members of the owning|owning organisation can/i.test(m) ? 403 : 400;
+      const status = /not found/i.test(m) ? 404 : /administrator|Lead of Cupel|owner can|evaluator|not permitted|not a member|project pod can|members of the owning|owning organisation can/i.test(m) ? 403 : 400;
       return { status, body: { error: m } };
     }
     const known = { '23505': [409, 'that already exists'], '23514': [400, 'a value is outside the allowed range'], '23503': [400, 'a referenced record does not exist'],
