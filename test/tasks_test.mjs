@@ -137,8 +137,8 @@ const taskBody = { domain_id: 'software-engineering', title: 'Total the payments
   pay_cents: 500, level: 'standard', hours_allowed: 24, est_minutes: 45 };
 res = await call(w1, 'POST', '/admin/tasks', taskBody);
 check('a worker cannot create tasks', res.status === 403, res);
-res = await call(admin, 'POST', '/admin/tasks', { ...taskBody, pay_cents: 5000 });
-check('pay above $20 is refused by the API', res.status === 400, res.body);
+res = await call(admin, 'POST', '/admin/tasks', { ...taskBody, pay_cents: 6500 });
+check('calibration pay above $60 is refused by the API', res.status === 400, res.body);
 res = await call(admin, 'POST', '/admin/tasks', taskBody); const taskId = res.body.id;
 check('the owner creates a task', ok(res) && /^[0-9a-f-]{36}$/.test(taskId), res.body);
 res = await call(admin, 'POST', '/admin/tasks/' + taskId + '/starter', { file_name: 'payments.csv', data_b64: Buffer.from('customer,amount\nA,10\nB,5\nA,2\n').toString('base64') });
@@ -242,8 +242,8 @@ res = await call(w2, 'POST', '/tasks/claims/' + c3 + '/submit', { file_name: 'w2
 check('and the worker can still submit', ok(res), res.body);
 
 // client project work (outsourcing)
-res = await call(admin, 'POST', '/admin/tasks', { ...taskBody, title: 'Practice task priced at fifty dollars', pay_cents: 5000 });
-check('practice tasks cannot pay more than $20', res.status === 400, res.body);
+res = await call(admin, 'POST', '/admin/tasks', { ...taskBody, title: 'Practice task priced at sixty-five dollars', pay_cents: 6500 });
+check('practice tasks cannot pay more than $60', res.status === 400, res.body);
 res = await call(admin, 'POST', '/admin/tasks', { ...taskBody, title: 'Client: review five coding tasks', kind: 'project', confidential: true, pay_cents: 15000, hours_allowed: 336 }); const pjt = res.body.id;
 check('client project work can pay $150 and allow 14 days', ok(res) && pjt, res.body);
 await call(admin, 'POST', '/admin/tasks/' + pjt + '/status', { status: 'open' });

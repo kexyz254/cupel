@@ -64,3 +64,41 @@ finish. Only accepted work on current starter tasks counts toward a new starter 
 - The repository is private; it holds the hidden solutions in `db/seed/0016_v25_hard_tasks.sql` and `tools/v25/`. Keep it private.
 - Publish the four calibration drafts when the budget allows. Test any task with AI before publishing it.
 - `CUPEL_AI_TEST_MODEL` (optional) picks the model for Test with AI; `CUPEL_AI_MODEL` still picks the reading model (default Haiku).
+
+# Cupel 2.5.1: the 12 assessments at version 2.0
+
+Every assessment keeps its version 1 Part 1 and gets harder (`app/bank_v25.js`, seeded by `tools/gen_v251_seed.mjs`):
+
+- **More planted defects, several needing calculation**: 3 to 5 new items each (for example a reference value that misses
+  its own tolerance by 11 times, a CI that contradicts the reported p-value, a field-index parsing bug that passes a test by
+  accident, an IFRS 16 lease expensed as rent, a 5-of-9 grading rule a TTL-free solution passes).
+- **Sound items that look wrong** (decoys): claiming one as a defect is a false claim, and every Part 1 now says so.
+- **Stricter Part 2**: (g) evidence that the work is hard for a strong model (its actual answer, or the step where it will fail,
+  and proof that the checking rejects it).
+- **Harder bands** for the objective criterion (for example 3, 6, 9, 12 of 14 for code tasks) and more time (150 to 225 minutes).
+- **Keys with full model answers** for Part 1 and Part 2, and the decoys, shown to administrators and assigned reviewers
+  ("Answer key and model answers (reviewers only)"). Candidates and the public site never receive them (build.py asserts it).
+
+| Assessment | Defects (v1 + new) | Sound items | Minutes |
+|---|---|---|---|
+| Verifiable coding task author | 9 + 5 | 2 | 195 |
+| Scientific-computing task author | 9 + 4 | 1 | 225 |
+| Expert question writer | 7 + 4 | 1 | 195 |
+| Model output reviewer | 7 + 4 | 1 | 165 |
+| Generalist AI trainer | 9 + 3 | 1 | 150 |
+| Fact-checker and research verifier | 8 + 3 | 5 | 150 |
+| Data analysis reviewer | 8 + 3 | 2 | 195 |
+| Financial reasoning reviewer | 8 + 3 | 3 | 195 |
+| Education question writer | 9 + 3 | 3 | 165 |
+| Research methods reviewer | 9 + 4 | 1 | 195 |
+| Defensive security task reviewer | 8 + 3 | 2 | 180 |
+| Contract analysis reviewer | 8 + 3 | 2 | 180 |
+
+**Work in progress keeps its version.** Migration 0017 adds `app.archive_template_version(code)`: before the update, a
+version with open work (assigned, submitted or under review) is copied as `<code>@<version>` (inactive, never offered) with its
+key, and that open work moves onto the copy, so the candidate and the reviewers see the brief and key that were answered. A new
+policy lets a candidate and their reviewers read that copy. Decided work stays on the code, so passports and the 90-day retake
+wait still apply to version 2.0.
+
+Tests: DB 156 checks (4 new for 2.5.1), API 161 (2 new: the reviewer's key carries decoys and model answers; the candidate never
+receives them), browser 2.1, 2.4, 2.5 and portal pass. The 2.2 DB test and the task module test now check the $60 cap from 2.5.
