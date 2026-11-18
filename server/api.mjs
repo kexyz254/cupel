@@ -810,26 +810,69 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     }
     return parts.join('\n\n').slice(0, 3800);
   }
+  // 2.5.3: the decision after the second, stronger reading. Claude decides; only paid work it still cannot confirm goes to Cupel.
+  function finalDecision(r, kind) {
+    if (!r || !Number.isInteger(r.suggested_score)) return null;
+    const reqs = r.requirements || [];
+    const gaps = reqs.filter((x) => x.verdict === 'not_met' || x.verdict === 'partly');
+    const unsure = reqs.filter((x) => x.verdict === 'cannot_tell');
+    if (gaps.length || r.suggested_score < 3) return { decision: 'changes', score: null, gaps, unsure };
+    if (kind === 'practice' && (r.confidence === 'low' || unsure.length > 1)) return null;
+    return { decision: 'accepted', score: r.suggested_score, gaps, unsure };
+  }
+  // the automatic review of one starter or calibration submission: the first reading decides when it clearly accepts; otherwise (unsure,
+  // argued, or it would send the work back) the strong model reads it again with the worker's explanations, and that reading decides.
+  // A failed reading throws, so the queue tries again later.
   async function autoReviewWork(sid, kind, payCents) {
     if (!ai || !ai.configured || !['starter', 'practice'].includes(kind)) return null;
     if (!(await db.asService((tx) => tx.value('select app.ai_allowed_for_submission($1::uuid)', [sid])))) return null;
     if (!(await db.asService((tx) => tx.value('select app.auto_review_on($1::text)', [kind])))) return null;
     const inp = await db.asService((tx) => tx.value('select app.task_ai_inputs($1::uuid)', [sid]));
     if (!inp) return null;
-    let r = inp.ai_status === 'done' ? inp.ai_result : null;
-    if (!r) {   // no reading matched to these bytes yet (the check was not run on them, or failed): read once now
-      const store = (status, result) => db.asService((tx) => tx.value('select app.store_task_ai($1::uuid, $2::text, $3::jsonb)', [sid, status, result === null ? null : J(result)]));
-      let text = { files: [], skipped: [] };
-      try { if (inp.file_b64) text = textForReview(Buffer.from(inp.file_b64, 'base64')); } catch { /* the model sees the file list only */ }
-      const solution = await db.asService((tx) => tx.value('select app.task_solution_for_submission($1::uuid)', [sid]));
-      try { r = await ai.firstLook({ task: inp.task, files: text.files, skipped: text.skipped, manifest: inp.manifest, note: inp.note, solution }); await store('done', r); }
-      catch (e) { log.warn && log.warn('automatic review failed:', e && e.message); await store('failed', { error: String((e && e.message) || 'failed').slice(0, 200) }); return { decision: 'cupel' }; }
+    const store = (status, result) => db.asService((tx) => tx.value('select app.store_task_ai($1::uuid, $2::text, $3::jsonb)', [sid, status, result === null ? null : J(result)]));
+    let text = { files: [], skipped: [] };
+    try { if (inp.file_b64) text = textForReview(Buffer.from(inp.file_b64, 'base64')); } catch { /* the model sees the file list only */ }
+    const solution = await db.asService((tx) => tx.value('select app.task_solution_for_submission($1::uuid)', [sid]));
+    const read = async (strong) => {
+      try { return await ai.firstLook({ task: inp.task, files: text.files, skipped: text.skipped, manifest: inp.manifest, note: inp.note, solution, overrides: inp.overrides, strong }); }
+      catch (e) { await store('failed', { error: String((e && e.message) || 'failed').slice(0, 200) }); throw e; }
+    };
+    let r = inp.ai_status === 'done' && inp.ai_result && !inp.ai_result.error ? inp.ai_result : null;
+    if (!r) { r = await read(false); await store('done', r); }
+    let d = autoDecision(r, inp.overrides, kind);
+    if (!d || d.decision !== 'accepted') {
+      const r1 = r;
+      r = await read(true);
+      r = { ...r, first_reading: { model: r1.model, suggested_score: r1.suggested_score, confidence: r1.confidence } };
+      await store('done', r);
+      d = finalDecision(r, kind);
     }
-    const d = autoDecision(r, inp.overrides, kind);
     if (!d) return { decision: 'cupel' };
     const fn = kind === 'starter' ? 'app.auto_review_starter' : 'app.auto_review_paid';
     const out = await db.asService((tx) => tx.value('select ' + fn + '($1::uuid, $2::text, $3::int, $4::text)', [sid, d.decision, d.score, autoFeedback(d, r, kind, payCents)]));
     return ['accepted', 'changes', 'rejected'].includes(out) ? { decision: out, score: out === 'accepted' ? d.score : null, pay_cents: out === 'accepted' && kind === 'practice' ? payCents : null } : { decision: 'cupel' };
+  }
+  // the queue: one item at a time until it is empty, the budget runs out or max items are done. Run by the background function
+  // (started by the workspace after a hand-in, and by the sweep every 5 minutes). Never throws.
+  async function runReviewQueue({ max = 25, budgetMs = 12 * 60_000 } = {}) {
+    const started = Date.now(); const done = [];
+    if (!ai || !ai.configured) return { ok: false, reason: 'the automatic reading is not switched on', done };
+    try {
+      while (done.length < max && Date.now() - started < budgetMs) {
+        const item = await db.asService((tx) => tx.value('select app.next_auto_review()'));
+        if (!item) break;
+        const finish = (state, err) => db.asService((tx) => tx.value('select app.finish_auto_review($1::uuid, $2::text, $3::text)', [item.id, state, err || null]));
+        try {
+          const r = await autoReviewWork(item.id, item.kind, item.pay_cents);
+          const state = !r ? 'skipped' : r.decision === 'cupel' ? 'cupel' : 'done';
+          await finish(state); done.push({ id: item.id, decision: r ? r.decision : 'skipped' });
+        } catch (e) {
+          log.warn && log.warn('automatic review failed (try ' + item.attempt + '):', e && e.message);
+          await finish('failed', String((e && e.message) || 'failed')); done.push({ id: item.id, decision: 'failed' });
+        }
+      }
+    } catch (e) { log.error && log.error('review queue stopped:', e && e.message); return { ok: false, reason: String((e && e.message) || 'failed'), done }; }
+    return { ok: true, done };
   }
   route('POST', '/tasks/claims/:id/submit', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'claim');
@@ -846,9 +889,10 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     const sid = await asUser(ctx, (tx) => tx.value('select app.submit_task_work($1::uuid, $2::text, $3::text, $4::jsonb, $5::jsonb, $6::text, $7::jsonb)',
       [id, fileName, buf.toString('base64'), J(manifest), J(pub), note, J(overrides)]));
     await db.asService((tx) => tx.value('select app.record_tools_declared($1::uuid)', [sid]));
-    let auto = null;
-    if (c.task && (c.task.kind === 'starter' || (c.task.kind === 'practice' && !c.client_work && !c.task.project_id))) {
-      try { auto = await autoReviewWork(sid, c.task.kind, c.pay_cents); } catch (e) { log.warn && log.warn('automatic review not recorded:', e && e.message); auto = { decision: 'cupel' }; }
+    let auto = null;   // 2.5.3: queued; the workspace starts the background run and shows the result when it is recorded
+    if (ai && ai.configured && c.task && (c.task.kind === 'starter' || (c.task.kind === 'practice' && !c.client_work && !c.task.project_id))) {
+      const on = await db.asService((tx) => tx.value('select app.auto_review_on($1::text)', [c.task.kind]));
+      if (on && (await db.asService((tx) => tx.value('select app.queue_auto_review($1::uuid)', [sid])))) auto = { decision: 'queued' };
     }
     return { submission_id: sid, checks: pub, auto };
   }, ZIP_BODY);
@@ -881,6 +925,13 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
       return { ai_status: 'failed', error: 'The automatic first look did not work this time (' + ((e && e.message) || 'error') + '). Your work is submitted; the reviewer reads it either way.' };
     }
   });
+  // 2.5.3: where a hand-in is in the automatic review queue (its owner or an administrator)
+  route('GET', '/tasks/submissions/:id/auto', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'submission');
+    const can = await asUser(ctx, (tx) => tx.value('select app.can_run_task_ai($1::uuid)', [id]));
+    if (!can) throw new HttpError(404, 'submission not found');
+    return db.asService((tx) => tx.value('select app.auto_review_state($1::uuid)', [id]));
+  });
   route('GET', '/tasks/files/:kind/:id', 'user', async (ctx) => {
     const kind = v.oneOf(ctx.params.kind, 'kind', ['submission', 'starter']);
     const id = v.uuid(ctx.params.id, 'file');
@@ -899,7 +950,8 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     await tx.value('select app.purge_old_task_files()');
     return { ...(await tx.value('select app.admin_task_board()')), projects: await tx.value('select app.task_project_choices()'), ai_first_look: Boolean(ai && ai.configured),
       auto_reviews: await tx.value('select app.admin_auto_reviews(40)'), starter_auto_review: await tx.value("select app.auto_review_on('starter')"), paid_auto_review: await tx.value("select app.auto_review_on('practice')"),
-      extras: await tx.value('select app.admin_task_extras()'), ai_test_model: ai && ai.configured ? ai.testModel || null : null };
+      extras: await tx.value('select app.admin_task_extras()'), ai_test_model: ai && ai.configured ? ai.testModel || null : null,
+      auto_queue: await tx.value('select app.admin_auto_queue()') };
   }));
   // Cupel 2.5: the hidden solution (administrators only) and the Test with AI runs
   route('GET', '/admin/tasks/:id/solution', 'user', async (ctx) => {
@@ -929,7 +981,8 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     const kind = waiting.starter ? 'starter' : waiting.task && waiting.task.kind === 'practice' && !waiting.client_work && !waiting.task.project ? 'practice' : null;
     if (!kind) throw bad('client work is reviewed by Cupel: review it yourself');
     if (!ai || !ai.configured) throw new HttpError(503, 'the automatic reading is not switched on: add ANTHROPIC_API_KEY in Netlify (Functions) and redeploy');
-    return (await autoReviewWork(id, kind, waiting.task.pay_cents)) || { decision: 'off' };
+    const queued = await db.asService((tx) => tx.value('select app.queue_auto_review($1::uuid)', [id]));
+    return { decision: queued ? 'queued' : 'off' };
   });
   route('POST', '/admin/tasks/auto-review', 'user', async (ctx) => {
     const on = v.bool(ctx.body.on, 'on');
@@ -1245,6 +1298,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
 
   return {
     runAiTest,
+    runReviewQueue,
     routes: () => routes.map((r) => `${r.method} ${r.re.source}`),
     async handle({ method, path, query = {}, headers = {}, rawBody = '', user = null }) {
       try {
