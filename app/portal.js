@@ -993,6 +993,7 @@ FORMS.taskPayout = async (f, v) => { await api('POST', '/tasks/payouts', { metho
 // the owner: tasks written like benchmark tasks, reviews, payouts, budget
 ADMIN.tasks = async () => {
   const [b, cat] = await Promise.all([api('GET', '/admin/tasks'), catalog()]);
+  S.taskBoard = b;
   const bud = b.budget; const doms = (cat.domains || []).filter((d) => d.readiness !== 'configured'); const projects = b.projects || [];
   const budget = '<dl class="facts"><div><dt>Budget ' + esc(bud.month) + '</dt><dd class="num">' + money(bud.limit_cents, 'USD') + '</dd></div><div><dt>Booked by held tasks</dt><dd class="num">' + money(bud.reserved_cents, 'USD') + '</dd></div>' +
     '<div><dt>Earned this month</dt><dd class="num">' + money(bud.earned_cents, 'USD') + '</dd></div><div><dt>Left</dt><dd class="num">' + money(bud.left_cents, 'USD') + '</dd></div><div><dt>To pay out</dt><dd class="num">' + money(b.owed_cents, 'USD') + '</dd></div><div><dt>Paid out</dt><dd class="num">' + money(b.paid_cents, 'USD') + '</dd></div></dl>' +
@@ -1021,15 +1022,19 @@ ADMIN.tasks = async () => {
     const a = [];
     if (t.status === 'draft') a.push('<button class="btn sm seal" data-act="taskStatus" data-id="' + esc(t.id) + '" data-status="open" data-confirm="Publish ' + esc(t.title) + ' for ' + money(t.pay_cents, 'USD') + '? Passport holders can claim it at once.">Publish</button>');
     if (t.status === 'open') a.push('<button class="btn sm quiet" data-act="taskStatus" data-id="' + esc(t.id) + '" data-status="draft">Unpublish</button><button class="btn sm quiet" data-act="taskStatus" data-id="' + esc(t.id) + '" data-status="closed">Close</button>');
-    if (t.status === 'closed') a.push('<button class="btn sm quiet" data-act="taskStatus" data-id="' + esc(t.id) + '" data-status="open">Reopen</button>');
+    if (t.status === 'closed' && !xt(t).retired) a.push('<button class="btn sm quiet" data-act="taskStatus" data-id="' + esc(t.id) + '" data-status="open">Reopen</button>');
     if (t.holder) a.push('<form data-form="taskTakeBack" data-id="' + esc(t.holder.claim_id) + '" class="inline"><input type="text" name="reason" placeholder="Reason to take it back" required minlength="5" aria-label="Reason"><button class="btn sm quiet" type="submit" data-confirm="Take this task back from ' + esc(t.holder.name) + '?">Take back</button></form>');
     return a.join(' ');
   };
-  const list = '<h2>Tasks</h2>' + (b.tasks.length ? b.tasks.map((t) => '<div class="slip ' + tCls(t.status) + '"><div class="slip-h"><div><h3>' + esc(t.title) + ' <span class="muted code" style="font-size:14px">' + esc(t.code) + '</span></h3><p>' + esc(kindLabel(t)) + (t.project ? ' for ' + esc(t.project.org) + ': ' + esc(t.project.title) : '') + '. ' + money(t.pay_cents, 'USD') + ', ' + esc(t.domain) + ', ' + esc(levelName(t.level)) + ', ' + (t.requirements || []).length + ' requirements' + (t.starter ? ', starter ' + esc(t.starter.name) : '') +
+  const xt = (t) => (b.extras && b.extras[t.id]) || {};
+  const taskSlip = (t) => '<div class="slip ' + (xt(t).retired ? '' : tCls(t.status)) + '"><div class="slip-h"><div><h3>' + esc(t.title) + ' <span class="muted code" style="font-size:14px">' + esc(t.code) + '</span></h3><p>' + esc(kindLabel(t)) + (t.project ? ' for ' + esc(t.project.org) + ': ' + esc(t.project.title) : '') + '. ' + money(t.pay_cents, 'USD') + ', ' + esc(t.domain) + ', ' + esc(levelName(t.level)) + ', ' + (t.requirements || []).length + ' requirements' + (t.starter ? ', starter ' + esc(t.starter.name) : '') +
       (t.holder ? '. Held by ' + esc(t.holder.name) + ', ' + TASK_STATE[t.holder.status][0].toLowerCase() + ', due ' + fmtTime(t.holder.due_at) : '') + (t.kind === 'starter' ? '. ' + esc(t.working || 0) + ' working on it, ' + esc(t.done_count || 0) + ' accepted' : '') + '</p></div>' + tStamp(t.status) + '</div>' +
       '<details><summary>Preview as a worker sees it</summary>' + taskFacts(t) + taskBrief(t, true) + '</details>' +
-      (['draft', 'open', 'closed'].includes(t.status) ? '<details><summary>Edit</summary>' + taskForm(t, doms, projects) + '</details>' : '') +
-      '<div class="actions">' + actions(t) + '</div></div>').join('') : empty('No tasks yet. Write the first one below.')) +
+      (['draft', 'open', 'closed'].includes(t.status) && !xt(t).retired ? '<details><summary>Edit</summary>' + taskForm(t, doms, projects) + '</details>' : '') +
+      solutionLine(t, xt(t), b) + '<div class="actions">' + actions(t) + '</div></div>';
+  const current = b.tasks.filter((t) => !xt(t).retired); const retired = b.tasks.filter((t) => xt(t).retired);
+  const list = '<h2>Tasks</h2>' + (current.length ? current.map(taskSlip).join('') : empty('No tasks yet. Write the first one below.')) +
+    (retired.length ? '<details><summary>Retired prototype tasks (' + retired.length + '): no one new can take them; work already started can finish</summary>' + retired.map(taskSlip).join('') + '</details>' : '') +
     '<details' + (b.tasks.length ? '' : ' open') + '><summary>Write a new task</summary><div class="slip st-info">' + taskForm(null, doms, projects) + '</div></details>';
   return '<div class="head"><div><h1>Expert work</h1><p>Write every task the way a benchmark task is written, as calibration work from the monthly budget or as part of a client project you hand to passport holders. Workers run the full check before submitting; you review every submission yourself, with no reviewer limit. Accepted work is owed to the worker and counts on their passport. Starter and paid calibration work is reviewed automatically when the reading is sure (highly confident, for paid work); client work and anything unsure waits for you.</p></div></div>' + budget + reviews + autoReviewsHtml(b) + payouts + list;
 };
@@ -1061,6 +1066,52 @@ ACTS.autoReviewNow = async (d) => {
 };
 ACTS.autoReview = async (d) => { await api('POST', '/admin/tasks/auto-review', { kind: d.kind || 'starter', on: d.on === 'true' }); await after(d.on === 'true' ? 'Automatic review is on.' : 'Automatic review is off. That work waits for you.'); };
 FORMS.overturnReview = async (f, v) => { const r = await api('POST', '/admin/tasks/reviews/' + f.dataset.id + '/overturn', { reason: v.reason }); await after(r.passports_revoked ? 'Overturned. The learner\'s starter passport was revoked.' : r.pay_cancelled_cents ? 'Overturned. ' + money(r.pay_cancelled_cents, 'USD') + ' owed was cancelled and the task is open again.' : 'Overturned. The expert sees your reason.'); };
+// Cupel 2.5: the hidden solution (administrators only) and Test with AI, per task
+const AI_DECISION = { accepted: ['AI solved it', 'st-act'], changes: ['AI failed: its work was sent back', 'st-ok'], cupel: ['Unclear: the reading was not sure', 'st-wait'] };
+function testLine(x) {
+  if (!x) return '';
+  const when = fmtTime(x.finished_at || x.created_at);
+  if (x.status === 'queued') return 'Test with AI queued ' + when + (Date.now() - new Date(x.created_at).getTime() > 20 * 60000 ? ' (it did not start: run it again)' : '');
+  if (x.status === 'running') return 'Test with AI running since ' + fmtTime(x.created_at) + ': reload in a few minutes';
+  if (x.status === 'failed') return 'Test with AI did not finish ' + when + ': ' + (x.error || 'error');
+  const d = AI_DECISION[x.decision] || AI_DECISION.cupel;
+  return d[0] + (x.decision === 'accepted' && x.score ? ' (score ' + x.score + ' of 5)' : '') + ', ' + (x.solver_model || 'AI') + ', ' + when;
+}
+function solutionLine(t, x, b) {
+  const tests = x.tests || []; const last = tests[0];
+  const solved = tests.filter((z) => z.status === 'done' && z.decision === 'accepted').length; const done = tests.filter((z) => z.status === 'done').length;
+  return '<div class="checks" style="margin-top:10px"><h4>Hidden solution and Test with AI</h4><p style="font-size:14.5px">' +
+    (x.has_solution ? 'Hidden solution: <b>yes</b> (' + esc(x.solution_chars) + ' characters). Workers never see it; the automatic review grades against it.' : '<b>No hidden solution yet.</b> Add one so the automatic review can grade this task properly.') + '</p>' +
+    (done ? '<p style="font-size:14.5px">AI tests: <b>' + solved + ' of ' + done + '</b> solved by AI. Latest: ' + esc(testLine(last)) + '.</p>' : last ? '<p style="font-size:14.5px">' + esc(testLine(last)) + '.</p>' : '') +
+    '<p><button class="btn sm quiet" data-act="loadSolution" data-id="' + esc(t.id) + '">' + (x.has_solution ? 'Show or edit the hidden solution' : 'Add the hidden solution') + '</button> ' +
+    (x.has_solution && !x.retired ? '<button class="btn sm" data-act="aiTest" data-id="' + esc(t.id) + '"' + (b.ai_test_model ? ' data-confirm="Test this task against AI? ' + esc(b.ai_test_model) + ' attempts it and its work is graded against the hidden solution. It takes 2 to 10 minutes and uses your Anthropic credit."' : ' disabled title="Needs ANTHROPIC_API_KEY in Netlify"') + '>Test with AI</button>' : '') +
+    '</p><div id="sol-' + esc(t.id) + '"></div></div>';
+}
+ACTS.loadSolution = async (d) => {
+  const r = await api('GET', '/admin/tasks/' + d.id + '/solution');
+  const t = ((S.taskBoard && S.taskBoard.tasks) || []).find((x) => x.id === d.id) || { requirements: [], rubric: [] };
+  const box = document.getElementById('sol-' + d.id); if (!box) return;
+  const tests = (r.tests || []).map((x) => '<div class="slip ' + (x.status === 'done' ? (AI_DECISION[x.decision] || AI_DECISION.cupel)[1] : 'st-wait') + '" style="margin:10px 0"><p><b>' + esc(testLine(x)) + '</b>' + (x.grader_model ? '. Graded by ' + esc(x.grader_model) : '') + '.</p>' +
+    (x.attempt && (x.attempt.files || []).length ? '<details><summary>What the AI handed in (' + x.attempt.files.length + ' file' + (x.attempt.files.length === 1 ? '' : 's') + ')</summary>' + (x.attempt.note ? '<p class="muted">' + esc(x.attempt.note) + '</p>' : '') +
+      x.attempt.files.map((f) => '<p class="code" style="margin:8px 0 2px">' + esc(f.path) + '</p><pre class="mat" tabindex="0">' + esc(f.content) + '</pre>').join('') + '</details>' : '') +
+    (x.reading ? '<details><summary>The reading of the AI\'s work</summary>' + readingHtml(x.reading, t, true, 'Reading against the hidden solution') + '</details>' : '') + '</div>').join('');
+  box.innerHTML = '<form data-form="saveSolution" data-id="' + esc(d.id) + '"><label class="fld">The full worked solution: final answers, expected outputs for every case, hidden cases and what a strong answer contains. Administrators only.' +
+    '<textarea class="tall" name="solution" style="font-family:var(--mono,monospace);min-height:16rem" maxlength="120000">' + esc(r.solution || '') + '</textarea></label>' +
+    '<label class="fld">Exact answers that must never appear in a worker\'s feedback, one per line<textarea name="keys" placeholder="2026-12-14T09:30:00+03:00&#10;0.3127">' + esc((r.key_values || []).join('\n')) + '</textarea></label>' +
+    '<p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit">Save the hidden solution</button>' + (r.updated_at ? '<span class="muted" style="font-size:14px">Last saved ' + fmtTime(r.updated_at) + '</span>' : '') + '</div></form>' +
+    (tests ? '<h4 style="margin-top:14px">Tests with AI</h4>' + tests : '');
+};
+FORMS.saveSolution = async (f, v) => {
+  await api('PUT', '/admin/tasks/' + f.dataset.id + '/solution', { solution: v.solution, key_values: lines(v.keys) });
+  await after(v.solution.trim() ? 'Hidden solution saved. Workers never see it.' : 'Hidden solution removed.');
+};
+ACTS.aiTest = async (d) => {
+  const r = await api('POST', '/admin/tasks/' + d.id + '/ai-tests');
+  const t = await token();
+  try { await fetch('/api-bg/ai-test', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify({ test_id: r.test_id }) }); }
+  catch (e) { throw new Error('The test was queued but could not be started. Check your connection and press Test with AI again in 20 minutes.'); }
+  await after('Test with AI started with ' + (r.model || 'the test model') + '. It takes 2 to 10 minutes: reload this page to see the result.');
+};
 function taskForm(t, doms, projects) {
   const x = t || { kind: 'practice', level: 'standard', hours_allowed: 48, est_minutes: 60, rubric: [], requirements: [], required_files: [], also_open_to: [] };
   const part = (n, title, hint) => '<h3 class="fpart"><span>' + n + '</span>' + esc(title) + (hint ? ' <small>' + esc(hint) + '</small>' : '') + '</h3>';
@@ -1070,10 +1121,10 @@ function taskForm(t, doms, projects) {
     '<label class="fld wide">One-line summary for the pool<input type="text" name="summary" required minlength="10" maxlength="400" value="' + esc(x.summary || '') + '"></label>' +
     '<label class="fld">Field<select name="domain_id">' + doms.map((d) => opt(d.id, d.name, d.id === x.domain_id)).join('') + '</select></label>' +
     '<label class="fld">Also open to passport holders in<select name="also" multiple size="3">' + doms.map((d) => opt(d.id, d.name, (x.also_open_to || []).includes(d.id))).join('') + '</select></label>' +
-    '<label class="fld">Type<select name="kind">' + opt('practice', 'Calibration task (monthly budget, $1 to $20)', x.kind === 'practice') + opt('project', 'Client work (up to $500, paid from the project)', x.kind === 'project') + opt('starter', 'Starter task (free, no passport needed, counts toward one)', x.kind === 'starter') + '</select></label>' +
+    '<label class="fld">Type<select name="kind">' + opt('practice', 'Calibration task (monthly budget, about $10 an hour, up to $60)', x.kind === 'practice') + opt('project', 'Client work (up to $500, paid from the project)', x.kind === 'project') + opt('starter', 'Starter task (free, no passport needed, counts toward one)', x.kind === 'starter') + '</select></label>' +
     '<label class="fld">Client project (client work only)<select name="project_id">' + opt('', 'Not linked') + (projects || []).map((pj) => opt(pj.id, pj.org + ': ' + pj.title, t && t.project && t.project.id === pj.id)).join('') + '</select><small>Workers never see the client or the project.</small></label>' +
     '<label class="check wide"><input type="checkbox" name="confidential"' + (x.confidential ? ' checked' : '') + '> Confidential: the expert must confirm confidentiality before claiming (client work only)</label>' +
-    '<label class="fld">Pay in dollars<input type="text" name="pay" value="' + (x.pay_cents ? x.pay_cents / 100 : '') + '"><small>Calibration $1 to $20. Client work up to $500. Starter tasks are free (leave empty).</small></label>' +
+    '<label class="fld">Pay in dollars<input type="text" name="pay" value="' + (x.pay_cents ? x.pay_cents / 100 : '') + '"><small>Calibration: about $10 an hour of work, $1 to $60. Client work up to $500. Starter tasks are free (leave empty).</small></label>' +
     '<label class="fld">Level<select name="level">' + LEVELS.map((l) => opt(l[0], l[1], l[0] === x.level)).join('') + '</select></label>' +
     '<label class="fld">Hours allowed after claiming<input type="number" name="hours" min="2" max="720" value="' + esc(x.hours_allowed) + '" required><small>Calibration up to 168 (7 days). Client work up to 720 (30 days).</small></label>' +
     '<label class="fld">Minutes of work, roughly<input type="number" name="minutes" min="10" max="1200" value="' + esc(x.est_minutes) + '" required></label></div>' +
@@ -1086,7 +1137,7 @@ function taskForm(t, doms, projects) {
     '<label class="fld">Files the zip must contain, one per line<textarea name="files" placeholder="solution.py&#10;README.md">' + esc((x.required_files || []).join('\n')) + '</textarea></label>' +
     '<label class="fld">Starter file for the worker (optional, up to 4 MB)<input type="file" name="starter">' + (t && t.starter ? '<small>Now: ' + esc(t.starter.name) + ' <label class="check" style="display:inline-flex"><input type="checkbox" name="nostarter"> remove</label></small>' : '') + '</label></div>' +
     part(8, 'Scoring criteria', 'one per line, with a weight: criterion | 40') + '<label class="fld"><textarea name="rubric" required aria-label="Scoring criteria" placeholder="Totals are correct on the sample file | 50&#10;Handles an empty file | 30&#10;README explains how to run it | 20">' + esc((x.rubric || []).map((c) => c.criterion + (c.weight ? ' | ' + c.weight : '')).join('\n')) + '</textarea></label>' +
-    part(9, 'Private notes for your review', 'workers never see these') + '<label class="fld"><textarea name="reviewer_notes" aria-label="Private notes" placeholder="What to test by hand, known pitfalls, the reference answer">' + esc(x.reviewer_notes || '') + '</textarea></label>' +
+    part(9, 'Private notes for your review', 'workers never see these; the full worked solution goes in Hidden solution, after saving') + '<label class="fld"><textarea name="reviewer_notes" aria-label="Private notes" placeholder="What to test by hand, known pitfalls, the reference answer">' + esc(x.reviewer_notes || '') + '</textarea></label>' +
     '<p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit">' + (t ? 'Save changes' : 'Save as draft') + '</button><span class="muted" style="font-size:14px">' + (t ? '' : 'Drafts stay private until you publish them.') + '</span></div></form>';
 }
 FORMS.saveTask = async (f, v) => {
