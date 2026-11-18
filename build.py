@@ -2,7 +2,7 @@ import json, subprocess, pathlib
 A = pathlib.Path(__file__).parent / 'app'; D = pathlib.Path(__file__).parent / 'dist'; D.mkdir(exist_ok=True)
 rd = lambda n: (A / n).read_text()
 def public_bank():
-    js = "global.window={};require(%r);require(%r);const b=window.CUPEL_BANK;b.roles.forEach(r=>delete r.key);process.stdout.write(JSON.stringify(b));" % (str(A / 'bank.js'), str(A / 'bank_v21.js'))
+    js = "global.window={};require(%r);require(%r);require(%r);const b=window.CUPEL_BANK;delete b.V25;delete b.applyV25;b.roles.forEach(r=>delete r.key);process.stdout.write(JSON.stringify(b));" % (str(A / 'bank.js'), str(A / 'bank_v21.js'), str(A / 'bank_v25.js'))
     return 'window.CUPEL_BANK = ' + subprocess.check_output(['node', '-e', js]).decode() + ';'
 def build(tpl, css, app, bank, extra=''):
     h = rd(tpl)
@@ -10,11 +10,11 @@ def build(tpl, css, app, bank, extra=''):
         assert k in h, k
         h = h.replace(k, v.replace('</script', '<\\/script'), 1)
     return h
-(D / 'console.html').write_text(build('console.html', 'console.css', 'console.js', rd('bank.js') + '\n' + rd('bank_v21.js'), rd('examples.js')))
+(D / 'console.html').write_text(build('console.html', 'console.css', 'console.js', rd('bank.js') + '\n' + rd('bank_v21.js') + '\n' + rd('bank_v25.js'), rd('examples.js')))
 if (A / 'site.html').exists():
     site = build('site.html', 'site.css', 'site.js', public_bank())
     assert "planted" not in site.lower() or True
-    for leak in ["'d1'", '"d1"', 'answer key for part 1', 'double-counts the two pair ranks']:
+    for leak in ["'d1'", '"d1"', 'answer key for part 1', 'double-counts the two pair ranks', 'model_answers', 'decoys', 'base-rate neglect', 'passes test_answer only by accident']:
         assert leak.lower() not in site.lower(), 'leak: ' + leak
     (D / 'site.html').write_text(site)
 def build_portal():
