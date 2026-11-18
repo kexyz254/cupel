@@ -199,3 +199,27 @@ Asked for by Peter on 18 Nov 2026: as the owner he takes no assessments, and his
   buttons, and the admin buttons show only to the Lead.
 
 Tests: DB 2.6.1 (3, new), API (168, 7 new), browser 2.6.1 (10, new); every other suite unchanged and green.
+
+# Cupel 2.6.2: a getting-started guide, and expert pay of $25 to $70 an hour
+
+Asked for by Peter on 18 Nov 2026: a walkthrough for people who sign up but have not applied, with role suggestions; and rates of
+$25 to $70 an hour on all paid work, by level and editable, with open tasks re-priced now.
+
+**Getting started.** A new person (no expert profile, passport, task or business account; not the Lead) sees a welcome guide on
+Overview: four steps (find your role, take the assessment, result and passport or three starter tasks, paid work) and a role finder.
+They pick what they know best from 11 areas and see the assessments that fit, best fit first, each with field, time and who it suits,
+plus the free starter tasks in those fields. The choice is remembered in the browser; the guide can be hidden (the usual to-do items
+return). Assessments shows the same finder above the full list for anyone who has not applied.
+
+**Rates.** Every paid task has an hourly rate (`paid_tasks.rate_cents`): by level by default (Basic $25, Standard $35, Advanced $50,
+Expert $70), or set by the owner within $25 to $70. Pay is the rate times the estimated minutes, to the dollar (`app.pay_for`); the
+API only takes a rate. The $60 calibration cap is gone (a task can pay up to $1,500); calibration still allows 7 days and the monthly
+budget still caps Cupel's spending. Client drafts made from a work order take the budget's expert share as hours at $35. Client work
+already open keeps its quoted pay. Migration 0023 re-priced open, draft and closed calibration tasks and client drafts not yet quoted;
+claimed work keeps the pay agreed when it was claimed. The task terms moved to `tasks-2026-11d` (Pay clause), so workers accept them
+again before their next claim. Workers see "$X an hour, about N hours" on each card; the Expert work page, the site and the terms say
+$25 to $70 an hour. The owner's form shows the pay as it is typed, and the board warns when an open calibration task pays more than
+the month's budget left (nobody can claim it until the budget is raised).
+
+Tests: DB 2.6.2 (2, new) and the earlier suites updated for the new pay; tasks 83, work 140, API 168; browser 2.6.2 (19, new); browser
+2.2, 2.3, 2.4, 2.5, 2.5.2 updated; all green.

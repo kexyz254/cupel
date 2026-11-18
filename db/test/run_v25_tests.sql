@@ -35,21 +35,21 @@ do $$ begin
   raise notice 'PASS: the 19 prototype tasks are retired and stay closed; nine hard starter tasks are open';
 end $$;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000f2501');
-select app.accept_task_terms('tasks-2026-11c');
+select app.accept_task_terms('tasks-2026-11d');
 select pg_temp.fails($q$select app.claim_paid_task(pg_temp.task('S-0001'))$q$, 'closed');
 do $$ begin raise notice 'PASS: no one can start a retired starter task'; end $$;
 
--- ===== pay: about $10 an hour, up to $60 =====
+-- ===== pay: since 2.6.2, $25 to $70 an hour by level, times the estimated hours =====
 reset role;
 do $$ begin
-  if exists (select 1 from app.paid_tasks where code like 'C-%' and (status <> 'draft' or kind <> 'practice' or pay_cents <> round(est_minutes * 1000 / 60.0) or pay_cents > 6000)) then raise exception 'FAIL: calibration pay'; end if;
+  if exists (select 1 from app.paid_tasks where code like 'C-%' and (status <> 'draft' or kind <> 'practice' or rate_cents <> app.default_rate_cents(level) or pay_cents <> app.pay_for(rate_cents, est_minutes))) then raise exception 'FAIL: calibration pay'; end if;
   if (select count(*) from app.paid_tasks where code like 'C-%') <> 4 then raise exception 'FAIL: four calibration drafts'; end if;
   begin
-    insert into app.paid_tasks(code, domain_id, title, summary, instructions, deliverable, kind, pay_cents, level) values ('X-0001', 'data-science', 'Too much pay', 'More than sixty dollars', 'Do a calibration task worth too much.', 'A zip file', 'practice', 6100, 'expert');
-    raise exception 'FAIL: $61 calibration task accepted';
+    insert into app.paid_tasks(code, domain_id, title, summary, instructions, deliverable, kind, pay_cents, level) values ('X-0001', 'data-science', 'Too much pay', 'More than the most a task pays', 'Do a calibration task worth too much.', 'A zip file', 'practice', 150100, 'expert');
+    raise exception 'FAIL: a $1,501 task accepted';
   exception when check_violation then null; end;
-  insert into app.paid_tasks(code, domain_id, title, summary, instructions, deliverable, kind, pay_cents, level, est_minutes) values ('X-0002', 'data-science', 'Six hours of work', 'Sixty dollars, the most', 'Do a long calibration task.', 'A zip file', 'practice', 6000, 'expert', 360);
-  raise notice 'PASS: calibration drafts pay about $10 an hour; up to $60 is allowed and more is refused';
+  insert into app.paid_tasks(code, domain_id, title, summary, instructions, deliverable, kind, pay_cents, level, est_minutes, rate_cents) values ('X-0002', 'data-science', 'Six hours of work', 'Four hundred and twenty dollars', 'Do a long calibration task.', 'A zip file', 'practice', 42000, 'expert', 360, 7000);
+  raise notice 'PASS: calibration drafts are priced by level and hours; up to $1,500 a task is allowed and more is refused';
 end $$;
 
 -- ===== hidden solutions: administrators only =====
@@ -126,7 +126,7 @@ declare c uuid; s uuid; t uuid := pg_temp.task(code);
 begin
   if retired_too then reset role; update app.paid_tasks set retired_at = null, status = 'open' where id = t; end if;
   perform pg_temp.as_user(u);
-  perform app.accept_task_terms('tasks-2026-11c');
+  perform app.accept_task_terms('tasks-2026-11d');
   c := app.claim_paid_task(t);
   perform pg_temp.pre(c::text);
   s := app.submit_task_work(c, 'work.zip', pg_temp.zip(), '[]', '{"ok": true}', 'Work.', '{}');

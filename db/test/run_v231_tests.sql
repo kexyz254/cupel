@@ -46,7 +46,7 @@ begin
   amt := pg_temp.v(format('select amount_cents from app.invoices where number = %L', n))::bigint;
   perform app.confirm_manual_payment(n, 'PP' || upper(substr(md5(n), 1, 12)), amt, 'USD', '');
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000e2311');
-  perform app.accept_task_terms('tasks-2026-11c');
+  perform app.accept_task_terms('tasks-2026-11d');
   c := app.claim_paid_task(t, true); perform pg_temp.pre(c::text);
   s := app.submit_task_work(c, 'work.zip', pg_temp.zip(), '[]', '{"ok": true}', 'Done.', '{}');
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000a2311');

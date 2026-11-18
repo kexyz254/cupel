@@ -93,7 +93,7 @@ try:
         card = own.locator('.slip.st-wait').first
         card.locator('summary:has-text("Edit the task the expert will see")').click()
         tf = 'form[data-form="saveTask"] '
-        card.locator(tf + 'input[name="pay"]').fill('60'); card.locator(tf + 'input[name="hours"]').fill('72')
+        card.locator(tf + 'input[name="rate"]').fill('36'); card.locator(tf + 'input[name="minutes"]').fill('100'); card.locator(tf + 'input[name="hours"]').fill('72')
         card.locator(tf + 'textarea[name="reviewer_notes"]').fill('Run their samples.csv: two rows.')
         card.locator(tf + 'button[type="submit"]').click(); toast(own, 'Task saved')
         check('the draft task carries the attachment as its starter, priced at $60 + 20% = $72', 'e23_samples.csv' in own.inner_text('#main') and '$72.00' in own.inner_text('form[data-form="workQuoteSend"]'))

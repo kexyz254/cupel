@@ -244,3 +244,22 @@ details.terms h4{margin:12px 0 2px;font-size:15px}details.terms p{font-size:14.5
 .subhint{font-size:13.5px;margin:8px 0 0}
 form[data-form="submitTask"] .seg{max-width:460px}
 form[data-form="submitTask"] .fld .code{font-weight:700}
+
+/* 2.6.2 getting-started guide and role finder */
+.guide{background:#fff;border:1px solid var(--line);border-left:4px solid var(--seal);border-radius:6px;padding:20px 22px;margin:22px 0 6px}
+.guide>.slip-h p{font-size:15.5px}
+.gsteps{margin:16px 0 18px;padding:0;list-style:none;counter-reset:g;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.gsteps li{counter-increment:g;position:relative;padding-top:40px;font-size:14.5px;color:var(--muted)}
+.gsteps li b{color:var(--ink);display:block;margin-bottom:2px;font-size:15.5px}
+.gsteps li::before{content:counter(g);position:absolute;top:0;left:0;width:30px;height:30px;border:2px solid var(--ink);border-radius:50%;display:grid;place-items:center;font-weight:800;color:var(--ink);background:var(--sheet)}
+.finder{border-top:1px solid var(--line);padding-top:14px}
+.slip .finder{border-top:0;padding-top:0}
+.bgchips{display:flex;flex-wrap:wrap;gap:8px}
+.bgchip{font:inherit;font-size:14px;font-weight:600;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--sheet);color:var(--ink);cursor:pointer}
+.bgchip:hover{border-color:var(--ink)}
+.bgchip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.rolepick{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.rolepick>div{flex:1 1 380px}
+.rolepick .muted{font-size:14.5px}
+@media (max-width:820px){.gsteps{grid-template-columns:1fr 1fr}}
+@media (max-width:520px){.gsteps{grid-template-columns:1fr}.guide{padding:16px}}

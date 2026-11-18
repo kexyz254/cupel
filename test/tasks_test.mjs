@@ -151,11 +151,11 @@ const taskBody = { domain_id: 'software-engineering', title: 'Total the payments
   context: 'The CSV comes from a payments export.', requirements: ['solution.py defines totals(path)', 'An empty file returns an empty dict', 'README.md says how to run it'],
   examples: 'totals("payments.csv") == {"A": 12.0, "B": 5.0}', constraints: 'Standard library only.', reviewer_notes: 'Try an empty file by hand.',
   deliverable: 'A zip with solution.py and README.md', required_files: ['solution.py', 'README.md'], rubric: ['Totals are correct on the sample file | 50', 'Handles an empty file | 30', 'README explains how to run it | 20'],
-  pay_cents: 500, level: 'standard', hours_allowed: 24, est_minutes: 45 };
+  rate_cents: 2500, level: 'standard', hours_allowed: 24, est_minutes: 12 };   // 2.6.2: $25 an hour for 12 minutes is $5
 res = await call(w1, 'POST', '/admin/tasks', taskBody);
 check('a worker cannot create tasks', res.status === 403, res);
-res = await call(admin, 'POST', '/admin/tasks', { ...taskBody, pay_cents: 6500 });
-check('calibration pay above $60 is refused by the API', res.status === 400, res.body);
+res = await call(admin, 'POST', '/admin/tasks', { ...taskBody, rate_cents: 9000 });
+check('an hourly rate above $70 is refused by the API', res.status === 400, res.body);
 res = await call(admin, 'POST', '/admin/tasks', taskBody); const taskId = res.body.id;
 check('the owner creates a task', ok(res) && /^[0-9a-f-]{36}$/.test(taskId), res.body);
 res = await call(admin, 'POST', '/admin/tasks/' + taskId + '/starter', { file_name: 'payments.csv', data_b64: Buffer.from('customer,amount\nA,10\nB,5\nA,2\n').toString('base64') });
@@ -167,10 +167,10 @@ const paidOnly = (ok(res) ? res.body.tasks : []).filter((x) => x.kind !== 'start
 check('someone without a passport sees the paid pool but cannot claim, and not the instructions', ok(res) && paidOnly.length === 1 && paidOnly[0].eligible === false && !paidOnly[0].instructions, res.body);
 res = await call(w1, 'POST', '/tasks/' + taskId + '/claim');
 check('claiming needs the terms first', res.status === 400 && /terms/.test(res.body.error), res.body);
-await call(w1, 'POST', '/tasks/terms', { version: 'tasks-2026-11c' });
+await call(w1, 'POST', '/tasks/terms', { version: 'tasks-2026-11d' });
 res = await call(w1, 'POST', '/tasks/' + taskId + '/claim'); const claimId = res.body.claim_id;
 check('a passport holder claims the task', ok(res) && claimId, res.body);
-await call(w2, 'POST', '/tasks/terms', { version: 'tasks-2026-11c' });
+await call(w2, 'POST', '/tasks/terms', { version: 'tasks-2026-11d' });
 res = await call(w2, 'POST', '/tasks/' + taskId + '/claim');
 check('a second passport holder cannot take the held task', res.status === 400, res.body);
 res = await call(w1, 'GET', '/tasks/files/starter/' + taskId);
@@ -259,9 +259,11 @@ res = await call(w2, 'POST', '/tasks/claims/' + c3 + '/submit', { ai_policy: tru
 check('and the worker can still submit', ok(res), res.body);
 
 // client project work (outsourcing)
-res = await call(admin, 'POST', '/admin/tasks', { ...taskBody, title: 'Practice task priced at sixty-five dollars', pay_cents: 6500 });
-check('practice tasks cannot pay more than $60', res.status === 400, res.body);
-res = await call(admin, 'POST', '/admin/tasks', { ...taskBody, title: 'Client: review five coding tasks', kind: 'project', confidential: true, pay_cents: 15000, hours_allowed: 336 }); const pjt = res.body.id;
+res = await call(admin, 'POST', '/admin/tasks', { ...taskBody, title: 'Practice task priced at twenty dollars an hour', rate_cents: 2000 });
+check('an hourly rate below $25 is refused', res.status === 400, res.body);
+res = await call(admin, 'POST', '/admin/tasks', { ...taskBody, title: 'Practice task at the expert rate', rate_cents: undefined, level: 'expert', est_minutes: 360 });
+check('a six-hour expert calibration task pays $420 at the expert rate', ok(res) && (await call(admin, 'GET', '/admin/tasks')).body.tasks.find((t) => t.id === res.body.id).pay_cents === 42000, res.body);
+res = await call(admin, 'POST', '/admin/tasks', { ...taskBody, title: 'Client: review five coding tasks', kind: 'project', confidential: true, rate_cents: 5000, est_minutes: 180, hours_allowed: 336 }); const pjt = res.body.id;
 check('client project work can pay $150 and allow 14 days', ok(res) && pjt, res.body);
 await call(admin, 'POST', '/admin/tasks/' + pjt + '/status', { status: 'open' });
 res = await call(admin, 'GET', '/admin/tasks');

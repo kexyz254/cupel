@@ -42,7 +42,7 @@ do $$ begin perform 1 from app.paid_tasks; raise exception 'FAIL: a worker read 
 exception when insufficient_privilege then raise notice 'PASS: the task tables are closed to direct reads'; end $$;
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000a2201'); set role authenticated;
 do $$ declare a uuid; b uuid; c uuid; d uuid; begin
-  begin perform app.save_paid_task(null, pg_temp.task('Too expensive task', 6500)); raise exception 'FAIL: calibration pay above $60 accepted';
+  begin perform app.save_paid_task(null, (pg_temp.task('Too expensive task', 6500) - 'pay_cents') || '{"rate_cents": 9000}'); raise exception 'FAIL: an hourly rate above $70 accepted';
   exception when others then if sqlerrm like 'FAIL%' then raise; end if; end;
   begin perform app.save_paid_task(null, pg_temp.task('No rubric task', 500) || '{"rubric": []}'); raise exception 'FAIL: a task without a rubric accepted';
   exception when others then if sqlerrm like 'FAIL%' then raise; end if; end;
@@ -71,7 +71,7 @@ do $$ begin
   if (app.task_pool() -> 'tasks' -> 0 ->> 'eligible')::boolean then raise exception 'FAIL: someone without a passport is eligible'; end if;
   if (app.task_pool() -> 'tasks' -> 0) ? 'instructions' then raise exception 'FAIL: instructions shown to someone who cannot claim'; end if;
   if (app.task_pool()::text) like '%Check the empty case by hand%' then raise exception 'FAIL: the owner''s notes leak into the pool'; end if;
-  perform app.accept_task_terms('tasks-2026-11c');
+  perform app.accept_task_terms('tasks-2026-11d');
   begin perform app.claim_paid_task(current_setting('t.a')::uuid); raise exception 'FAIL: claimed without a passport';
   exception when others then if sqlerrm like 'FAIL%' then raise; end if; if sqlerrm not like '%passport%' then raise exception 'FAIL: wrong error: %', sqlerrm; end if; end;
   raise notice 'PASS: without a passport the pool is visible but nothing can be claimed, and instructions stay hidden';
@@ -80,7 +80,7 @@ reset role; select pg_temp.act('00000000-0000-0000-0000-0000000e2201'); set role
 do $$ declare c uuid; begin
   begin perform app.claim_paid_task(current_setting('t.a')::uuid); raise exception 'FAIL: claimed before accepting the terms';
   exception when others then if sqlerrm like 'FAIL%' then raise; end if; if sqlerrm not like '%terms%' then raise exception 'FAIL: wrong error: %', sqlerrm; end if; end;
-  perform app.accept_task_terms('tasks-2026-11c');
+  perform app.accept_task_terms('tasks-2026-11d');
   begin perform app.claim_paid_task(current_setting('t.b')::uuid); raise exception 'FAIL: claimed a data task with a software passport';
   exception when others then if sqlerrm like 'FAIL%' then raise; end if; end;
   c := app.claim_paid_task(current_setting('t.a')::uuid); perform set_config('t.c1', c::text, false);
@@ -92,7 +92,7 @@ do $$ declare c uuid; begin
 end $$;
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000e2202'); set role authenticated;
 do $$ begin
-  perform app.accept_task_terms('tasks-2026-11c');
+  perform app.accept_task_terms('tasks-2026-11d');
   begin perform app.claim_paid_task(current_setting('t.a')::uuid); raise exception 'FAIL: two people hold the same task';
   exception when others then if sqlerrm like 'FAIL%' then raise; end if; end;
   -- $10 is booked of $15: the $8 data task would go over the budget
@@ -281,14 +281,14 @@ insert into app.projects(id, org_id, title, kind) values ('00000000-0000-0000-00
 select pg_temp.act('00000000-0000-0000-0000-0000000a2201'); set role authenticated;
 do $$ declare pj uuid; begin
   perform app.set_task_settings(0, 1000);   -- a zero practice budget: project work must still be claimable
-  begin perform app.save_paid_task(null, pg_temp.task('Practice task priced too high', 6500)); raise exception 'FAIL: a practice task paid $65';
+  begin perform app.save_paid_task(null, pg_temp.task('Practice task held too long', 6500) || '{"hours_allowed": 200}'); raise exception 'FAIL: a practice task allowed more than 7 days';
   exception when others then if sqlerrm like 'FAIL%' then raise; end if; if sqlerrm not like '%client work%' then raise exception 'FAIL: wrong error: %', sqlerrm; end if; end;
   pj := app.save_paid_task(null, pg_temp.task('Review 5 client coding tasks', 15000) || '{"kind": "project", "project_id": "00000000-0000-0000-0000-00000000c222", "confidential": true, "hours_allowed": 336}');
   perform set_config('t.pj', pj::text, false);
   perform app.set_paid_task_status(pj, 'open');
   if (app.task_project_choices() -> 0 ->> 'org') <> 'Acme Labs Secret' then raise exception 'FAIL: the owner cannot pick the client project'; end if;
   if (select x -> 'project' ->> 'org' from jsonb_array_elements(app.admin_task_board() -> 'tasks') x where x ->> 'id' = pj::text) <> 'Acme Labs Secret' then raise exception 'FAIL: the board does not show the project'; end if;
-  raise notice 'PASS: practice tasks stay at $60 or less; a client project task pays up to $500, allows up to 30 days, and is linked to its project for the owner';
+  raise notice 'PASS: practice tasks allow up to 7 days; a client project task allows up to 30 days and is linked to its project for the owner';
 end $$;
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000e2201'); set role authenticated;
 do $$ declare c uuid; begin

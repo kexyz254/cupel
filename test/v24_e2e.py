@@ -50,9 +50,9 @@ try:
             pg.goto(last_link(email, 'signup')); pg.wait_for_selector('#tabrow a', timeout=10000); settle(pg)
 
         own = person(); signup(own, 'Peter Owner', 'admin@cupel.test')
-        psql("update app.paid_tasks set status = 'open', published_at = now() where code = 'C-0001'")   # one paid calibration task in Software Engineering
+        psql("update app.paid_tasks set status = 'open', published_at = now() where code = 'C-0001'; update app.task_settings set monthly_budget_cents = 100000")   # one paid calibration task in Software Engineering ($150 since 2.6.2, so a $1,000 budget)
         lr = person(); signup(lr, 'Lerato Learner', 'lerato@cupel.test')
-        check('the overview points someone without a passport to free starter tasks', 'Start with free starter tasks' in lr.inner_text('#main'))
+        check('the overview points someone without a passport to free starter tasks', 'free starter tasks' in lr.inner_text('#main'))
         go(lr, '#tasks')
         txt = lr.inner_text('#main')
         check('Expert work leads with the starter tasks and the two routes to a passport', 'Starter tasks: learn the standard, earn a passport' in txt and 'complete 3 free starter tasks' in txt and lr.locator('.taskcard.starter').count() == 9)

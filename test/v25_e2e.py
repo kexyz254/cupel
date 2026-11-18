@@ -50,7 +50,7 @@ try:
         check('the prototypes are grouped as retired, without Reopen', own.locator('summary:has-text("Retired prototype tasks (19)")').count() == 1 and
               own.locator('details:has(summary:has-text("Retired prototype tasks")) button[data-status="open"]').count() == 0)
         c1 = own.locator('.slip:has(h3:has-text("C-0001"))').first
-        check('the paid calibration drafts pay about $10 an hour ($30.00 for three hours)', '$30.00' in c1.inner_text() and 'Draft' in c1.inner_text(), c1.inner_text()[:200])
+        check('since 2.6.2 the paid calibration drafts pay by level: $150.00 for three Advanced hours at $50', '$150.00' in c1.inner_text() and 'Draft' in c1.inner_text(), c1.inner_text()[:200])
         s10.locator('button[data-act="loadSolution"]').click()
         own.wait_for_selector('#main form[data-form="saveSolution"] textarea[name="solution"]')
         sol = own.input_value('form[data-form="saveSolution"] textarea[name="solution"]')
