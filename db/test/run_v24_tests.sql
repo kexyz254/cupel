@@ -22,7 +22,7 @@ create or replace function pg_temp.starter(u text, code text, decision text, sco
 declare c uuid; s uuid;
 begin
   perform pg_temp.as_user(u);
-  perform app.accept_task_terms('tasks-2026-11b');
+  perform app.accept_task_terms('tasks-2026-11c');
   c := app.claim_paid_task(pg_temp.task(code));
   perform pg_temp.pre(c::text);
   s := app.submit_task_work(c, 'work.zip', pg_temp.zip(), '[]', '{"ok": true}', 'My attempt.', '{}');
@@ -51,11 +51,11 @@ end $$;
 do $$ declare c1 uuid; c2 uuid; begin
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000f2401');
   perform pg_temp.fails(format('select app.claim_paid_task(%L)', pg_temp.task('S-0010')), 'terms');
-  perform app.accept_task_terms('tasks-2026-11b');
+  perform app.accept_task_terms('tasks-2026-11c');
   c1 := app.claim_paid_task(pg_temp.task('S-0010'));
   perform pg_temp.fails(format('select app.claim_paid_task(%L)', pg_temp.task('S-0011')), 'release');
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000f2402');
-  perform app.accept_task_terms('tasks-2026-11b');
+  perform app.accept_task_terms('tasks-2026-11c');
   c2 := app.claim_paid_task(pg_temp.task('S-0010'));
   if pg_temp.v(format('select status from app.paid_tasks where code = %L', 'S-0010')) <> 'open' then raise exception 'FAIL: the starter task left the pool'; end if;
   perform app.release_task_claim(c2);
