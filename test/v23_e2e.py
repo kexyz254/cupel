@@ -127,7 +127,7 @@ try:
         tc = ex.locator('.taskcard:has-text("Fix ISO date parsing")')
         check('the expert sees confidential client work at $60, without the business name', tc.count() == 1 and 'Client work, confidential' in tc.inner_text() and '$60.00' in tc.inner_text() and 'Acme' not in ex.inner_text('#main'))
         tc.locator('input[name="ack"]').check(); tc.locator('button[type="submit"]').click(); toast(ex, 'Task claimed')
-        ex.set_input_files('form[data-form="submitTask"] input[type=file]', v1); ex.click('form[data-form="submitTask"] button[value="check"]'); ex.wait_for_selector('[data-submit]:not([hidden])', timeout=20000)
+        ex.set_input_files('form[data-form="submitTask"] input[type=file]', v1); ex.click('form[data-form="submitTask"] button[value="check"]'); ex.wait_for_selector('[data-submit]:not([disabled])', timeout=20000)
         ex.click('form[data-form="submitTask"] button[value="submit"]'); toast(ex, 'Submitted')
 
         # ---- Cupel QA delivers ----
@@ -166,7 +166,7 @@ try:
         rq.locator('textarea[name="note"]').fill('Row 2 of their samples.csv is +05.'); rq.locator('button[value="send_back"]').click(); toast(own, 'Sent back to the expert')
         go(ex, '#tasks')
         check('the expert sees revision 1 of 2 with the client\'s reason and Cupel\'s note', 'Revision 1 of 2' in ex.inner_text('#main') and '+05 still fail' in ex.inner_text('#main') and 'Row 2' in ex.inner_text('#main'))
-        ex.set_input_files('form[data-form="submitTask"] input[type=file]', v2); ex.click('form[data-form="submitTask"] button[value="check"]'); ex.wait_for_selector('[data-submit]:not([hidden])', timeout=20000)
+        ex.set_input_files('form[data-form="submitTask"] input[type=file]', v2); ex.click('form[data-form="submitTask"] button[value="check"]'); ex.wait_for_selector('[data-submit]:not([disabled])', timeout=20000)
         ex.click('form[data-form="submitTask"] button[value="submit"]'); toast(ex, 'Submitted')
         go(own, '#admin/tasks')
         rv = own.locator('.slip:has(form[data-form="taskReview"])').first

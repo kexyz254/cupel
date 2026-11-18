@@ -22,10 +22,13 @@ if (process.argv.includes('--reset')) {
 const fakeAi = process.env.CUPEL_FAKE_AI === '1' ? { configured: true, model: 'stand-in', async firstLook(input) {
   await new Promise((r) => setTimeout(r, 300));
   const hasTests = input.files.some((f) => /test/i.test(f.path));
+  const todo = input.files.some((f) => /TODO/.test(f.text));          // a file still marked TODO: R1 reads as partly met
+  const unsure = input.files.some((f) => /unsure/i.test(f.path));     // a file named unsure...: the reading is not sure
+  const verdict = (i) => (i === 1 && !hasTests ? 'not_met' : i === 0 && todo ? 'partly' : 'met');
   return { summary: 'Delivered ' + input.files.length + ' readable file(s): ' + input.files.map((f) => f.path).join(', ') + '.',
-    requirements: (input.task.requirements || []).map((r, i) => ({ id: r.id, verdict: i === 1 && !hasTests ? 'not_met' : 'met', note: i === 1 && !hasTests ? 'No test shows the empty-file case.' : 'Shown in the files.' })),
+    requirements: (input.task.requirements || []).map((r, i) => ({ id: r.id, verdict: verdict(i), note: i === 0 && todo ? 'Part of the work is still marked TODO.' : i === 1 && !hasTests ? 'No test shows the empty-file case.' : 'Shown in the files.' })),
     criteria: (input.task.rubric || []).map((c, i) => ({ id: c.id, verdict: i === 1 ? 'partly' : 'met', note: i === 1 ? 'Empty input is not shown to work.' : 'Looks right from reading.' })),
-    issues: hasTests ? [] : ['Add a test for an empty file.'], suggested_score: 4, confidence: 'medium', reviewer_notes: 'Run it on the sample file.', model: 'stand-in', usage: null };
+    issues: [...(hasTests ? [] : ['Add a test for an empty file.']), ...(todo ? ['Finish the parts marked TODO.'] : [])], suggested_score: 4, confidence: unsure ? 'low' : 'medium', reviewer_notes: 'Run it on the sample file.', model: 'stand-in', usage: null };
 } } : null;
 const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' } }, log: { error: (...a) => console.error(...a), warn() {} } });
 
