@@ -150,10 +150,10 @@ const paidOnly = (ok(res) ? res.body.tasks : []).filter((x) => x.kind !== 'start
 check('someone without a passport sees the paid pool but cannot claim, and not the instructions', ok(res) && paidOnly.length === 1 && paidOnly[0].eligible === false && !paidOnly[0].instructions, res.body);
 res = await call(w1, 'POST', '/tasks/' + taskId + '/claim');
 check('claiming needs the terms first', res.status === 400 && /terms/.test(res.body.error), res.body);
-await call(w1, 'POST', '/tasks/terms', { version: 'tasks-2026-11b' });
+await call(w1, 'POST', '/tasks/terms', { version: 'tasks-2026-11c' });
 res = await call(w1, 'POST', '/tasks/' + taskId + '/claim'); const claimId = res.body.claim_id;
 check('a passport holder claims the task', ok(res) && claimId, res.body);
-await call(w2, 'POST', '/tasks/terms', { version: 'tasks-2026-11b' });
+await call(w2, 'POST', '/tasks/terms', { version: 'tasks-2026-11c' });
 res = await call(w2, 'POST', '/tasks/' + taskId + '/claim');
 check('a second passport holder cannot take the held task', res.status === 400, res.body);
 res = await call(w1, 'GET', '/tasks/files/starter/' + taskId);
@@ -164,17 +164,17 @@ check('someone else cannot download the starter file', res.status === 404, res.b
 const bad = makeZip([{ path: 'solution.py', data: 'print(1)' }]);
 res = await call(w1, 'POST', '/tasks/claims/' + claimId + '/check', { file_name: 'mine.zip', data_b64: bad.toString('base64') });
 check('"Run checks" reports the missing README without submitting', ok(res) && res.body.ok === false && res.body.hard.some((h) => h.id === 'missing_file'), res.body);
-res = await call(w1, 'POST', '/tasks/claims/' + claimId + '/submit', { file_name: 'mine.zip', data_b64: bad.toString('base64') });
+res = await call(w1, 'POST', '/tasks/claims/' + claimId + '/submit', { ai_policy: true, file_name: 'mine.zip', data_b64: bad.toString('base64') });
 check('submitting a zip that fails the checks is refused, with the checks', res.status === 400 && res.body.checks && res.body.checks.hard.length === 1, res.body);
 const work = makeZip([{ path: 'mine/solution.py', data: 'import csv\ndef totals(path):\n    out = {}\n    for r in csv.DictReader(open(path)):\n        out[r["customer"]] = out.get(r["customer"], 0) + float(r["amount"])\n    return out\n' }, { path: 'mine/README.md', data: '# Totals\nRun: python -c "import solution; print(solution.totals(\'payments.csv\'))"\n' }]);
-res = await call(w1, 'POST', '/tasks/claims/' + claimId + '/submit', { file_name: 'mine.zip', data_b64: work.toString('base64') });
+res = await call(w1, 'POST', '/tasks/claims/' + claimId + '/submit', { ai_policy: true, file_name: 'mine.zip', data_b64: work.toString('base64') });
 check('submitting before the full check is refused', res.status === 400 && /full check/.test(res.body.error), res.body);
 notMet = ['R2'];
 res = await call(w1, 'POST', '/tasks/claims/' + claimId + '/precheck', { file_name: 'mine.zip', data_b64: work.toString('base64') });
 check('the full check reads every requirement and reports R2 as not met, without the owner-only fields', ok(res) && res.body.ready && res.body.ai_status === 'done' && res.body.ai.requirements.length === 3 && res.body.not_met.join() === 'R2' && !('suggested_score' in res.body.ai) && res.body.checks_used === 1, res.body);
-res = await call(w1, 'POST', '/tasks/claims/' + claimId + '/submit', { file_name: 'mine.zip', data_b64: work.toString('base64') });
+res = await call(w1, 'POST', '/tasks/claims/' + claimId + '/submit', { ai_policy: true, file_name: 'mine.zip', data_b64: work.toString('base64') });
 check('a requirement read as not met blocks the submission until it is fixed or explained', res.status === 400 && /R2/.test(res.body.error), res.body);
-res = await call(w1, 'POST', '/tasks/claims/' + claimId + '/submit', { file_name: 'mine.zip', data_b64: work.toString('base64'), note: 'Used the csv module.', overrides: { R2: 'DictReader on an empty file yields no rows, so the dict stays empty.' } });
+res = await call(w1, 'POST', '/tasks/claims/' + claimId + '/submit', { ai_policy: true, file_name: 'mine.zip', data_b64: work.toString('base64'), note: 'Used the csv module.', overrides: { R2: 'DictReader on an empty file yields no rows, so the dict stays empty.' } });
 const subId = res.body.submission_id;
 check('with an explanation for R2 the zip is submitted', ok(res) && subId && res.body.checks.ok, res.body);
 res = await call(w1, 'POST', '/tasks/submissions/' + subId + '/first-look');
@@ -218,7 +218,7 @@ const w2zip = makeZip([{ path: 'solution.py', data: 'print(1)' }]).toString('bas
 aiMode = 'fail';
 res = await call(w2, 'POST', '/tasks/claims/' + c2 + '/precheck', { file_name: 'w2.zip', data_b64: w2zip });
 check('when the automatic reading fails the worker is told and can still submit', ok(res) && res.body.ai_status === 'failed' && /Cupel reviews every submission/.test(res.body.message), res.body);
-res = await call(w2, 'POST', '/tasks/claims/' + c2 + '/submit', { file_name: 'w2.zip', data_b64: w2zip }); const s2 = res.body.submission_id;
+res = await call(w2, 'POST', '/tasks/claims/' + c2 + '/submit', { ai_policy: true, file_name: 'w2.zip', data_b64: w2zip }); const s2 = res.body.submission_id;
 check('a submission after a failed reading goes through', ok(res) && s2, res.body);
 aiMode = 'ok';
 res = await call(admin, 'POST', '/tasks/submissions/' + s2 + '/first-look', { again: true });
@@ -238,7 +238,7 @@ for (let i = 0; i < 10; i++) await call(w2, 'POST', '/tasks/claims/' + c3 + '/pr
 const before = aiCalls;
 res = await call(w2, 'POST', '/tasks/claims/' + c3 + '/precheck', { file_name: 'w2.zip', data_b64: makeZip([{ path: 'solution.py', data: 'print(99)' }]).toString('base64') });
 check('after ten automatic readings on one task the file checks still run, but no more readings are paid for', ok(res) && res.body.ai_status === 'limit' && aiCalls === before && /10 automatic readings/.test(res.body.message), res.body);
-res = await call(w2, 'POST', '/tasks/claims/' + c3 + '/submit', { file_name: 'w2.zip', data_b64: makeZip([{ path: 'solution.py', data: 'print(99)' }]).toString('base64') });
+res = await call(w2, 'POST', '/tasks/claims/' + c3 + '/submit', { ai_policy: true, file_name: 'w2.zip', data_b64: makeZip([{ path: 'solution.py', data: 'print(99)' }]).toString('base64') });
 check('and the worker can still submit', ok(res), res.body);
 
 // client project work (outsourcing)

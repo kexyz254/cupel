@@ -195,7 +195,7 @@ try:
         site.goto(BASE + '/disputes'); site.wait_for_timeout(200)
         check('the public disputes page sets out revisions, appeals, re-review and arbitration with time limits', all(x in site.inner_text('main') for x in ['Ask for a revision', 'Appeal', '5 working days', 'arbitration', 'Time limits']))
         site.goto(BASE + '/terms/business'); site.wait_for_timeout(200)
-        check('the public business terms show their version', 'business-2026-11' in site.inner_text('main') and 'Payment first' in site.inner_text('main'))
+        check('the public business terms show their version', 'business-2026-11b' in site.inner_text('main') and 'Payment first' in site.inner_text('main'))
         phone = person(390, 844); phone.goto(BASE + '/app'); phone.wait_for_selector('form[data-form="signin"]')
         phone.fill('form[data-form="signin"] input[name="email"]', 'amina@acme.test'); phone.fill('form[data-form="signin"] input[name="password"]', PW)
         phone.click('form[data-form="signin"] button[type="submit"]'); phone.wait_for_selector('#tabrow a', timeout=10000); settle(phone)
