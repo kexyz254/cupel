@@ -122,6 +122,18 @@ if (cf) cf.addEventListener('submit', async e => {
 
 let rz = 0; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawHero, 150); });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawHero);
+// 2.2: live numbers for the expert work section (counts and pay only: task content stays in the workspace)
+(function workStats() {
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  if (!document.getElementById('workStats')) return;
+  fetch('/api/tasks/public', { headers: { Accept: 'application/json' } }).then(r => (r.ok ? r.json() : null)).then(x => {
+    if (!x) throw new Error('no stats');
+    const d = (c) => '$' + Math.round(c / 100);
+    set('ws-open', String(x.open || 0)); set('ws-done', String(x.done || 0));
+    set('ws-pay', x.open ? (x.min_pay_cents === x.max_pay_cents ? d(x.min_pay_cents) : d(x.min_pay_cents) + ' to ' + d(x.max_pay_cents)) : '$1 to $20, more for client work');
+    set('ws-fields', (x.fields || []).length ? x.fields.join(', ') : 'Opening soon');
+  }).catch(() => { set('ws-open', 'See the workspace'); set('ws-pay', '$1 to $20, more for client work'); set('ws-fields', 'Coding and data first'); set('ws-done', 'New'); });
+})();
 // Route last, once every declaration above exists (a page opened on #pay once ran code that was not yet declared).
 route();
 })();

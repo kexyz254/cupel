@@ -5,6 +5,8 @@
 
 import { readCapture, toCents } from './paypal.mjs';
 import { generalChecks, keyHint } from './checks.mjs';
+import { taskChecks, textForReview, MAX_ZIP_BYTES } from './tasks.mjs';
+import { createHash } from 'node:crypto';
 
 // jsonb parameters are always sent as JSON text: node-postgres would turn a JS array into a Postgres array literal
 const J = (x) => JSON.stringify(x);
@@ -48,12 +50,12 @@ export const v = {
 };
 
 // ---------- the API ----------
-export function createApi({ db, paypal, config = {}, log = console }) {
+export function createApi({ db, paypal, ai = null, config = {}, log = console }) {
   const adminEmails = new Set((config.adminEmails || []).map((e) => e.trim().toLowerCase()).filter(Boolean));
   const ensured = new Map(); // sub -> email, per warm function instance
   const routes = [];
-  const route = (method, pattern, access, handler) => routes.push({
-    method, access, handler, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'),
+  const route = (method, pattern, access, handler, opts = {}) => routes.push({
+    method, access, handler, maxBody: opts.maxBody || MAX_BODY, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'),
   });
 
   const asUser = (ctx, fn) => db.asUser(ctx.user.sub, fn);
@@ -93,6 +95,7 @@ export function createApi({ db, paypal, config = {}, log = console }) {
     paypal_button: config.paypalButton && config.paypalButton.id ? { client_id: config.paypalButton.clientId, id: config.paypalButton.id } : null,
     paypal_link: config.paypalButton && config.paypalButton.id ? 'https://www.paypal.com/ncp/payment/' + encodeURIComponent(config.paypalButton.id) : null,
     contact_email: config.contactEmail || null,
+    ai_first_look: Boolean(ai && ai.configured),
   }));
 
   route('GET', '/catalog', 'public', async () => db.asAnon((tx) => tx.value(`select json_build_object(
@@ -125,7 +128,8 @@ export function createApi({ db, paypal, config = {}, log = console }) {
                   from app.passports p join app.domains d on d.id = p.domain_id where p.expert_id = app.uid()),
     'reviews_pending', (select count(*)::int from app.review_assignments ra left join app.reviews r on r.review_assignment_id = ra.id
                         where ra.reviewer_id = app.uid() and r.submitted_at is null),
-    'pods', (select count(*)::int from app.project_members where expert_id = app.uid())
+    'pods', (select count(*)::int from app.project_members where expert_id = app.uid()),
+    'tasks', app.my_task_summary()
   )`)));
 
   route('PATCH', '/me', 'user', async (ctx) => {
@@ -271,7 +275,9 @@ export function createApi({ db, paypal, config = {}, log = console }) {
         'projects_requested', (select count(*)::int from app.projects where status = 'requested'),
         'deliverables_waiting', (select count(*)::int from app.deliverables where status = 'submitted'),
         'unmatched_payments', (select count(*)::int from app.unmatched_payments where matched_invoice is null),
-        'agents_pending', (select count(*)::int from app.agents where status in ('registered', 'assessment_pending', 'under_evaluation'))))`);
+        'agents_pending', (select count(*)::int from app.agents where status in ('registered', 'assessment_pending', 'under_evaluation')),
+        'task_reviews', (app.task_queue_counts() ->> 'reviews')::int,
+        'task_payouts', (app.task_queue_counts() ->> 'payouts')::int))`);
   }));
 
   route('GET', '/admin/people', 'user', (ctx) => asUser(ctx, async (tx) => {
@@ -642,6 +648,235 @@ export function createApi({ db, paypal, config = {}, log = console }) {
     return { ok: true };
   });
 
+  // ===== paid tasks (2.2): passport holders claim, upload a zip, get checks and a first look; the owner reviews and pays =====
+  const ZIP_BODY = { maxBody: 6_000_000 };
+  function fileB64(x, name, max = MAX_ZIP_BYTES) {
+    if (typeof x !== 'string' || x.length < 4) throw bad(name + ' is required');
+    const raw = x.replace(/^data:[^;,]*;base64,/, '').replace(/\s+/g, '');
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(raw)) throw bad(name + ' must be base64');
+    const buf = Buffer.from(raw, 'base64');
+    if (!buf.length) throw bad(name + ' is empty');
+    if (buf.length > max) throw bad('the file is over ' + Math.round(max / 1024 / 1024) + ' MB');
+    return buf;
+  }
+  // criteria come as objects {criterion, weight} or as lines "criterion | 40"
+  function rubricList(x) {
+    if (!Array.isArray(x) || x.length < 1 || x.length > 12) throw bad('give 1 to 12 scoring criteria');
+    return x.map((c, i) => {
+      let t = typeof c === 'string' ? c : c && typeof c.criterion === 'string' ? c.criterion : '';
+      let w = c && typeof c === 'object' && c.weight !== undefined ? Number(c.weight) : null;
+      const m = typeof c === 'string' ? /^(.*?)\s*\|\s*(\d{1,3})\s*%?\s*$/.exec(c) : null;
+      if (m) { t = m[1]; w = Number(m[2]); }
+      if (t.trim().length < 5 || t.length > 500) throw bad('criterion ' + (i + 1) + ' needs 5 to 500 characters');
+      if (w !== null && (!Number.isInteger(w) || w < 1 || w > 100)) throw bad('criterion ' + (i + 1) + ' needs a weight from 1 to 100');
+      return w === null ? { criterion: t.trim() } : { criterion: t.trim(), weight: w };
+    });
+  }
+  function requirementList(x) {
+    const list = (Array.isArray(x) ? x : []).map((r) => (typeof r === 'string' ? r : r && typeof r.text === 'string' ? r.text : '')).map((r) => r.trim()).filter(Boolean);
+    if (list.length < 1 || list.length > 15) throw bad('give 1 to 15 requirements, one per line');
+    list.forEach((r, i) => { if (r.length < 5 || r.length > 600) throw bad('requirement R' + (i + 1) + ' needs 5 to 600 characters'); });
+    return list;
+  }
+  function taskFields(b) {
+    return {
+      domain_id: v.str(b.domain_id, 'domain_id', 2, 60),
+      also_open_to: v.strArr(b.also_open_to, 'also_open_to', 13, 60),
+      title: v.str(b.title, 'title', 5, 160),
+      summary: v.str(b.summary, 'summary', 10, 400),
+      instructions: v.str(b.instructions, 'problem statement', 20, 20000),
+      context: v.optStr(b.context, 'context', 8000) || '',
+      requirements: requirementList(b.requirements),
+      examples: v.optStr(b.examples, 'examples', 12000) || '',
+      constraints: v.optStr(b.constraints, 'constraints', 4000) || '',
+      reviewer_notes: v.optStr(b.reviewer_notes, 'reviewer notes', 8000) || '',
+      deliverable: v.str(b.deliverable, 'deliverable', 10, 4000),
+      required_files: v.strArr(b.required_files, 'required_files', 20, 200),
+      rubric: rubricList(b.rubric),
+      kind: b.kind === undefined ? 'practice' : v.oneOf(b.kind, 'kind', ['practice', 'project']),
+      project_id: b.project_id ? v.uuid(b.project_id, 'project_id') : null,
+      confidential: b.confidential === undefined ? false : v.bool(b.confidential, 'confidential'),
+      pay_cents: v.int(b.pay_cents, 'pay_cents', 100, b.kind === 'project' ? 50000 : 2000),
+      level: v.oneOf(b.level, 'level', ['basic', 'standard', 'advanced', 'expert']),
+      hours_allowed: v.int(b.hours_allowed === undefined || b.hours_allowed === null ? 48 : b.hours_allowed, 'hours_allowed', 2, b.kind === 'project' ? 720 : 168),
+      est_minutes: v.int(b.est_minutes === undefined || b.est_minutes === null ? 60 : b.est_minutes, 'est_minutes', 10, 1200),
+    };
+  }
+  const workerView = (r) => { if (!r) return r; const { suggested_score, reviewer_notes, model, usage, ...rest } = r; return rest; };
+  async function myClaim(ctx, id) {
+    const work = await asUser(ctx, (tx) => tx.value('select app.my_task_work()'));
+    const c = (work.claims || []).find((x) => x.id === id);
+    if (!c) throw new HttpError(404, 'claim not found');
+    return c;
+  }
+
+  route('GET', '/tasks/public', 'public', async () => db.asAnon((tx) => tx.value('select app.task_public_stats()')));
+  route('GET', '/tasks', 'user', (ctx) => asUser(ctx, (tx) => tx.value('select app.task_pool()')));
+  route('GET', '/tasks/mine', 'user', (ctx) => asUser(ctx, (tx) => tx.value('select app.my_task_work()')));
+  route('POST', '/tasks/terms', 'user', async (ctx) => {
+    const version = v.str(ctx.body.version, 'version', 3, 40);
+    await asUser(ctx, (tx) => tx.value('select app.accept_task_terms($1::text)', [version]));
+    return { ok: true };
+  });
+  route('POST', '/tasks/:id/claim', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    const ack = ctx.body && ctx.body.confidential_ack === true;
+    const claim = await asUser(ctx, (tx) => tx.value('select app.claim_paid_task($1::uuid, $2::boolean)', [id, ack]));
+    return { claim_id: claim };
+  });
+  route('POST', '/tasks/claims/:id/release', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'claim');
+    await asUser(ctx, (tx) => tx.value('select app.release_task_claim($1::uuid)', [id]));
+    return { ok: true };
+  });
+  // run the checks without submitting
+  route('POST', '/tasks/claims/:id/check', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'claim');
+    const fileName = v.str(ctx.body.file_name, 'file_name', 1, 200);
+    const buf = fileB64(ctx.body.data_b64, 'data_b64', MAX_ZIP_BYTES + 1024 * 1024);
+    const c = await myClaim(ctx, id);
+    const { manifest, root, ...pub } = taskChecks({ buf, fileName, requiredFiles: c.task.required_files });
+    return { ...pub, files: manifest.length };
+  }, ZIP_BODY);
+  // the full check before submission: the file checks, then the automatic reading of every requirement (10 readings per task)
+  const PRECHECKS_PER_TASK = 10;
+  route('POST', '/tasks/claims/:id/precheck', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'claim');
+    const fileName = v.str(ctx.body.file_name, 'file_name', 1, 200);
+    const buf = fileB64(ctx.body.data_b64, 'data_b64', MAX_ZIP_BYTES + 1024 * 1024);
+    const c = await myClaim(ctx, id);
+    if (!['active', 'changes'].includes(c.status)) throw bad('this task is not waiting for your work');
+    const { manifest, root, ...pub } = taskChecks({ buf, fileName, requiredFiles: c.task.required_files });
+    if (!pub.ok) return { ready: false, checks: pub, ai_status: 'skipped', not_met: [], checks_used: c.checks_used };
+    const sha = createHash('sha256').update(buf).digest('hex');
+    let status = 'off'; let result = null;
+    if (ai && ai.configured) {
+      if (c.checks_used >= PRECHECKS_PER_TASK) status = 'limit';
+      else {
+        let text = { files: [], skipped: [] }; try { text = textForReview(buf); } catch { /* the model sees the file list only */ }
+        try { result = await ai.firstLook({ task: c.task, files: text.files, skipped: text.skipped, manifest, note: '' }); status = 'done'; }
+        catch (e) { log.warn && log.warn('full check failed:', e && e.message); status = 'failed'; result = { error: String((e && e.message) || 'failed').slice(0, 200) }; }
+      }
+    }
+    await db.asService((tx) => tx.value('select app.store_task_precheck($1::uuid, $2::text, $3::jsonb, $4::text, $5::jsonb)', [id, sha, J(pub), status, result === null ? null : J(result)]));
+    const notMet = status === 'done' ? (result.requirements || []).filter((r) => r.verdict === 'not_met').map((r) => r.id) : [];
+    return { ready: true, checks: pub, sha256: sha, ai_status: status, ai: status === 'done' ? workerView(result) : null, not_met: notMet,
+      checks_used: c.checks_used + (status === 'done' || status === 'failed' ? 1 : 0), checks_allowed: PRECHECKS_PER_TASK,
+      message: status === 'failed' ? 'The automatic reading did not work this time (' + result.error + '). You can try again, or submit: Cupel reviews every submission.'
+        : status === 'limit' ? 'You have used the ' + PRECHECKS_PER_TASK + ' automatic readings for this task. The file checks still run, and you can submit.' : null };
+  }, ZIP_BODY);
+  route('POST', '/tasks/claims/:id/submit', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'claim');
+    const fileName = v.str(ctx.body.file_name, 'file_name', 5, 200);
+    const note = v.optStr(ctx.body.note, 'note', 2000) || '';
+    const overrides = ctx.body.overrides === undefined || ctx.body.overrides === null ? {} : v.obj(ctx.body.overrides, 'overrides', 20_000);
+    for (const [k, val] of Object.entries(overrides)) if (!/^R\d{1,2}$/.test(k) || typeof val !== 'string' || val.length > 1000) throw bad('explanations are short texts keyed by requirement (R1, R2, ...)');
+    const buf = fileB64(ctx.body.data_b64, 'data_b64', MAX_ZIP_BYTES + 1024 * 1024);
+    const c = await myClaim(ctx, id);
+    if (!['active', 'changes'].includes(c.status)) throw bad('this task is not waiting for your work');
+    const { manifest, root, ...pub } = taskChecks({ buf, fileName, requiredFiles: c.task.required_files });
+    if (!pub.ok) { const e = new HttpError(400, 'fix the problems the checks found before submitting'); e.checks = pub; throw e; }
+    const sid = await asUser(ctx, (tx) => tx.value('select app.submit_task_work($1::uuid, $2::text, $3::text, $4::jsonb, $5::jsonb, $6::text, $7::jsonb)',
+      [id, fileName, buf.toString('base64'), J(manifest), J(pub), note, J(overrides)]));
+    return { submission_id: sid, checks: pub };
+  }, ZIP_BODY);
+  // the automatic first look: the worker (once a submission, up to three tries) or the owner (again: true runs it afresh)
+  route('POST', '/tasks/submissions/:id/first-look', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'submission');
+    const who = await asUser(ctx, async (tx) => ({ can: await tx.value('select app.can_run_task_ai($1::uuid)', [id]), admin: await tx.value('select app.is_admin()') }));
+    if (!who.can) throw new HttpError(404, 'submission not found');
+    const view = (r) => (who.admin ? r : workerView(r));
+    const inp = await db.asService((tx) => tx.value('select app.task_ai_inputs($1::uuid)', [id]));
+    if (!inp) throw new HttpError(404, 'submission not found');
+    const again = who.admin && ctx.body && ctx.body.again === true;
+    if (inp.ai_status === 'done' && !again) return { ai_status: 'done', ai: view(inp.ai_result) };
+    const store = (status, result) => db.asService((tx) => tx.value('select app.store_task_ai($1::uuid, $2::text, $3::jsonb)', [id, status, result === null ? null : J(result)]));
+    if (!ai || !ai.configured) { await store('off', null); return { ai_status: 'off' }; }
+    if (inp.ai_attempts >= 3 && !who.admin) throw new HttpError(429, 'the first look was tried three times; the reviewer reads your work either way');
+    let text = { files: [], skipped: [] };
+    try { if (inp.file_b64) text = textForReview(Buffer.from(inp.file_b64, 'base64')); } catch { /* unreadable: the model sees the file list only */ }
+    try {
+      const r = await ai.firstLook({ task: inp.task, files: text.files, skipped: text.skipped, manifest: inp.manifest, note: inp.note });
+      await store('done', r);
+      return { ai_status: 'done', ai: view(r) };
+    } catch (e) {
+      log.warn && log.warn('first look failed:', e && e.message);
+      await store('failed', { error: String((e && e.message) || 'failed').slice(0, 200) });
+      return { ai_status: 'failed', error: 'The automatic first look did not work this time (' + ((e && e.message) || 'error') + '). Your work is submitted; the reviewer reads it either way.' };
+    }
+  });
+  route('GET', '/tasks/files/:kind/:id', 'user', async (ctx) => {
+    const kind = v.oneOf(ctx.params.kind, 'kind', ['submission', 'starter']);
+    const id = v.uuid(ctx.params.id, 'file');
+    return asUser(ctx, (tx) => tx.value('select app.task_file($1::text, $2::uuid)', [kind, id]));
+  });
+  route('POST', '/tasks/payouts', 'user', async (ctx) => {
+    const method = v.oneOf(ctx.body.method, 'method', ['paypal', 'mpesa']);
+    const dest = v.str(ctx.body.destination, 'destination', 5, 120);
+    const id = await asUser(ctx, (tx) => tx.value('select app.request_task_payout($1::text, $2::text)', [method, dest]));
+    return { payout_id: id };
+  });
+
+  // the owner
+  route('GET', '/admin/tasks', 'user', (ctx) => asUser(ctx, async (tx) => {
+    await requireAdmin(tx);
+    await tx.value('select app.purge_old_task_files()');
+    return { ...(await tx.value('select app.admin_task_board()')), projects: await tx.value('select app.task_project_choices()'), ai_first_look: Boolean(ai && ai.configured) };
+  }));
+  route('POST', '/admin/tasks', 'user', async (ctx) => {
+    const f = taskFields(ctx.body);
+    const id = await asUser(ctx, (tx) => tx.value('select app.save_paid_task(null, $1::jsonb)', [J(f)]));
+    return { id };
+  });
+  route('PUT', '/admin/tasks/:id', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task'); const f = taskFields(ctx.body);
+    await asUser(ctx, (tx) => tx.value('select app.save_paid_task($1::uuid, $2::jsonb)', [id, J(f)]));
+    return { id };
+  });
+  route('POST', '/admin/tasks/settings', 'user', async (ctx) => {
+    const budget = v.int(ctx.body.monthly_budget_cents, 'monthly_budget_cents', 0, 10_000_000);
+    const minp = v.int(ctx.body.min_payout_cents, 'min_payout_cents', 100, 100_000);
+    await asUser(ctx, (tx) => tx.value('select app.set_task_settings($1::int, $2::int)', [budget, minp]));
+    return { ok: true };
+  });
+  route('POST', '/admin/tasks/:id/status', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task'); const status = v.oneOf(ctx.body.status, 'status', ['draft', 'open', 'closed']);
+    await asUser(ctx, (tx) => tx.value('select app.set_paid_task_status($1::uuid, $2::text)', [id, status]));
+    return { ok: true };
+  });
+  route('POST', '/admin/tasks/:id/starter', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    if (ctx.body.remove === true) { await asUser(ctx, (tx) => tx.value('select app.set_task_starter($1::uuid, null, null)', [id])); return { ok: true }; }
+    const name = v.str(ctx.body.file_name, 'file_name', 3, 200);
+    const buf = fileB64(ctx.body.data_b64, 'data_b64');
+    await asUser(ctx, (tx) => tx.value('select app.set_task_starter($1::uuid, $2::text, $3::text)', [id, name, buf.toString('base64')]));
+    return { ok: true, size: buf.length };
+  }, ZIP_BODY);
+  route('POST', '/admin/tasks/submissions/:id/review', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'submission');
+    const decision = v.oneOf(ctx.body.decision, 'decision', ['accepted', 'changes', 'rejected']);
+    const score = v.optInt(ctx.body.score, 'score', 1, 5);
+    const feedback = v.str(ctx.body.feedback, 'feedback', 5, 4000);
+    const reopen = ctx.body.reopen === undefined ? true : v.bool(ctx.body.reopen, 'reopen');
+    await asUser(ctx, (tx) => tx.value('select app.review_task_submission($1::uuid, $2::text, $3::int, $4::text, $5::boolean)', [id, decision, score, feedback, reopen]));
+    return { ok: true };
+  });
+  route('POST', '/admin/tasks/claims/:id/release', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'claim'); const reason = v.str(ctx.body.reason, 'reason', 5, 300);
+    await asUser(ctx, (tx) => tx.value('select app.admin_release_task_claim($1::uuid, $2::text)', [id, reason]));
+    return { ok: true };
+  });
+  route('POST', '/admin/tasks/payouts/:id/paid', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'payout'); const ref = v.str(ctx.body.reference, 'reference', 4, 80); const note = v.optStr(ctx.body.note, 'note', 500) || '';
+    await asUser(ctx, (tx) => tx.value('select app.mark_task_payout_paid($1::uuid, $2::text, $3::text)', [id, ref, note]));
+    return { ok: true };
+  });
+  route('POST', '/admin/tasks/payouts/:id/reject', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'payout'); const reason = v.str(ctx.body.reason, 'reason', 5, 500);
+    await asUser(ctx, (tx) => tx.value('select app.reject_task_payout($1::uuid, $2::text)', [id, reason]));
+    return { ok: true };
+  });
+
   // ===== PayPal webhook: nothing is recorded unless PayPal verifies the signature =====
   route('POST', '/paypal/webhook', 'public', async (ctx) => {
     if (!paypal || !paypal.webhookConfigured) throw new HttpError(503, 'webhook not configured');
@@ -704,7 +939,7 @@ export function createApi({ db, paypal, config = {}, log = console }) {
           if (r.method === method) { match = { r, params: m.groups || {} }; break; }
         }
         if (!match) return allowed ? { status: 405, body: { error: 'method not allowed' } } : { status: 404, body: { error: 'no such endpoint' } };
-        if (rawBody && rawBody.length > MAX_BODY) return { status: 413, body: { error: 'request too large' } };
+        if (rawBody && rawBody.length > match.r.maxBody) return { status: 413, body: { error: 'request too large' } };
 
         let who = null;
         if (user && typeof user.sub === 'string' && UUID.test(user.sub) && typeof user.email === 'string' && user.email.includes('@')) {

@@ -9,6 +9,7 @@
 import { createApi } from '../../server/api.mjs';
 import { makeDb, pgConnector } from '../../server/db.mjs';
 import { makePayPal } from '../../server/paypal.mjs';
+import { makeAi } from '../../server/ai.mjs';
 
 let api;
 function getApi() {
@@ -16,6 +17,8 @@ function getApi() {
     const env = process.env;
     api = createApi({
       db: makeDb(pgConnector()),
+      // the automatic first look at paid task work: on only when ANTHROPIC_API_KEY is set in the site's environment (Functions scope)
+      ai: makeAi({ apiKey: env.ANTHROPIC_API_KEY, baseUrl: env.ANTHROPIC_BASE_URL, model: env.CUPEL_AI_MODEL }),
       paypal: makePayPal({ clientId: env.PAYPAL_CLIENT_ID, secret: env.PAYPAL_CLIENT_SECRET, env: env.PAYPAL_ENV === 'live' ? 'live' : 'sandbox', webhookId: env.PAYPAL_WEBHOOK_ID }),
       config: { adminEmails: (env.CUPEL_ADMIN_EMAILS || '').split(','), contactEmail: env.CONTACT_EMAIL || null, paypalButton: { id: env.PAYPAL_HOSTED_BUTTON_ID || 'QENTDUA933NDL', clientId: env.PAYPAL_HOSTED_CLIENT_ID || 'BAAVkpjTIJh8g6TAmcEOYiDGGM8R1DyVRzWtUjGD4ZFwZimayaQv-rs9_K9kTpihltiEhjoSHzpibcyogY' }, version: env.COMMIT_REF ? env.COMMIT_REF.slice(0, 7) : 'dev' },
     });

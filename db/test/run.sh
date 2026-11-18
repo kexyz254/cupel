@@ -9,3 +9,4 @@ for f in netlify/database/migrations/*.sql; do $PSQL -d cupel_test -f "$f"; done
 $PSQL -d cupel_test -f db/test/run_tests.sql 2>&1 | grep -E "PASS|FAIL|ERROR|ALL TESTS" | sed -e "s/^psql:[^ ]* NOTICE:  //"
 $PSQL -d cupel_test -f db/test/run_agent_tests.sql 2>&1 | grep -E "PASS|FAIL|ERROR|ALL AGENTTRUST" | sed -e "s/^psql:[^ ]* NOTICE:  //"
 $PSQL -d cupel_test -f db/test/run_v21_tests.sql 2>&1 | grep -E "PASS|FAIL|ERROR|ALL 2.1" | sed -e "s/^psql:[^ ]* NOTICE:  //"
+$PSQL -d cupel_test -f db/test/run_v22_tests.sql 2>&1 | grep -E "PASS|FAIL|ERROR|ALL 2.2" | sed -e "s/^psql:[^ ]* NOTICE:  //"

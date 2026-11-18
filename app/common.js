@@ -117,6 +117,17 @@
     { id: 'live_call', text: 'I will join a short live call, if asked, to walk through my choices.' },
     { id: 'time_ok', text: 'I have the time this assessment needs, or I will save drafts and finish within 7 days.' }
   ];
+  // ---- 2.2: paid tasks. The terms a passport holder accepts before claiming a task (the version is stored with the acceptance) ----
+  CupelKit.TASK_TERMS_VERSION = 'tasks-2026-11';
+  CupelKit.TASK_TERMS = [
+    ['Who takes on work', 'Holders of an active Cupel passport in the task\'s field: Cupel verifies people before they work. You hold one task at a time. Each task shows its pay and the time allowed; if the time runs out or you release the task, it goes back to the pool for someone else.'],
+    ['Your own work', 'Do the work yourself. Documentation and search are fine. If an AI assistant helped with any part, say which part in your note. Work that is copied, mostly generated, or that you could not explain on a short call is not accepted. Never include anything you must keep confidential for an employer or client.'],
+    ['How work is reviewed', 'Upload one zip file. Automatic checks run first, then an automatic first look reads your files and gives quick feedback: that first look uses Anthropic\'s AI service, which receives your files for this purpose only. It does not decide anything. Cupel reviews every submission and either accepts it with a score from 1 to 5, asks for changes (you get 72 more hours), or does not accept it, always with written feedback.'],
+    ['Pay', 'Accepted work earns the pay shown on the task: calibration tasks pay $1 to $20, client work pays what the task shows. Ask for a payout once your balance reaches the minimum shown in your account; Cupel pays it by PayPal or M-PESA within 7 days and shows you the transaction code. Calibration tasks are limited by a monthly budget, so some months they are fully booked. You work as an independent expert, not an employee, and you handle your own taxes.'],
+    ['Client work', 'Some tasks are parts of work a client has hired Cupel for. They pay more and may be confidential: you will not share, publish or reuse the task, its files or your work, and the client is not named to you. Cupel may ask you to sign a separate confidentiality agreement before you start.'],
+    ['Ownership and your record', 'When Cupel pays for accepted work, Cupel owns it and may use it, for example to assess you, to improve assessments, or in work for clients. Work that is not accepted stays yours. Uploaded files are deleted 90 days after the decision. Accepted tasks and their average score show on your passport in that field.'],
+    ['Fair use', 'One account per person. Cupel can remove task access for copied work, fake details or several accounts, and can change or stop paid tasks for the future; work already accepted is still paid.'],
+  ];
   // Who is signed in to the workspace on this browser, read from the session the workspace keeps (same site).
   // Only the display name and email from the token are read; nothing is sent anywhere.
   CupelKit.session = function () {
