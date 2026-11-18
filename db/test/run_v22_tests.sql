@@ -59,7 +59,7 @@ do $$ declare a uuid; b uuid; c uuid; d uuid; begin
   begin perform app.save_paid_task(null, pg_temp.task('No requirements task', 500) || '{"requirements": []}'); raise exception 'FAIL: a task without requirements accepted';
   exception when others then if sqlerrm like 'FAIL%' then raise; end if; end;
   perform app.set_paid_task_status(a, 'open'); perform app.set_paid_task_status(b, 'open'); perform app.set_paid_task_status(c, 'open');
-  if pg_temp.v($q$select count(*) from app.paid_tasks where status = 'open'$q$)::int <> 3 then raise exception 'FAIL: tasks not published'; end if;
+  if pg_temp.v($q$select count(*) from app.paid_tasks where status = 'open' and kind <> 'starter'$q$)::int <> 3 then raise exception 'FAIL: tasks not published'; end if;
   perform app.set_task_settings(1500, 1000);
   raise notice 'PASS: the owner creates tasks (pay $1 to $20, a rubric, safe paths), publishes three and sets a $15 budget';
 end $$;
@@ -67,7 +67,7 @@ end $$;
 -- ===== claiming =====
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000e2203'); set role authenticated;
 do $$ begin
-  if jsonb_array_length(app.task_pool() -> 'tasks') <> 3 then raise exception 'FAIL: the pool does not list the open tasks'; end if;
+  if (select count(*) from jsonb_array_elements(app.task_pool() -> 'tasks') x where x ->> 'kind' <> 'starter') <> 3 then raise exception 'FAIL: the pool does not list the open tasks'; end if;
   if (app.task_pool() -> 'tasks' -> 0 ->> 'eligible')::boolean then raise exception 'FAIL: someone without a passport is eligible'; end if;
   if (app.task_pool() -> 'tasks' -> 0) ? 'instructions' then raise exception 'FAIL: instructions shown to someone who cannot claim'; end if;
   if (app.task_pool()::text) like '%Check the empty case by hand%' then raise exception 'FAIL: the owner''s notes leak into the pool'; end if;

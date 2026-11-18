@@ -124,7 +124,8 @@ check('the owner attaches a starter file', ok(res) && res.body.size > 10, res.bo
 res = await call(admin, 'POST', '/admin/tasks/' + taskId + '/status', { status: 'open' });
 check('the owner publishes it', ok(res), res.body);
 res = await call(nobody, 'GET', '/tasks');
-check('someone without a passport sees the pool but cannot claim, and not the instructions', ok(res) && res.body.tasks.length === 1 && res.body.tasks[0].eligible === false && !res.body.tasks[0].instructions, res.body);
+const paidOnly = (ok(res) ? res.body.tasks : []).filter((x) => x.kind !== 'starter');
+check('someone without a passport sees the paid pool but cannot claim, and not the instructions', ok(res) && paidOnly.length === 1 && paidOnly[0].eligible === false && !paidOnly[0].instructions, res.body);
 res = await call(w1, 'POST', '/tasks/' + taskId + '/claim');
 check('claiming needs the terms first', res.status === 400 && /terms/.test(res.body.error), res.body);
 await call(w1, 'POST', '/tasks/terms', { version: 'tasks-2026-11b' });

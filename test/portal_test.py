@@ -117,7 +117,7 @@ try:
 
         # client work: request, quote, accept, staff, deliver, accept, sign off, invoice
         go(cl, '#client'); cl.fill('form[data-form="createBusiness"] input[name="name"]', 'Client A Labs'); cl.fill('form[data-form="createBusiness"] input[name="country"]', 'Kenya')
-        cl.fill('form[data-form="createBusiness"] input[name="billing_email"]', 'ap@clienta.test'); cl.click('form[data-form="createBusiness"] button'); toast(cl, 'Business account opened')
+        cl.fill('form[data-form="createBusiness"] input[name="billing_email"]', 'ap@clienta.test'); cl.check('form[data-form="createBusiness"] input[name="terms"]'); cl.click('form[data-form="createBusiness"] button'); toast(cl, 'Business account opened')
         cl.click('summary:has-text("Request a task audit or a two-week pilot instead")')
         cl.fill('form[data-form="requestProject"] input[name="title"]', 'Physics eval set audit'); cl.fill('form[data-form="requestProject"] textarea[name="brief"]', 'Audit 40 physics evaluation items for correct reference answers, ambiguity and leakage before training.')
         cl.click('form[data-form="requestProject"] button[type="submit"]'); toast(cl, 'Request sent')

@@ -1,0 +1,10 @@
+# Cupel technical debt
+
+Each item has an owner, a due date and what "done" means. Reviewed every Monday in the weekly report.
+
+| # | Item | Why it matters | Owner | Due | Done when |
+| --- | --- | --- | --- | --- | --- |
+| D-1 | `test/site_test.py` is stale: it looks for a 1.x element (`a[data-role="sci-tasks"]`) and a hard-coded old path (`/home/claude/skillgrid`). It fails the same way on the 2.2 build. | The public site has no browser test of its own apart from the checks inside the 2.1 to 2.4 suites. | Claude (Cupel build), accountable: Peter | Fri 27 Nov 2026 | Rewritten against the current site (tabs, request forms, Pay, #platform, #business, #expertwork, /disputes, /terms/business), green, and in the release checklist. |
+| D-2 | `test/netlify_test.py` is stale for the same reasons (old path, 1.x selectors). | The Netlify package (headers, CSP, redirects, 404) is checked only indirectly by the dev server. | Claude (Cupel build), accountable: Peter | Fri 27 Nov 2026 | Rewritten to check `dist/netlify`: CSP hashes match the inline scripts, every redirect target exists, `/disputes` and `/terms/business` are served with the plain CSP; green. |
+| D-3 | Reminders and business emails go out by hand (Gmail drafts from Admin, Business work), because Cupel has no email-sending service. | Day-5 and day-6 reminders depend on someone opening the board. | Peter (create an account with an email service such as Resend and add its key in Netlify); Claude wires it in | When Peter has the key | Reminders are sent automatically and logged; the manual drafts remain as a fallback. |
+| D-4 | PayPal's REST app is not configured, so payments are confirmed by hand and the weekly refund check compares the ledger with PayPal through the PayPal connector, not server-side. | More manual steps; a missed refund is caught weekly rather than at once. | Peter (PayPal developer app keys in Netlify) | Before the first ten business orders | Captures and refunds are recorded by the webhook; the weekly check only reports differences. |

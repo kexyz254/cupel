@@ -43,9 +43,9 @@ end $$;
 -- ===== business accounts =====
 select pg_temp.act('00000000-0000-0000-0000-0000000b2301'); set role authenticated;
 do $$ declare o uuid; begin
-  perform pg_temp.fails($q$select app.create_business('Acme Data', '{"country": "Kenya", "billing_email": "not-an-email"}')$q$, 'email');
-  perform pg_temp.fails($q$select app.create_business('Acme Data', '{"billing_email": "ap@acme.test"}')$q$, 'country');
-  o := app.create_business('Acme Data', '{"country": "Kenya", "billing_email": "AP@acme.test", "website": "acme.test", "about": "We build evals."}');
+  perform pg_temp.fails($q$select app.create_business('Acme Data', '{"terms_version": "business-2026-11", "country": "Kenya", "billing_email": "not-an-email"}')$q$, 'email');
+  perform pg_temp.fails($q$select app.create_business('Acme Data', '{"terms_version": "business-2026-11", "billing_email": "ap@acme.test"}')$q$, 'country');
+  o := app.create_business('Acme Data', '{"terms_version": "business-2026-11", "country": "Kenya", "billing_email": "AP@acme.test", "website": "acme.test", "about": "We build evals."}');
   perform set_config('t.org', o::text, false);
   if app.business_view(o) -> 'profile' ->> 'website' <> 'https://acme.test' or app.business_view(o) -> 'profile' ->> 'billing_email' <> 'ap@acme.test' then raise exception 'FAIL: profile not normalised'; end if;
   perform app.add_org_member_by_email(o, 'member@acme.test', 'member');
@@ -55,7 +55,7 @@ do $$ declare o uuid; begin
 end $$;
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000b2303'); set role authenticated;
 do $$ begin
-  perform app.create_business('Other Co', '{"country": "Kenya", "billing_email": "ap@other.test"}');
+  perform app.create_business('Other Co', '{"terms_version": "business-2026-11", "country": "Kenya", "billing_email": "ap@other.test"}');
   perform pg_temp.fails(format('select app.business_view(%L)', current_setting('t.org')), 'not found');
   perform pg_temp.fails(format('select app.save_work_order(null, %L, pg_temp.wtask(%L))', current_setting('t.org'), 'Sneaky work order'), 'not a member');
   raise notice 'PASS: another business cannot see or post into this one';

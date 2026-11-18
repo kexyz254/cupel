@@ -130,7 +130,8 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
                         where ra.reviewer_id = app.uid() and r.submitted_at is null),
     'pods', (select count(*)::int from app.project_members where expert_id = app.uid()),
     'tasks', app.my_task_summary(),
-    'business_actions', app.my_business_actions()
+    'business_actions', app.my_business_actions(),
+    'business_due', app.my_business_due()
   )`)));
 
   route('PATCH', '/me', 'user', async (ctx) => {
@@ -696,10 +697,10 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
       deliverable: v.str(b.deliverable, 'deliverable', 10, 4000),
       required_files: v.strArr(b.required_files, 'required_files', 20, 200),
       rubric: rubricList(b.rubric),
-      kind: b.kind === undefined ? 'practice' : v.oneOf(b.kind, 'kind', ['practice', 'project']),
+      kind: b.kind === undefined ? 'practice' : v.oneOf(b.kind, 'kind', ['practice', 'project', 'starter']),
       project_id: b.project_id ? v.uuid(b.project_id, 'project_id') : null,
       confidential: b.confidential === undefined ? false : v.bool(b.confidential, 'confidential'),
-      pay_cents: v.int(b.pay_cents, 'pay_cents', 100, b.kind === 'project' ? 50000 : 2000),
+      pay_cents: b.kind === 'starter' ? 0 : v.int(b.pay_cents, 'pay_cents', 100, b.kind === 'project' ? 50000 : 2000),
       level: v.oneOf(b.level, 'level', ['basic', 'standard', 'advanced', 'expert']),
       hours_allowed: v.int(b.hours_allowed === undefined || b.hours_allowed === null ? 48 : b.hours_allowed, 'hours_allowed', 2, b.kind === 'project' ? 720 : 168),
       est_minutes: v.int(b.est_minutes === undefined || b.est_minutes === null ? 60 : b.est_minutes, 'est_minutes', 10, 1200),
@@ -743,6 +744,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
   }, ZIP_BODY);
   // the full check before submission: the file checks, then the automatic reading of every requirement (10 readings per task)
   const PRECHECKS_PER_TASK = 10;
+  const readingsFor = (c) => (c.task && c.task.kind === 'starter' ? 3 : PRECHECKS_PER_TASK);   // free starter work: 3 readings, to keep the cost down
   route('POST', '/tasks/claims/:id/precheck', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'claim');
     const fileName = v.str(ctx.body.file_name, 'file_name', 1, 200);
@@ -754,7 +756,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     const sha = createHash('sha256').update(buf).digest('hex');
     let status = 'off'; let result = null;
     if (ai && ai.configured) {
-      if (c.checks_used >= PRECHECKS_PER_TASK) status = 'limit';
+      if (c.checks_used >= readingsFor(c)) status = 'limit';
       else {
         let text = { files: [], skipped: [] }; try { text = textForReview(buf); } catch { /* the model sees the file list only */ }
         try { result = await ai.firstLook({ task: c.task, files: text.files, skipped: text.skipped, manifest, note: '' }); status = 'done'; }
@@ -764,9 +766,9 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     await db.asService((tx) => tx.value('select app.store_task_precheck($1::uuid, $2::text, $3::jsonb, $4::text, $5::jsonb)', [id, sha, J(pub), status, result === null ? null : J(result)]));
     const notMet = status === 'done' ? (result.requirements || []).filter((r) => r.verdict === 'not_met').map((r) => r.id) : [];
     return { ready: true, checks: pub, sha256: sha, ai_status: status, ai: status === 'done' ? workerView(result) : null, not_met: notMet,
-      checks_used: c.checks_used + (status === 'done' || status === 'failed' ? 1 : 0), checks_allowed: PRECHECKS_PER_TASK,
+      checks_used: c.checks_used + (status === 'done' || status === 'failed' ? 1 : 0), checks_allowed: readingsFor(c),
       message: status === 'failed' ? 'The automatic reading did not work this time (' + result.error + '). You can try again, or submit: Cupel reviews every submission.'
-        : status === 'limit' ? 'You have used the ' + PRECHECKS_PER_TASK + ' automatic readings for this task. The file checks still run, and you can submit.' : null };
+        : status === 'limit' ? 'You have used the ' + readingsFor(c) + ' automatic readings for this task. The file checks still run, and you can submit.' : null };
   }, ZIP_BODY);
   route('POST', '/tasks/claims/:id/submit', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'claim');
@@ -884,7 +886,8 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
 
   // ===== 2.3: business accounts and managed work (docs/v23-lifecycle.md) =====
   function businessProfile(b) {
-    return { website: v.optStr(b.website, 'website', 300), country: v.str(b.country, 'country', 2, 60), billing_email: v.str(b.billing_email, 'billing email', 5, 200), about: v.optStr(b.about, 'about', 1000) || '' };
+    return { website: v.optStr(b.website, 'website', 300), country: v.str(b.country, 'country', 2, 60), billing_email: v.str(b.billing_email, 'billing email', 5, 200), about: v.optStr(b.about, 'about', 1000) || '',
+      terms_version: v.optStr(b.terms_version, 'terms_version', 40) || '' };
   }
   function workFields(b, kind) {
     const s = v.obj(b.spec, 'spec', 120_000);
@@ -948,6 +951,22 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     await asUser(ctx, (tx) => tx.value('select app.cancel_work_order($1::uuid, $2::text)', [id, reason]));
     return { ok: true };
   });
+  route('POST', '/business/:id/terms', 'user', async (ctx) => {
+    const org = v.uuid(ctx.params.id, 'business'); const version = v.str(ctx.body.version, 'version', 3, 40);
+    await asUser(ctx, (tx) => tx.value('select app.accept_business_terms($1::uuid, $2::text)', [org, version]));
+    return { ok: true };
+  });
+  route('POST', '/business/orders/:id/notes', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'work'); const text = v.str(ctx.body.text, 'note', 5, 2000);
+    await asUser(ctx, (tx) => tx.value('select app.add_work_note($1::uuid, $2::text)', [id, text]));
+    return { ok: true };
+  });
+  route('POST', '/business/deliveries/:id/appeal', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'delivery'); const reason = v.str(ctx.body.reason, 'reason', 50, 4000);
+    const reqs = v.strArr(ctx.body.requirements, 'requirements', 15, 4);
+    if (!reqs.length || !reqs.every((r) => /^R\d{1,2}$/.test(r))) throw bad('choose the requirement(s) the work does not meet');
+    return { appeal_id: await asUser(ctx, (tx) => tx.value('select app.file_work_appeal($1::uuid, $2::text, $3::text[])', [id, reason, reqs])) };
+  });
   route('POST', '/business/quotes/:id/decision', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'quote'); const accept = v.bool(ctx.body.accept, 'accept');
     const reason = accept ? '' : v.str(ctx.body.reason, 'reason', 5, 1000);
@@ -965,6 +984,18 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
 
   // Cupel's side
   route('GET', '/admin/work', 'user', (ctx) => asUser(ctx, async (tx) => { await requireAdmin(tx); return tx.value('select app.admin_work_board()'); }));
+  route('GET', '/admin/work/ledger', 'user', (ctx) => asUser(ctx, async (tx) => { await requireAdmin(tx); return tx.value('select app.work_money_ledger()'); }));
+  route('POST', '/admin/work/appeals/:id/decision', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'appeal'); const upheld = v.bool(ctx.body.upheld, 'upheld');
+    const decision = v.str(ctx.body.decision, 'decision', 30, 4000); const cents = v.optInt(ctx.body.refund_cents, 'refund_cents', 0, 100_000_000) || 0;
+    await asUser(ctx, (tx) => tx.value('select app.decide_work_appeal($1::uuid, $2::boolean, $3::text, $4::int)', [id, upheld, decision, cents]));
+    return { ok: true };
+  });
+  route('POST', '/admin/work/deliveries/:id/reminder', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'delivery'); const day = v.int(ctx.body.day, 'day', 5, 6);
+    await asUser(ctx, (tx) => tx.value('select app.mark_work_reminder($1::uuid, $2::int)', [id, day]));
+    return { ok: true };
+  });
   route('POST', '/admin/work/settings', 'user', async (ctx) => {
     const pct = v.int(ctx.body.fee_pct, 'fee_pct', 0, 100);
     await asUser(ctx, (tx) => tx.value('select app.set_work_fee($1::int)', [pct]));

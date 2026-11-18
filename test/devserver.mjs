@@ -88,6 +88,8 @@ http.createServer(async (req, res) => {
     if (req.method === 'POST' && path === '/') { res.writeHead(200); return res.end('ok'); } // Netlify Forms stand-in
     let file = path === '/' ? 'index.html' : path.replace(/^\//, '');
     if (path === '/app' || path === '/verify' || path.startsWith('/verify/')) file = 'app.html';
+    if (path === '/disputes') file = 'disputes.html';
+    if (path === '/terms/business') file = 'business-terms.html';
     if (file.includes('..') || !existsSync(STATIC + file)) { res.writeHead(404, { 'content-type': 'text/html', ...Object.fromEntries(headersFor('/404.html')) }); return res.end(readFileSync(STATIC + '404.html')); }
     const hs = Object.fromEntries(headersFor(path));
     res.writeHead(200, { 'content-type': TYPES[file.split('.').pop()] || 'application/octet-stream', ...hs }); res.end(readFileSync(STATIC + file));
