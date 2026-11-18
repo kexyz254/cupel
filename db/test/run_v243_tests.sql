@@ -43,7 +43,7 @@ values ('T-2431', 'data-science', 'Count rows by month', 'Count rows per month i
 -- ===== accepted automatically, pay recorded =====
 do $$ declare c uuid; s uuid; begin
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000e2431');
-  perform app.accept_task_terms('tasks-2026-11b');
+  perform app.accept_task_terms('tasks-2026-11c');
   c := app.claim_paid_task(pg_temp.task('T-2431'));
   s := pg_temp.hand_in('00000000-0000-0000-0000-0000000e2431', c, 31);
   perform pg_temp.fails(format('select app.auto_review_paid(%L, %L, 5, %L)', s, 'accepted', 'I approve my own paid work, thanks.'), 'permission');

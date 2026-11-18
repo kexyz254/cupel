@@ -40,3 +40,9 @@ status = 200
 from = "/terms/business"
 to = "/business-terms.html"
 status = 200
+
+# 2.5.2: the AI-use policy
+[[redirects]]
+from = "/ai-policy"
+to = "/ai-policy.html"
+status = 200

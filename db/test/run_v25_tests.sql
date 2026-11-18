@@ -35,7 +35,7 @@ do $$ begin
   raise notice 'PASS: the 19 prototype tasks are retired and stay closed; nine hard starter tasks are open';
 end $$;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000f2501');
-select app.accept_task_terms('tasks-2026-11b');
+select app.accept_task_terms('tasks-2026-11c');
 select pg_temp.fails($q$select app.claim_paid_task(pg_temp.task('S-0001'))$q$, 'closed');
 do $$ begin raise notice 'PASS: no one can start a retired starter task'; end $$;
 
@@ -126,7 +126,7 @@ declare c uuid; s uuid; t uuid := pg_temp.task(code);
 begin
   if retired_too then reset role; update app.paid_tasks set retired_at = null, status = 'open' where id = t; end if;
   perform pg_temp.as_user(u);
-  perform app.accept_task_terms('tasks-2026-11b');
+  perform app.accept_task_terms('tasks-2026-11c');
   c := app.claim_paid_task(t);
   perform pg_temp.pre(c::text);
   s := app.submit_task_work(c, 'work.zip', pg_temp.zip(), '[]', '{"ok": true}', 'Work.', '{}');

@@ -102,3 +102,27 @@ wait still apply to version 2.0.
 
 Tests: DB 156 checks (4 new for 2.5.1), API 161 (2 new: the reviewer's key carries decoys and model answers; the candidate never
 receives them), browser 2.1, 2.4, 2.5 and portal pass. The 2.2 DB test and the task module test now check the $60 cap from 2.5.
+
+# Cupel 2.5.2: the AI-use policy
+
+Published at `/ai-policy` (text in `CupelKit.AI_POLICY`, `app/common.js`; page written by `build.py`). Owner decisions, 18 Nov 2026:
+AI output is banned in delivered work (no longer "allowed if disclosed"); open-weight models are banned for experts too; client work
+goes to an AI service only with the business's OK; the owner can suspend a passport from People; pay already sent is not taken back.
+
+- **Client work and AI** (migration `0019_v252_ai_policy.sql`): `projects.ai_checks_ok` (default off, for orders already open too).
+  `app.ai_allowed_for_task/claim/submission` decide; the full check, the first look (also Cupel's "again"), automatic review and
+  Test with AI all honour it. An owner of the business switches it on the order page ("AI checks"); the change is logged on the
+  order (`ai_checks_on` / `ai_checks_off`). Cupel's own starter and calibration tasks are unchanged.
+- **Hand-in confirmation**: `POST /tasks/claims/:id/submit` requires `ai_policy: true` (the workspace sends it; the page says that
+  submitting confirms the policy); `task_submissions.tools_declared_at` records it.
+- **Terms**: expert work terms `tasks-2026-11c` (the AI rule, "up to $60 a task", suspension in Fair use); business terms
+  `business-2026-11b` (the AI line in Confidentiality). Experts accept again before their next claim; an owner before the next quote.
+- **Passports**: People shows "Change status" under every passport (suspend, reinstate, revoke, with a reason in the audit log),
+  starter passports included. Claiming paid work already requires an active passport.
+- **Links**: assessment preflight, expert terms, hand-in, site FAQ and footer, legal pages' footer. Stale "$1 to $20" pay text fixed
+  (site, workspace hero).
+
+Tests: DB 2.5.2 (5 checks), work API 130 (13 new), browser 2.5.2 (18, new); every other suite unchanged and green.
+
+**Before telling anyone the policy is live:** run Test with AI on the 9 live starter tasks and the 4 calibration drafts, so the first
+check ("tasks are built for AI to fail") is true.

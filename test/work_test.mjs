@@ -34,9 +34,9 @@ psql(['-d', DB, '-c', `do $$ declare tpl uuid; a uuid; begin select id into tpl 
 // ===== the business account =====
 let res = await call(boss, 'POST', '/business', { name: 'Acme Evals', country: 'Kenya', billing_email: 'ap@acme.test' });
 check('a business account needs the business terms accepted', res.status === 400 && /terms/.test(res.body.error), res.body);
-res = await call(boss, 'POST', '/business', { name: 'Acme Evals', country: 'Kenya', billing_email: 'not an email', terms_version: 'business-2026-11' });
+res = await call(boss, 'POST', '/business', { name: 'Acme Evals', country: 'Kenya', billing_email: 'not an email', terms_version: 'business-2026-11b' });
 check('a business account needs a real billing email', res.status === 400 && /email/.test(res.body.error), res.body);
-res = await call(boss, 'POST', '/business', { name: 'Acme Evals', website: 'acme.test', country: 'Kenya', billing_email: 'ap@acme.test', about: 'We build agent evals.', terms_version: 'business-2026-11' });
+res = await call(boss, 'POST', '/business', { name: 'Acme Evals', website: 'acme.test', country: 'Kenya', billing_email: 'ap@acme.test', about: 'We build agent evals.', terms_version: 'business-2026-11b' });
 const org = res.body.org_id;
 check('the owner opens a business account', ok(res) && org, res.body);
 res = await call(boss, 'POST', '/client/orgs/' + org + '/members', { email: 'eng@acme.test', role: 'member' });
@@ -108,7 +108,7 @@ check('the work is active and the item open to verified experts', o.status === '
 // ===== the expert =====
 res = await call(expert, 'POST', '/tasks/terms', { version: 'tasks-2026-11' });
 check('the old terms are refused', res.status === 400 && /updated/.test(res.body.error), res.body);
-await call(expert, 'POST', '/tasks/terms', { version: 'tasks-2026-11b' });
+await call(expert, 'POST', '/tasks/terms', { version: 'tasks-2026-11c' });
 res = await call(expert, 'GET', '/tasks');
 const card = res.body.tasks.find((x) => x.id === task);
 check('the expert sees confidential client work, without the business name', card && card.confidential && !JSON.stringify(res.body).includes('Acme'), card);
@@ -118,7 +118,7 @@ check('the expert claims it', ok(res) && claim, res.body);
 const zip = makeZip([{ path: 'ingest.py', data: 'def parse(s):\n    return s\n' }, { path: 'test_ingest.py', data: 'def test_a():\n    assert True\n' }]).toString('base64');
 res = await call(expert, 'POST', '/tasks/claims/' + claim + '/precheck', { file_name: 'work.zip', data_b64: zip });
 check('the full check runs (reading off without a key)', ok(res) && res.body.ready, res.body);
-res = await call(expert, 'POST', '/tasks/claims/' + claim + '/submit', { file_name: 'work.zip', data_b64: zip, note: 'All formats handled.' });
+res = await call(expert, 'POST', '/tasks/claims/' + claim + '/submit', { ai_policy: true, file_name: 'work.zip', data_b64: zip, note: 'All formats handled.' });
 check('the expert hands in', ok(res), res.body);
 res = await call(boss, 'GET', '/client');
 o = res.body[0].work.orders[0];
@@ -151,7 +151,7 @@ res = await call(expert, 'GET', '/tasks/mine');
 let mc = res.body.claims.find((x) => x.id === claim);
 check('the expert sees the revision, round 1, with the reason and Cupel\'s note', mc.status === 'changes' && mc.revision_round === 1 && /\+05/.test(mc.revision_note) && /samples\.csv/.test(mc.revision_note), mc);
 await call(expert, 'POST', '/tasks/claims/' + claim + '/precheck', { file_name: 'work2.zip', data_b64: makeZip([{ path: 'ingest.py', data: 'def parse(s):\n    return s  # +05\n' }, { path: 'test_ingest.py', data: 'def test_b():\n    assert True\n' }]).toString('base64') });
-res = await call(expert, 'POST', '/tasks/claims/' + claim + '/submit', { file_name: 'work2.zip', data_b64: makeZip([{ path: 'ingest.py', data: 'def parse(s):\n    return s  # +05\n' }, { path: 'test_ingest.py', data: 'def test_b():\n    assert True\n' }]).toString('base64'), note: 'Added +05.' });
+res = await call(expert, 'POST', '/tasks/claims/' + claim + '/submit', { ai_policy: true, file_name: 'work2.zip', data_b64: makeZip([{ path: 'ingest.py', data: 'def parse(s):\n    return s  # +05\n' }, { path: 'test_ingest.py', data: 'def test_b():\n    assert True\n' }]).toString('base64'), note: 'Added +05.' });
 check('the expert hands in the revision', ok(res), res.body);
 res = await call(admin, 'GET', '/admin/tasks');
 const sub2 = res.body.reviews.find((r) => r.task.id === task);
@@ -222,7 +222,7 @@ res = await call(boss, 'POST', '/business/deliveries/' + o.items[0].deliveries[0
 check('a delivery the business accepted itself cannot be appealed', res.status === 400 && /appeal is for/.test(res.body.error), res.body);
 res = await call(boss, 'POST', '/business/' + org + '/terms', { version: 'business-2020-01' });
 check('old business terms cannot be accepted', res.status === 400 && /updated/.test(res.body.error), res.body);
-res = await call(boss, 'POST', '/business/' + org + '/terms', { version: 'business-2026-11' });
+res = await call(boss, 'POST', '/business/' + org + '/terms', { version: 'business-2026-11b' });
 check('the owner can accept the current business terms again', ok(res), res.body);
 res = await call(admin, 'GET', '/admin/work/ledger');
 check('the ledger lists the PayPal payment and totals', ok(res) && res.body.payments.some((x) => x.provider_ref === '8XY12345AB678') && res.body.totals.paid_in_cents >= 7200, res.body.totals);
@@ -235,7 +235,7 @@ await call(learner, 'GET', '/me');
 res = await call(learner, 'GET', '/tasks');
 const st = res.body.tasks.filter((x) => x.kind === 'starter');
 check('a new account sees nine free starter tasks it can take, with progress per field', st.length === 9 && st.every((x) => x.eligible && x.pay_cents === 0 && x.instructions) && res.body.starter.length === 3, res.body.starter);
-await call(learner, 'POST', '/tasks/terms', { version: 'tasks-2026-11b' });
+await call(learner, 'POST', '/tasks/terms', { version: 'tasks-2026-11c' });
 res = await call(learner, 'POST', '/tasks/' + st.find((x) => x.code === 'S-0010').id + '/claim');
 check('without a passport, the learner starts a starter task', ok(res) && res.body.claim_id, res.body);
 const lc = res.body.claim_id;
@@ -249,7 +249,7 @@ res = await call(null, 'GET', '/tasks/public');
 check('the public numbers count starter tasks apart from paid work', ok(res) && res.body.starter_open === 9 && res.body.starter_fields.length === 3, res.body);
 
 // ===== 2.4.1: starter work handed in before the reading was switched on =====
-res = await call(learner, 'POST', '/tasks/claims/' + lc + '/submit', { file_name: 'w.zip', data_b64: lzip, note: 'First try.', overrides: {} });
+res = await call(learner, 'POST', '/tasks/claims/' + lc + '/submit', { ai_policy: true, file_name: 'w.zip', data_b64: lzip, note: 'First try.', overrides: {} });
 check('without the automatic reading, starter work is handed in and waits for Cupel', ok(res) && res.body.submission_id && res.body.auto === null, res.body);
 const lsid = res.body.submission_id;
 res = await call(admin, 'GET', '/admin/tasks');
@@ -289,7 +289,7 @@ const ec = res.body.claim_id;
 const czip = makeZip([{ path: 'clamp.py', data: 'def clamp(x, lo, hi):\n    return max(lo, min(hi, x))\n' }, { path: 'test_clamp.py', data: 'def test_a():\n    assert True\n' }]).toString('base64');
 res = await call2(expert, 'POST', '/tasks/claims/' + ec + '/precheck', { file_name: 'c.zip', data_b64: czip });
 check('the full check reads every requirement of the paid task', ok(res) && res.body.ready && res.body.ai_status === 'done', res.body);
-res = await call2(expert, 'POST', '/tasks/claims/' + ec + '/submit', { file_name: 'c.zip', data_b64: czip, note: '', overrides: {} });
+res = await call2(expert, 'POST', '/tasks/claims/' + ec + '/submit', { ai_policy: true, file_name: 'c.zip', data_b64: czip, note: '', overrides: {} });
 check('a highly confident reading accepts paid calibration work at once and records the pay', ok(res) && res.body.auto && res.body.auto.decision === 'accepted' && res.body.auto.pay_cents === 300, res.body);
 res = await call(expert, 'GET', '/tasks/mine');
 check('the expert sees the acceptance and $3.00 in their balance', ok(res) && res.body.summary.available_cents >= 300 && res.body.claims.find((c) => c.id === ec).status === 'accepted', res.body.summary);
@@ -310,7 +310,7 @@ const call3 = async (user, method, path, body) => api3.handle({ method, path, us
 res = await call3(expert, 'POST', '/tasks/' + ct + '/claim');
 const ec2 = res.body.claim_id;
 await call3(expert, 'POST', '/tasks/claims/' + ec2 + '/precheck', { file_name: 'c.zip', data_b64: czip });
-res = await call3(expert, 'POST', '/tasks/claims/' + ec2 + '/submit', { file_name: 'c.zip', data_b64: czip, note: '', overrides: {} });
+res = await call3(expert, 'POST', '/tasks/claims/' + ec2 + '/submit', { ai_policy: true, file_name: 'c.zip', data_b64: czip, note: '', overrides: {} });
 check('paid work the reading is only fairly sure about waits for Cupel', ok(res) && res.body.auto && res.body.auto.decision === 'cupel', res.body);
 res = await call(admin, 'POST', '/admin/tasks/auto-review', { kind: 'practice', on: false });
 check('Cupel can switch automatic review of paid work off', ok(res) && res.body.kind === 'practice' && res.body.on === false, res.body);
@@ -326,7 +326,7 @@ const solReader = { configured: true, model: 'stand-in', testModel: 'stand-in-st
 const api4 = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: solReader, config: { adminEmails: ['admin@cupel.test'] }, log: quiet });
 const call4 = async (user, method, path, body) => api4.handle({ method, path, user, rawBody: body === undefined ? '' : JSON.stringify(body) });
 const learner2 = U(31, 'learner25@cupel.test', 'Lerato Two');
-await call4(learner2, 'GET', '/me'); await call4(learner2, 'POST', '/tasks/terms', { version: 'tasks-2026-11b' });
+await call4(learner2, 'GET', '/me'); await call4(learner2, 'POST', '/tasks/terms', { version: 'tasks-2026-11c' });
 res = await call4(learner2, 'GET', '/tasks');
 const s11 = res.body.tasks.find((x) => x.code === 'S-0011');
 check('2.5: the pool never carries a hidden solution', ok(res) && s11 && !JSON.stringify(res.body).includes('HIDDEN SOLUTION') && !('solution' in s11), s11 && Object.keys(s11));
@@ -336,7 +336,7 @@ const z11 = makeZip([{ path: 'resolver.py', data: 'x' }, { path: 'test_resolver.
 res = await call4(learner2, 'POST', '/tasks/claims/' + c11 + '/precheck', { file_name: 'w.zip', data_b64: z11 });
 check('2.5: the full check grades against the hidden solution, and the learner\'s reply does not contain it', ok(res) && seen && /^HIDDEN SOLUTION, S-0011/.test(seen.solution) && seen.key_values.includes('1.10.0') && !JSON.stringify(res.body).includes('HIDDEN SOLUTION'), seen && seen.solution.slice(0, 40));
 seen = null;
-res = await call4(learner2, 'POST', '/tasks/claims/' + c11 + '/submit', { file_name: 'w.zip', data_b64: z11, note: '', overrides: {} });
+res = await call4(learner2, 'POST', '/tasks/claims/' + c11 + '/submit', { ai_policy: true, file_name: 'w.zip', data_b64: z11, note: '', overrides: {} });
 check('2.5: the hand-in is decided from that same reading (graded against the solution), without reading it twice', ok(res) && res.body.auto && res.body.auto.decision === 'accepted' && seen === null, res.body.auto);
 const sid11 = res.body.submission_id;
 res = await call4(admin, 'POST', '/tasks/submissions/' + sid11 + '/first-look', { again: true });
@@ -385,5 +385,38 @@ res = await call4(admin, 'POST', '/admin/tasks', { kind: 'practice', domain_id: 
   requirements: ['answer.md exists'], deliverable: 'answer.md in a zip', required_files: ['answer.md'], rubric: ['All of it | 100'], level: 'expert', hours_allowed: 72, est_minutes: 360, pay_cents: 6100 });
 check('2.5: but not more', res.status === 400, res.body);
 
-console.log(failed ? `${failed} FAILED, ${passed} passed` : `ALL 2.3 TO 2.5 WORK TESTS PASSED (${passed})`);
+// ===== 2.5.2: the AI-use policy =====
+res = await call(expert, 'POST', '/tasks/claims/' + claim + '/submit', { file_name: 'w.zip', data_b64: 'AA==' });
+check('2.5.2: work cannot be submitted without confirming the AI-use policy', res.status === 400 && /AI-use policy/.test(res.body.error), res.body);
+res = await call(boss, 'GET', '/client');
+let o252 = res.body[0].work.orders.find((x) => x.id === order);
+check('2.5.2: AI checks are off on an order by default', o252 && o252.ai_checks_ok === false, o252 && o252.ai_checks_ok);
+res = await call(expert, 'GET', '/tasks/mine');
+const csub = res.body.claims.find((c) => c.id === claim).submissions[0].id;
+res = await call2(admin, 'POST', '/tasks/submissions/' + csub + '/first-look', { again: true });
+check('2.5.2: client work the business has not allowed is never sent to the AI, even when Cupel asks', ok(res) && res.body.ai_status === 'off' && res.body.reason === 'client', res.body);
+res = await call2(admin, 'POST', '/admin/tasks/' + task + '/ai-tests');
+check('2.5.2: Test with AI refuses that client task', res.status === 400 && /not allowed AI checks/.test(res.body.error), res.body);
+res = await call(staff, 'POST', '/business/orders/' + order + '/ai-checks', { on: true });
+check('2.5.2: a member cannot allow AI checks', res.status === 400 && /owner/.test(res.body.error), res.body);
+res = await call(outsider, 'POST', '/business/orders/' + order + '/ai-checks', { on: true });
+check('2.5.2: nor can someone outside the business', [400, 404].includes(res.status) && /not found/.test(res.body.error), res.body);
+res = await call(boss, 'POST', '/business/orders/' + order + '/ai-checks', { on: 'yes' });
+check('2.5.2: the setting is a yes or no', res.status === 400, res.body);
+res = await call(boss, 'POST', '/business/orders/' + order + '/ai-checks', { on: true });
+check('2.5.2: an owner allows AI checks on the order', ok(res) && res.body.on === true, res.body);
+res = await call(boss, 'GET', '/client');
+o252 = res.body[0].work.orders.find((x) => x.id === order);
+check('2.5.2: the order shows it, and the log says who changed what', o252.ai_checks_ok === true && o252.events.some((e) => e.actor === 'business' && /AI checks allowed/.test(e.note)), o252.events.slice(0, 2));
+res = await call2(admin, 'POST', '/tasks/submissions/' + csub + '/first-look', { again: true });
+check('2.5.2: once allowed, Cupel can run the reading on that client work', ok(res) && res.body.ai_status === 'done', res.body);
+res = await call2(admin, 'POST', '/admin/tasks/' + task + '/ai-tests');
+check('2.5.2: and Test with AI goes on to its own checks (a hidden solution first)', res.status === 400 && /hidden solution first/.test(res.body.error), res.body);
+res = await call(boss, 'POST', '/business/orders/' + order + '/ai-checks', { on: false });
+res = await call(admin, 'GET', '/admin/work');
+check('2.5.2: an owner switches it off again, and Cupel\'s board shows the setting', ok(res) && res.body.orders.find((x) => x.id === order).ai_checks_ok === false, res.body.orders && res.body.orders[0]);
+res = await call2(admin, 'POST', '/tasks/submissions/' + csub + '/first-look', { again: true });
+check('2.5.2: and the AI is off for that work again', ok(res) && res.body.ai_status === 'off', res.body);
+
+console.log(failed ? `${failed} FAILED, ${passed} passed` : `ALL 2.3 TO 2.5.2 WORK TESTS PASSED (${passed})`);
 process.exit(failed ? 1 : 0);

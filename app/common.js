@@ -111,26 +111,26 @@
   // ---- 2.1: shared by the site and the workspace ----
   // The confirmations every candidate gives before an assessment starts (the database checks the same five ids)
   CupelKit.PREFLIGHT = [
-    { id: 'rules_read', text: 'I have read the rules on AI tools, confidentiality and privacy, and I will follow them.' },
+    { id: 'rules_read', text: 'I have read the AI-use policy (getcupel.com/ai-policy) and the rules on confidentiality and privacy, and I will follow them.' },
     { id: 'own_work', text: 'Everything I submit will be my own work, written for this assessment.' },
     { id: 'no_confidential', text: 'I will not include anything from employer, client or platform work that I must keep confidential.' },
     { id: 'live_call', text: 'I will join a short live call, if asked, to walk through my choices.' },
     { id: 'time_ok', text: 'I have the time this assessment needs, or I will save drafts and finish within 7 days.' }
   ];
   // ---- 2.2: paid tasks. The terms a passport holder accepts before claiming a task (the version is stored with the acceptance) ----
-  CupelKit.TASK_TERMS_VERSION = 'tasks-2026-11b';
+  CupelKit.TASK_TERMS_VERSION = 'tasks-2026-11c';
   CupelKit.TASK_TERMS = [
     ['Who takes on work', 'Holders of an active Cupel passport in the task\'s field: Cupel verifies people before they work. You hold one task at a time. Each task shows its pay and the time allowed; if the time runs out or you release the task, it goes back to the pool for someone else.'],
-    ['Your own work', 'Do the work yourself. Documentation and search are fine. If an AI assistant helped with any part, say which part in your note. Work that is copied, mostly generated, or that you could not explain on a short call is not accepted. Never include anything you must keep confidential for an employer or client.'],
-    ['How work is reviewed', 'Upload one zip file. Automatic checks run first, then an automatic first look reads your files and gives quick feedback: that first look uses Anthropic\'s AI service, which receives your files for this purpose only. On client work it does not decide anything: Cupel reviews it. On free starter tasks and paid calibration tasks it does: when the reading is sure (for paid work, highly confident), your work is accepted with its score, or sent back with what to fix, at once; when it is unsure, or you explain why a requirement it doubted is met, Cupel reviews it by hand. Cupel can overturn an automatic acceptance, with written reasons; on paid work only before the pay is in a payout request, and the pay is then cancelled. Otherwise Cupel reviews each submission and either accepts it with a score from 1 to 5, asks for changes (you get 72 more hours), or does not accept it, always with written feedback.'],
-    ['Pay', 'Accepted work earns the pay shown on the task: calibration tasks pay $1 to $20, client work pays what the task shows. Ask for a payout once your balance reaches the minimum shown in your account; Cupel pays it by PayPal or M-PESA within 7 days and shows you the transaction code. Calibration tasks are limited by a monthly budget, so some months they are fully booked. You work as an independent expert, not an employee, and you handle your own taxes.'],
+    ['Your own work and AI', 'Do the work yourself. Search, documentation, compilers, test runners and calculators are fine. AI chatbots, assistants, coding autocomplete and rewriting tools are not: nothing in your work may be written, rewritten, solved or checked by an AI model, unless the task names a tool as allowed. Never paste a task, a client\'s files or your answer into an AI tool. Submitting work confirms you followed the AI-use policy at getcupel.com/ai-policy. Work that is copied, generated or that you cannot explain on a short call is not accepted. Never include anything you must keep confidential for an employer or client.'],
+    ['How work is reviewed', 'Upload one zip file. Automatic checks run first, then an automatic first look reads your files and gives quick feedback: that first look uses Anthropic\'s AI service, which receives your files for this purpose only. On client work it runs only if the business has allowed AI checks on its order, and it never decides anything there: Cupel reviews client work by hand. On free starter tasks and paid calibration tasks it does: when the reading is sure (for paid work, highly confident), your work is accepted with its score, or sent back with what to fix, at once; when it is unsure, or you explain why a requirement it doubted is met, Cupel reviews it by hand. Cupel can overturn an automatic acceptance, with written reasons; on paid work only before the pay is in a payout request, and the pay is then cancelled. Otherwise Cupel reviews each submission and either accepts it with a score from 1 to 5, asks for changes (you get 72 more hours), or does not accept it, always with written feedback.'],
+    ['Pay', 'Accepted work earns the pay shown on the task: calibration tasks pay about $10 an hour of work, up to $60 a task, client work pays what the task shows. Ask for a payout once your balance reaches the minimum shown in your account; Cupel pays it by PayPal or M-PESA within 7 days and shows you the transaction code. Calibration tasks are limited by a monthly budget, so some months they are fully booked. You work as an independent expert, not an employee, and you handle your own taxes.'],
     ['Client work', 'Some tasks are parts of work a business has paid Cupel for. They pay more and may be confidential: you will not share, publish or reuse the task, its files or your work, and the business is not named to you. You cannot take work for a business you belong to. Cupel may ask you to sign a separate confidentiality agreement before you start.'],
     ['Client work: delivery and revisions', 'When Cupel accepts client work, it is delivered to the business and your pay is held until the business accepts it, or for 7 days at most. The business can ask for up to two revisions, only against the written requirements; Cupel reads each request first and sends it to you only if it is within the requirements. A revision gives you 72 hours. If you do not hand it in on time, the task goes back to the pool for another expert and the held pay is cancelled.'],
     ['Ownership and your record', 'When Cupel pays for accepted work, Cupel owns it and may use it, for example to assess you, to improve assessments, or in work for clients. Work that is not accepted stays yours. Uploaded files are deleted 90 days after the decision. Accepted tasks and their average score show on your passport in that field.'],
-    ['Fair use', 'One account per person. Cupel can remove task access for copied work, fake details or several accounts, and can change or stop paid tasks for the future; work already accepted is still paid.'],
+    ['Fair use', 'One account per person. Cupel can remove task access, or suspend a passport, for copied or AI-generated work, fake details or several accounts (the steps and your right to appeal are in the AI-use policy), and can change or stop paid tasks for the future; work already accepted is still paid.'],
   ];
   // ---- 2.3.1: the terms a business accepts (when opening its account, and again before a quote if they change) ----
-  CupelKit.BUSINESS_TERMS_VERSION = 'business-2026-11';
+  CupelKit.BUSINESS_TERMS_VERSION = 'business-2026-11b';
   CupelKit.BUSINESS_TERMS = [
     ['Who we are', 'Cupel is operated by Peter Ndungu in Nairobi, Kenya (company registration in progress). Cupel delivers expert work to the written requirements of each order, using independent experts who hold a Cupel passport in the field. Your agreement is with Cupel, not with the experts.'],
     ['The written requirements', 'Each order is defined by what you wrote and Cupel accepted in the quote: the problem statement, the numbered requirements, the acceptance criteria and the files to hand in. They are the standard every delivery is checked against, by Cupel before you see it and by you afterwards. Anything new or different is a new order with its own quote.'],
@@ -140,7 +140,7 @@
     ['Revisions', 'You can ask for up to two revisions per item. A revision request must name the requirement or requirements the work does not meet and say what fails. Cupel reads it first: if it is within the written requirements, the expert revises it (normally within 72 hours) and Cupel QA reviews it again; if it asks for more than the requirements, Cupel explains why and the delivery stands as accepted.'],
     ['Disputes, appeals and arbitration', 'You can appeal Cupel\'s ruling on a revision request, or a final delivery after both revisions, within 7 days, from the delivery in your workspace. Cupel re-reviews the work against the written requirements, where needed with a second verified expert who did not work on it, and decides within 5 working days. If the appeal is upheld, Cupel refunds up to the item\'s full price, or with your agreement has it redone at no charge. If a dispute is still not resolved, both sides will try in good faith to settle it within 14 days; after that it is settled by binding arbitration in Nairobi under the Arbitration Act, 1995 of Kenya, by a sole arbitrator agreed by both sides or, failing agreement, appointed by the Nairobi Centre for International Arbitration, in English. The full process: getcupel.com/disputes.'],
     ['Cancellations and refunds', 'You can cancel an order at no cost until you pay. After payment, Cupel can cancel an item that no expert has started, and you can ask Cupel to; that item\'s price (expert pay and fee) is refunded. Work that has started is refunded only through an upheld appeal. Refunds go back by PayPal within 10 working days and are recorded on the order.'],
-    ['Confidentiality and your data', 'Orders are confidential by default: experts confirm confidentiality before they start and never see your business name. Upload only what you are allowed to share, and no personal data without a lawful basis. Delivered files are kept for 90 days after the work is decided, then deleted; the record of the order stays.'],
+    ['Confidentiality and your data', 'Orders are confidential by default: experts confirm confidentiality before they start and never see your business name. Upload only what you are allowed to share, and no personal data without a lawful basis. Delivered files are kept for 90 days after the work is decided, then deleted; the record of the order stays. Cupel checks your work by hand. It uses an AI service (Anthropic\'s Claude, through its API) to check work on an order only if an owner of your business allows AI checks on that order, and nothing an AI writes is delivered to you as work. The rules experts follow are in the AI-use policy at getcupel.com/ai-policy.'],
     ['Ownership', 'Once you have paid and an item is accepted, you own what was delivered for it, and Cupel passes to you the rights it obtains from the expert. Cupel keeps only quality records (scores, dates and decisions), not your content.'],
     ['Acceptable use', 'Do not post work that is unlawful, that would break someone else\'s terms or rights, that is academic cheating, or that asks experts for personal data or credentials. Cupel can decline or stop such work and refund what has not been started.'],
     ['Liability', 'Cupel\'s total liability for an order is limited to the amount you paid for it. Neither side is liable for indirect losses such as lost profits. Nothing here limits liability that the law does not allow to be limited.'],
@@ -162,6 +162,57 @@
       ['What is judged', 'Only the written requirements and acceptance criteria in the quote. Taste, new ideas or changed plans are new orders.'],
       ['Refunds', 'Refunds are recorded on the order with the PayPal reference, so your team can see them. Cupel checks its refund records against PayPal every week.'],
       ['Experts', 'Experts are independent passport holders. They never see your business name on confidential work, and you see their passport code, never their name. A dispute is between your business and Cupel.'],
+    ],
+  };
+  // ---- 2.5.2: the AI-use policy (published at /ai-policy; linked from the preflight, the expert terms, the hand-in and the business terms) ----
+  CupelKit.AI_POLICY = {
+    version: '2026-11',
+    title: 'AI-use policy',
+    lede: 'Cupel experts make the work themselves. AI models do not write, rewrite, solve or check any part of it, and Cupel uses AI only to check work, never to make what it delivers.',
+    rule: [
+      'Everything you hand in on Cupel must be your own work: no text, code, answers, ratings or reviews produced by ChatGPT, Claude, Gemini, Copilot or any other AI model, unless the task says in writing that a named tool is allowed.',
+      'Never paste a task, a client\'s material or your answer into an AI tool, even just to check it.',
+      'Cupel checks through task design and human review, not AI detectors. Breaking the rule costs the work, its pay and, in clear cases, your passport. You can always appeal.',
+    ],
+    why: [
+      ['It is a legal risk for buyers', 'AI companies\' terms forbid using their models\' outputs to train other models. Closed-model output hidden in delivered data exposes the buyer.'],
+      ['Model output teaches a model nothing new', 'What a buyer pays a Cupel expert for is judgment the model does not have yet.'],
+      ['Client material is confidential', 'Pasting it into an AI tool hands it to a third party.'],
+    ],
+    tools: [
+      ['Search engines, documentation, papers, textbooks, standards', 'Yes', 'Read AI summaries on a search page if you like, but check the original source and never copy their wording.'],
+      ['Compilers, interpreters, test runners, debuggers, linters, solvers, calculators, spreadsheets', 'Yes', 'Only if they do not generate content with AI.'],
+      ['Spelling and grammar underlines in your editor or phone', 'Yes', 'Tools that rewrite your sentences are not allowed.'],
+      ['AI chatbots and assistants (ChatGPT, Claude, Gemini, Copilot, Grok, Meta AI, DeepSeek and others)', 'No', 'Not to write, rewrite, translate, solve, check or summarise any part of the work.'],
+      ['AI coding assistants and autocomplete (GitHub Copilot, Cursor, Codeium and others)', 'No', 'Switch them off in your editor for Cupel work.'],
+      ['AI rewriting and paraphrasing tools', 'No', 'This includes generative "improve this" features in writing apps.'],
+      ['Open-weight models run on your own computer', 'No', 'Where the model runs does not matter; its output is still not your work.'],
+      ['Pasting a task, a client\'s files or your answer into any AI tool, even just to check it', 'No', 'This is also a confidentiality breach.'],
+      ['A tool the task names as allowed', 'Yes, that tool only', 'Say in your hand-in note what you used it for.'],
+    ],
+    toolsNote: 'Submitting work confirms that you used nothing outside this table. If you are unsure about a tool, ask Cupel before you use it.',
+    checks: [
+      ['Tasks are built for AI to fail', 'Before a starter or paid calibration task goes live, Cupel runs it against a frontier model ("Test with AI"). A task the model already solves is rewritten or withdrawn.'],
+      ['Hidden reference solutions', 'Each task has a solution, with the common wrong answers models give, that only Cupel\'s owner and assigned reviewers can see. Work is graded against it.'],
+      ['Traps in assessments', 'Assessments plant real defects alongside sound items that look wrong. Flagging a sound item counts against you, which catches the over-eager flagging typical of AI tools.'],
+      ['People review the work', 'Every assessment gets two blind reviewers. Cupel reviews all client work by hand.'],
+      ['A short call on your own work', 'A reviewer can ask you to explain your choices on a live call. People who did not do the work cannot defend it.'],
+      ['Automatic phrase flags', 'The checks before you submit flag wording typical of AI assistants, such as "as an AI language model". The flag is a prompt to look closer, never proof.'],
+    ],
+    notDo: 'Cupel never treats an AI-text detector score or a phrase flag as evidence on its own. Those detectors are unreliable, and published research (Liang et al., 2023) found they wrongly flag non-native English writers far more often. Many of Cupel\'s best experts are non-native English writers.',
+    consequences: [
+      ['A flag or doubt, and you explain your work on a call', 'No penalty; the review goes on as normal.'],
+      ['The work shows AI output: you cannot explain it, it repeats a model\'s known wrong answer, or you admit it', 'The work is not accepted and earns no pay; you get a written warning.'],
+      ['A second time, or a clear case on client work', 'Your passport in that field is suspended; unpaid pay for the affected work is cancelled; Cupel replaces the work for the client.'],
+      ['A task or client material pasted into an AI tool', 'Your passport is suspended at once and the case is treated as a confidentiality breach.'],
+    ],
+    paid: 'Pay already sent to you is not taken back.',
+    appeals: 'Reply to the decision within 7 days. Cupel\'s owner reviews it with a second reviewer who was not involved, and decides within 5 working days.',
+    cupel: [
+      ['Evaluation only', 'Cupel uses Anthropic\'s Claude, through its API, to read submitted work against a task\'s requirements, to try tasks before they go live, and to help reviewers draft their notes. Nothing a model writes is delivered to a business as training data.'],
+      ['Client work stays out of AI unless the business agrees', 'Automatic checks on a business\'s work run only when an owner of the business allows AI checks on that order. Without it, Cupel checks the work by hand.'],
+      ['A record behind every delivery', 'Each delivery records the expert\'s passport code, the task and its version, the dates, the automatic check results, the reviewer\'s decision and the expert\'s confirmation that they followed this policy. A business can ask for this record for any item it bought.'],
+      ['Real controls', 'Cupel can stop a delivery when the rule is broken: the work is replaced at no cost to the business, under the business terms and the disputes process.'],
     ],
   };
   // Who is signed in to the workspace on this browser, read from the session the workspace keeps (same site).
