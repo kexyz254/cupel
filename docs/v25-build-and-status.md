@@ -154,3 +154,27 @@ error says when the reply was cut off.
 
 Tests: DB 2.5.3 (2), task module 82 (4 new), work API 140 (new queue, retry and second-reading checks), browser 2.4 and 2.2 updated
 for the new rule; all suites green.
+
+# Cupel 2.6: assessments graded and decided by Claude
+
+The owner's choice (18 Nov 2026): "Claude decides everything"; he audits and overturns.
+
+- **Queue** (migration `0021_v26_auto_assessments.sql`): a submitted assessment is queued (`submissions.auto_state`); the same background
+  run and 5-minute sweep as 2.5.3 take it after the task queue. Assessments waiting for reviewers when 2.6 arrives are queued too.
+- **Grading** (`ai.gradeAssessment`): the strong model (Opus) reads the brief, rubric anchors, the private key (planted defects, decoys,
+  notes, model answers) and the answers, and records a forced `record_grading` call: defects found, false claims, a 0-4 score with
+  evidence per criterion, a summary for Cupel and feedback for the candidate. The defect-detection criterion is computed from the
+  defects found (the rubric bands), one point off for every two false claims, and no 4 with any false claim. The candidate's feedback
+  is scrubbed of any sentence that copies 8 words from a missed defect, a decoy, the notes or the model answers.
+- **Second grading**: within 0.3 of the pass line (or 0.15 of the senior line), or with low confidence, an independent second grading
+  runs and the two are averaged per criterion, as two reviewers' scores were.
+- **Decision** (`app.record_assessment_grading`): the same weighted score and pass rules as a decision on two reviews; recorded as
+  automatic (no `decided_by`); a pass issues the passport at once (`app.issue_passport_auto`).
+- **Audit**: the Assessments tab shows each grading (scores with evidence, defects found, false claims, readings, model, the feedback),
+  the queue state, "Queue it again" and an on/off switch (off = the two-reviewer path as before). The owner can overturn within 14
+  days with a reason the candidate reads: pass to fail revokes the passport, fail to pass issues it.
+- **Candidate**: after submitting, the page waits for the grading and shows the scores per criterion and the feedback.
+- **Copy**: the site, workspace, privacy notes (submissions go to Anthropic's API for grading, without name or contact details) and the
+  AI-use policy no longer promise two blind reviewers.
+
+Tests: DB 2.6 (4), grading API (22, new), browser 2.6 (12, new); portal test wording; all suites green.
