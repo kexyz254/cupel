@@ -195,7 +195,7 @@
       ['Tasks are built for AI to fail', 'Before a starter or paid calibration task goes live, Cupel runs it against a frontier model ("Test with AI"). A task the model already solves is rewritten or withdrawn.'],
       ['Hidden reference solutions', 'Each task has a solution, with the common wrong answers models give, that only Cupel\'s owner and assigned reviewers can see. Work is graded against it.'],
       ['Traps in assessments', 'Assessments plant real defects alongside sound items that look wrong. Flagging a sound item counts against you, which catches the over-eager flagging typical of AI tools.'],
-      ['People review the work', 'Every assessment gets two blind reviewers. Cupel reviews all client work by hand.'],
+      ['Graded against a hidden key, audited by people', 'Claude grades every assessment against the rubric, a hidden answer key and model answers, with a second, independent grading for close calls. Cupel\'s owner audits every decision and can overturn it. Cupel reviews all client work by hand.'],
       ['A short call on your own work', 'A reviewer can ask you to explain your choices on a live call. People who did not do the work cannot defend it.'],
       ['Automatic phrase flags', 'The checks before you submit flag wording typical of AI assistants, such as "as an AI language model". The flag is a prompt to look closer, never proof.'],
     ],
@@ -209,7 +209,7 @@
     paid: 'Pay already sent to you is not taken back.',
     appeals: 'Reply to the decision within 7 days. Cupel\'s owner reviews it with a second reviewer who was not involved, and decides within 5 working days.',
     cupel: [
-      ['Evaluation only', 'Cupel uses Anthropic\'s Claude, through its API, to read submitted work against a task\'s requirements, to try tasks before they go live, and to help reviewers draft their notes. Nothing a model writes is delivered to a business as training data.'],
+      ['Evaluation only', 'Cupel uses Anthropic\'s Claude, through its API, to read submitted work against a task\'s requirements, to grade assessments against their answer keys, and to try tasks before they go live. Nothing a model writes is delivered to a business as training data.'],
       ['Client work stays out of AI unless the business agrees', 'Automatic checks on a business\'s work run only when an owner of the business allows AI checks on that order. Without it, Cupel checks the work by hand.'],
       ['A record behind every delivery', 'Each delivery records the expert\'s passport code, the task and its version, the dates, the automatic check results, the reviewer\'s decision and the expert\'s confirmation that they followed this policy. A business can ask for this record for any item it bought.'],
       ['Real controls', 'Cupel can stop a delivery when the rule is broken: the work is replaced at no cost to the business, under the business terms and the disputes process.'],

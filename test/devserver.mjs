@@ -35,6 +35,12 @@ const fakeAi = process.env.CUPEL_FAKE_AI === '1' ? { configured: true, model: 's
     await new Promise((r) => setTimeout(r, 300));
     return { files: (task.required_files || ['answer.md']).map((f, i) => ({ path: f, content: (i === 0 && task.kind === 'starter' ? '# TODO: finish\n' : '') + 'attempt for ' + f + '\n' })),
       note: 'Stand-in attempt.', model: 'stand-in-strong', stop_reason: 'end_turn', usage: null };
+  },
+  async gradeAssessment({ template, key }) {   // 2.6: a stand-in grading: 9 planted defects found, every criterion 3 (a pass, not senior)
+    await new Promise((r) => setTimeout(r, 300));
+    return { found: (key.defects || []).slice(0, 9).map((d) => d.id), false_claims: [], scores: Object.fromEntries((template.rubric || []).map((c) => [c.id, 3])),
+      notes: Object.fromEntries((template.rubric || []).map((c) => [c.id, 'Meets the anchor for 3.'])), summary: 'Solid on the defects; Part 2 is sound with small gaps.',
+      feedback: 'Your defect list is specific and each fix is workable. In Part 2, state every tested behaviour in the instruction.', confidence: 'high', model: 'stand-in-strong' };
   } } : null;
 const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' } }, log: { error: (...a) => console.error(...a), warn() {} } });
 
