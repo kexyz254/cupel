@@ -738,7 +738,9 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
       kind: b.kind === undefined ? 'practice' : v.oneOf(b.kind, 'kind', ['practice', 'project', 'starter']),
       project_id: b.project_id ? v.uuid(b.project_id, 'project_id') : null,
       confidential: b.confidential === undefined ? false : v.bool(b.confidential, 'confidential'),
-      pay_cents: b.kind === 'starter' ? 0 : v.int(b.pay_cents, 'pay_cents', 100, b.kind === 'project' ? 50000 : 6000),   // calibration: about $10 an hour, up to $60
+      // 2.6.2: paid work is priced by the hour ($25 to $70); the database works out the pay from the rate and the estimated minutes.
+      // Leave the rate out to use the level's default; client work already open keeps its quoted pay.
+      rate_cents: b.kind === 'starter' || b.rate_cents === undefined || b.rate_cents === null ? null : v.int(b.rate_cents, 'rate_cents', 2500, 7000),
       level: v.oneOf(b.level, 'level', ['basic', 'standard', 'advanced', 'expert']),
       hours_allowed: v.int(b.hours_allowed === undefined || b.hours_allowed === null ? 48 : b.hours_allowed, 'hours_allowed', 2, b.kind === 'project' ? 720 : 168),
       est_minutes: v.int(b.est_minutes === undefined || b.est_minutes === null ? 60 : b.est_minutes, 'est_minutes', 10, 1200),
