@@ -15,7 +15,8 @@ Work through the steps in order and finish each before starting the next. Never 
 3. **Check that the database was created.** `@netlify/database` in `package.json` triggers provisioning. If the project's **Database** page shows nothing after the first deploy, create the database there. The deploy log should show the four migrations applied.
 4. **Enable Identity.** Under Project configuration, Identity: enable it, keep email confirmation on, and choose open or invite-only registration. The default email templates link to the site root, and the site forwards those links to the portal.
 5. **Set the environment variables** (names are in `.env.example`):
-   - `CUPEL_ADMIN_EMAILS`: the email you will sign up with as the first administrator.
+   - `CUPEL_ADMIN_EMAILS`: the email you will sign up with as the first administrator. The first address here is also locked as the
+     Lead of Cupel on its first sign-in (every role, for good; no assessments), unless `CUPEL_LEAD_EMAIL` names another address.
    - `CONTACT_EMAIL`: the public contact address.
    - `PAYPAL_ENV`: set to `sandbox` for now.
    - `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`: from a sandbox REST app (step 6).

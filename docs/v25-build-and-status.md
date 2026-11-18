@@ -178,3 +178,24 @@ The owner's choice (18 Nov 2026): "Claude decides everything"; he audits and ove
   AI-use policy no longer promise two blind reviewers.
 
 Tests: DB 2.6 (4), grading API (22, new), browser 2.6 (12, new); portal test wording; all suites green.
+
+# Cupel 2.6.1: the Lead of Cupel
+
+Asked for by Peter on 18 Nov 2026: as the owner he takes no assessments, and his account is locked as the Lead with all access.
+
+- **Who.** The server locks the Lead on the first sign-in from `CUPEL_LEAD_EMAIL`, or, when that is not set, the first address in
+  `CUPEL_ADMIN_EMAILS`. The address stays in the site settings, never in the code. Migration 0022 also locks the Lead at once when
+  exactly one person was ever made administrator from `CUPEL_ADMIN_EMAILS` (the live site today); otherwise the next sign-in does it.
+- **Locked.** The Lead holds every role (`lead`, `admin`, `reviewer`) for good. Nobody, the Lead included, removes a role from the
+  Lead: `revoke_role` refuses, and a trigger on `platform_roles` refuses any delete or change, including deleting the profile. There
+  is only ever one Lead (a unique index), the `lead` role cannot be granted, and changing the settings later does not move the Lead.
+  Moving the Lead to someone else is a deliberate database change by hand.
+- **Administrators.** Once there is a Lead, only the Lead makes or removes administrators. Other administrators can still appoint
+  reviewers.
+- **No assessments, no passport.** `task_eligible` opens every task to the Lead, so tasks read in full and can be claimed. The server
+  refuses `/expert/start` and `/expert/apply` for the Lead (409). The workspace never asks the Lead to get verified, take starter
+  tasks or open a business account; Assessments shows the catalog as previews (the brief, parts and scoring) with no Start.
+- **Workspace.** A Lead stamp in the header and overview; on Admin, People the Lead's row reads "Keeps every role" with no role
+  buttons, and the admin buttons show only to the Lead.
+
+Tests: DB 2.6.1 (3, new), API (168, 7 new), browser 2.6.1 (10, new); every other suite unchanged and green.

@@ -32,7 +32,7 @@ const STATUS = {
   conditionally_verified: ['Conditionally verified', 'ok'], restricted: ['Restricted', 'act'], pass: ['Pass', 'ok'], fail: ['Not passed', 'off'], hold: ['Hold', 'wait'],
   open: ['Open', 'act'], investigating: ['Investigating', 'wait'], resolved: ['Resolved', 'off'], senior: ['Senior', 'ok'], low: ['Low risk', 'ok'],
   moderate: ['Moderate risk', 'wait'], high: ['High risk', 'act'], critical: ['Critical risk', 'act'], lead: ['Lead', 'info'], expert: ['Expert', 'info'],
-  owner: ['Owner', 'info'], member: ['Member', 'off'], admin: ['Admin', 'act'], reviewer: ['Reviewer', 'info'], audit: ['Audit', 'info'], pilot: ['Pilot', 'info'],
+  owner: ['Owner', 'info'], member: ['Member', 'off'], admin: ['Admin', 'act'], reviewer: ['Reviewer', 'info'], lead: ['Lead of Cupel', 'ok'], audit: ['Audit', 'info'], pilot: ['Pilot', 'info'],
 };
 const stamp = (s) => { const v = STATUS[s] || [String(s || '').replace(/_/g, ' '), 'off']; return '<span class="stamp ' + v[1] + '">' + esc(v[0]) + '</span>'; };
 const slipCls = (s) => ({ ok: 'st-ok', act: 'st-act', wait: 'st-wait', info: 'st-info' }[(STATUS[s] || [])[1]] || '');
@@ -141,6 +141,8 @@ async function after(msg) { if (msg) toast(msg); S.me = null; await render(); }
 
 // ---------- routing ----------
 function parseHash() { const h = location.hash.replace(/^#/, ''); if (h.includes('=')) return ['', '']; const [a, b] = h.split('/'); return [a || '', decodeURIComponent(b || '')]; }
+// 2.6.1: the Lead of Cupel holds every role, takes no assessments and needs no passport
+const isLead = (me) => !!(me && me.roles && me.roles.includes('lead'));
 function tabsFor(me) {
   const r = me.roles, admin = r.includes('admin'), rev = r.includes('reviewer');
   const t = [['overview', 'Overview'], ['expert', 'Assessments'], ['tasks', 'Expert work', me.tasks && me.tasks.live ? me.tasks.live : 0]];
@@ -154,7 +156,7 @@ function tabsFor(me) {
 function renderWho() {
   const w = $('#who');
   if (S.session && S.me) {
-    w.innerHTML = '<span class="ws">Workspace</span><span><b>' + esc(S.me.profile.full_name) + '</b> <span class="email">' + esc(S.me.profile.email) + '</span></span><button class="btn sm quiet" data-act="signout">Sign out</button>';
+    w.innerHTML = '<span class="ws">Workspace</span><span><b>' + esc(S.me.profile.full_name) + '</b>' + (isLead(S.me) ? ' <span class="stamp ok">Lead</span>' : '') + ' <span class="email">' + esc(S.me.profile.email) + '</span></span><button class="btn sm quiet" data-act="signout">Sign out</button>';
   } else {
     w.innerHTML = '<a href="/verify">Verify a passport</a>' + (location.pathname.startsWith('/verify') ? ' <a class="btn sm" href="/app">Sign in</a>' : '');
   }
@@ -276,7 +278,7 @@ window.addEventListener('popstate', () => { if (location.pathname !== lastPath) 
 
 // ---------- overview ----------
 VIEWS.overview = async () => {
-  const me = S.me; const roles = me.roles; const todo = [];
+  const me = S.me; const roles = me.roles; const todo = []; const lead = isLead(me);
   if (me.expert && me.expert.status === 'assessment_pending') todo.push(['act', 'Your assessment is open', 'Write your answers, run the checks and submit within 7 days of starting. Drafts save to your account as you type.', '#expert', 'Open the assessment']);
   if (me.reviews_pending) todo.push(['act', me.reviews_pending + (me.reviews_pending === 1 ? ' review is' : ' reviews are') + ' waiting for you', 'Score each criterion against its written anchors, note your evidence, then submit.', '#review', 'Open reviews']);
   if (roles.includes('admin')) {
@@ -290,13 +292,13 @@ VIEWS.overview = async () => {
     items.filter((i) => i[0] > 0).forEach((i) => todo.push(['wait', i[0] + ' ' + i[1], '', i[2], 'Open']));
   }
   if (me.tasks && me.tasks.live) todo.push(['act', 'You hold a task', 'Hand in your work before the time runs out, or follow its review.', '#tasks', 'Open my task']);
-  else if (!me.passports.some((p) => p.status === 'active')) todo.push(['info', 'Start with free starter tasks', 'Real tasks written to the same standard as paid work. Three accepted in a field earn you a passport, and paid work in that field opens.', '#tasks', 'See starter tasks']);
-  if (me.passports.some((p) => p.status === 'active') && !(me.tasks && me.tasks.live)) todo.push(['info', 'Expert work is open to you', 'Tasks in your field, specified like benchmark tasks and reviewed by Cupel. Accepted work is paid and recorded on your passport.', '#tasks', 'See open work']);
-  if (!me.expert) todo.push(['info', 'Get verified', 'Choose one of 12 assessments, specialist or generalist. Preflight, write, run the checks, submit; Claude grades it against the rubric and answer key, and Cupel audits every decision. A pass earns a passport clients can check.', '#expert', 'Choose an assessment']);
+  else if (!lead && !me.passports.some((p) => p.status === 'active')) todo.push(['info', 'Start with free starter tasks', 'Real tasks written to the same standard as paid work. Three accepted in a field earn you a passport, and paid work in that field opens.', '#tasks', 'See starter tasks']);
+  if (!lead && me.passports.some((p) => p.status === 'active') && !(me.tasks && me.tasks.live)) todo.push(['info', 'Expert work is open to you', 'Tasks in your field, specified like benchmark tasks and reviewed by Cupel. Accepted work is paid and recorded on your passport.', '#tasks', 'See open work']);
+  if (!me.expert && !lead) todo.push(['info', 'Get verified', 'Choose one of 12 assessments, specialist or generalist. Preflight, write, run the checks, submit; Claude grades it against the rubric and answer key, and Cupel audits every decision. A pass earns a passport clients can check.', '#expert', 'Choose an assessment']);
   const due = me.business_due || {};
   if (due.deliveries) todo.unshift(['act', due.deliveries + (due.deliveries === 1 ? ' delivery is' : ' deliveries are') + ' waiting for your review', 'The first is accepted automatically ' + autoText(due.soonest) + ' unless you accept it or ask for a revision.', '#client', 'Review now']);
   if (me.business_actions && !due.deliveries) todo.unshift(['act', me.business_actions + ' business item(s) need you', 'A quote to decide, an invoice to pay, or a request Cupel returned with notes.', '#client', 'Open Business']);
-  if (!me.orgs.length) todo.push(['info', 'Bring work to Cupel', 'Open a business account to post a task or a project, get a fixed quote, and accept work checked against your written requirements.', '#business', 'Open a business account']);
+  if (!me.orgs.length && !lead) todo.push(['info', 'Bring work to Cupel', 'Open a business account to post a task or a project, get a fixed quote, and accept work checked against your written requirements.', '#business', 'Open a business account']);
   const passports = me.passports.length ? '<h2>Your passports</h2><div class="tblwrap"><table class="tbl"><thead><tr><th>Code</th><th>Domain</th><th>Level</th><th>Status</th><th>Expires</th></tr></thead><tbody>' +
     me.passports.map((p) => '<tr><td>' + verifyLink(p.code) + '</td><td>' + esc(p.domain) + '</td><td>' + esc(p.level === 'senior' ? 'Senior' : 'Verified') + '</td><td>' + stamp(p.status) + '</td><td>' + fmtDate(p.expires_at) + '</td></tr>').join('') + '</tbody></table></div>' : '';
   main('<div class="wrap"><div class="head"><div><h1>' + esc(me.profile.full_name) + '</h1><p>' + (roles.length ? roles.map(stamp).join('') : '') + (me.expert ? stamp(me.expert.status) : '') + (me.orgs.length ? ' Member of ' + me.orgs.map((o) => esc(o.name)).join(', ') : '') + '</p></div></div>' +
@@ -311,14 +313,14 @@ ACTS.pwreset = async () => { await idp('POST', '/recover', { email: S.me.profile
 // ---------- expert: assessments (2.1: self-start with preflight, account drafts, automated checks) ----------
 const TRACKS = [['specialist', 'Specialist', 'Deep expertise in one field.'], ['generalist', 'Generalist', 'No specialist degree needed: careful reading, checking and judgement.']];
 const hours = (m) => (Math.round(Number(m || 0) / 6) / 10) + ' hours';
-function catalogHtml(cat, busy) {
+function catalogHtml(cat, busy, lead) {
   const dn = Object.fromEntries((cat.domains || []).map((d) => [d.id, d.name]));
   return TRACKS.map(([id, label, blurb]) => {
     const ts = (cat.templates || []).filter((t) => ((t.brief && t.brief.track) || 'specialist') === id);
     if (!ts.length) return '';
     return '<h3 style="margin:22px 0 2px">' + esc(label) + ' assessments</h3><p class="muted" style="margin:0 0 6px">' + esc(blurb) + '</p><div class="cat">' +
       ts.map((t) => '<div class="catrow"><div><b>' + esc(t.title) + '</b><span class="muted"> ' + esc(dn[t.domain_id] || '') + ', about ' + hours(t.brief && t.brief.minutes) + '</span></div>' +
-        (busy ? '<span class="muted" style="font-size:14px">Finish your open assessment first</span>' : '<a class="btn sm" href="#start/' + encodeURIComponent(t.code) + '">Start</a>') + '</div>').join('') + '</div>';
+        (lead ? '<a class="btn sm quiet" href="#start/' + encodeURIComponent(t.code) + '">Preview</a>' : busy ? '<span class="muted" style="font-size:14px">Finish your open assessment first</span>' : '<a class="btn sm" href="#start/' + encodeURIComponent(t.code) + '">Start</a>') + '</div>').join('') + '</div>';
   }).join('');
 }
 function checksHtml(c, title) {
@@ -355,6 +357,10 @@ VIEWS.expert = async () => {
   const [list, cat] = await Promise.all([me.expert ? api('GET', '/expert/assignments') : Promise.resolve([]), catalog()]);
   const busy = list.some((a) => a.status === 'assigned');
   const e = me.expert;
+  if (isLead(me)) {
+    return main('<div class="wrap"><div class="head"><div><h1>Assessments</h1><p>' + stamp('lead') + ' You hold every role, so you take no assessments and need no passport. These are the assessments candidates choose from; preview any of them as a candidate sees it. Gradings, decisions and overturns are under <a href="#admin/assessments">Admin, Assessments</a>.</p></div></div>' +
+      catalogHtml(cat, false, true) + '</div>');
+  }
   const intro = '<div class="head"><div><h1>Assessments</h1><p>' + (e ? stamp(e.status) + ' ' + esc(e.headline) : 'Cupel verifies people on written work, not CVs. Choose an assessment: preflight, write, run the checks, submit. Claude grades it against the rubric and answer key, and Cupel audits every decision; a pass earns a passport.') + '</p></div></div>';
   main('<div class="wrap">' + intro + (list.length ? list.map(assignmentSlip).join('') : '') +
     '<h2>' + (list.length ? 'Start another assessment' : 'Choose an assessment') + '</h2>' + catalogHtml(cat, busy) +
@@ -474,6 +480,7 @@ VIEWS.start = async (code) => {
   const open = list.find((a) => a.status === 'assigned');
   if (open) return main('<div class="wrap"><div class="head"><div><h1>' + esc(t.title) + '</h1></div></div><div class="notice">You have an assessment in progress (' + esc(open.title) + '). Finish or submit it first; you can then start this one.</div><div class="actions"><a class="btn seal" href="#expert">Open my assessment</a></div></div>');
   if (!S.pf || S.pf.code !== code) S.pf = { code, step: 0, data: { headline: S.me.expert ? S.me.expert.headline : '', links: S.me.expert ? S.me.expert.links.join('\n') : '', hours: S.me.expert && S.me.expert.hours_per_week != null ? String(S.me.expert.hours_per_week) : '' } };
+  const lead = isLead(S.me); if (lead) S.pf.step = 0;
   const st = S.pf.step; const b = t.brief || {}; const dom = (cat.domains || []).find((d) => d.id === t.domain_id) || {};
   const due = new Date(Date.now() + 7 * 864e5);
   const bar = '<ol class="pfbar">' + PF_STEPS.map((x, i) => '<li class="' + (i < st ? 'done' : i === st ? 'cur' : '') + '"><span>' + (i + 1) + '</span>' + esc(x) + '</li>').join('') + '</ol>';
@@ -501,6 +508,10 @@ VIEWS.start = async (code) => {
       row(wide, wide ? 'Your screen is wide enough to read the material comfortably.' : 'A phone works, but a larger screen is easier for the material.') + '</ul></div>' +
       '<h3>Your time plan</h3><ul>' + (b.parts || []).map((p) => '<li>' + esc(p.title.replace(/\..*$/, '')) + ': about ' + esc(p.minutes) + ' minutes</li>').join('') + '<li>Deadline: ' + fmtDate(due.toISOString()) + ' (7 days after you start)</li></ul>' +
       '<form data-form="pfStart" id="pfForm"><label class="check"><input type="checkbox" name="pf:time_ok" required> ' + esc(CupelKit.PREFLIGHT.find((x) => x.id === 'time_ok').text) + '</label><p class="err" role="alert"></p></form>';
+  }
+  if (lead) {
+    return main('<div class="wrap"><p><a href="#expert">All assessments</a></p><div class="head"><div><h1>' + esc(t.title) + '</h1><p>Preview: what a candidate reads before the preflight. As the Lead you do not take assessments.</p></div></div><div class="slip st-info pf">' + body +
+      '<div class="actions"><a class="btn" href="#expert">All assessments</a><a class="btn" href="#admin/assessments">Admin, Assessments</a></div></div></div>');
   }
   const nav = '<div class="actions">' + (st > 0 ? '<button class="btn" data-act="pfBack">Back</button>' : '') +
     (st < 3 ? '<button class="btn seal" ' + (st === 0 ? 'data-act="pfNext"' : 'type="submit" form="pfForm"') + '>Next: ' + esc(PF_STEPS[st + 1].toLowerCase()) + '</button>' : '<button class="btn seal" type="submit" form="pfForm">Start the assessment</button>') + '</div>';
@@ -915,11 +926,12 @@ function tasksHero(pool) {
 VIEWS.tasks = async () => {
   const [pool, mine] = await Promise.all([api('GET', '/tasks'), api('GET', '/tasks/mine')]);
   S.tasksMine = mine;
-  const hasPassport = (pool.passport_domains || []).length > 0; const s = mine.summary || {};
+  const lead = isLead(S.me); const hasPassport = lead || (pool.passport_domains || []).length > 0; const s = mine.summary || {};
   const liveClaims = mine.claims.filter((c) => ['active', 'changes', 'submitted'].includes(c.status));
   const holding = mine.claims.some((c) => c.status === 'active' || c.status === 'changes');
   const starters = pool.tasks.filter((t) => t.kind === 'starter'); const paidTasks = pool.tasks.filter((t) => t.kind !== 'starter');
-  const lock = !hasPassport ? '<div class="notice" style="margin-bottom:16px"><b>Paid expert work is for passport holders.</b> Two ways to get one: complete ' + esc(((pool.starter || [])[0] || {}).needed || 3) + ' free starter tasks in a field (below), or <a href="#expert">pass an assessment</a>. You can read the paid tasks further down.</div>' : '';
+  const lock = lead ? '<div class="notice" style="margin-bottom:16px"><b>You are the Lead of Cupel.</b> Every task is open to you in full, with no passport needed. Claiming one starts its clock and holds it from other people, so release it if you only meant to look.</div>'
+    : !hasPassport ? '<div class="notice" style="margin-bottom:16px"><b>Paid expert work is for passport holders.</b> Two ways to get one: complete ' + esc(((pool.starter || [])[0] || {}).needed || 3) + ' free starter tasks in a field (below), or <a href="#expert">pass an assessment</a>. You can read the paid tasks further down.</div>' : '';
   const stats = hasPassport || mine.claims.length ? '<h2>Your record</h2><dl class="facts"><div><dt>Accepted</dt><dd class="num">' + esc(s.accepted || 0) + '</dd></div><div><dt>Average score</dt><dd class="num">' + (s.avg_score ? esc(s.avg_score) + ' of 5' : 'No score yet') + '</dd></div>' +
     '<div><dt>Balance</dt><dd class="num">' + money(s.available_cents || 0, 'USD') + '</dd></div>' + (s.held_cents ? '<div><dt>Held until clients accept</dt><dd class="num">' + money(s.held_cents, 'USD') + '</dd></div>' : '') + '<div><dt>Earned in total</dt><dd class="num">' + money(s.earned_cents || 0, 'USD') + '</dd></div></dl>' : '';
   const terms = (hasPassport || starters.length) && !pool.terms_accepted ? termsHtml() : '';
@@ -1243,12 +1255,15 @@ ADMIN.queue = async () => {
 ADMIN.people = async () => {
   const [people, cat] = await Promise.all([api('GET', '/admin/people'), catalog()]);
   const tpl = cat.templates.map((t) => opt(t.id, t.title + ' (' + t.code + ')')).join('');
+  // only the Lead makes or removes administrators, once there is a Lead; nobody changes the Lead's roles
+  const hasLead = people.some((p) => p.roles.includes('lead')); const adminsByMe = !hasLead || isLead(S.me);
   const rows = people.map((p) => {
-    const isRev = p.roles.includes('reviewer'), isAdm = p.roles.includes('admin');
-    return '<tr><td><b>' + esc(p.full_name) + '</b><div class="muted" style="font-size:13.5px">' + esc(p.email || '') + '</div><div class="muted" style="font-size:13px">Joined ' + fmtDate(p.created_at) + '</div></td>' +
-      '<td>' + (p.roles.length ? p.roles.map(stamp).join('') : '<span class="muted">none</span>') + '<div class="actions" style="margin-top:6px">' +
+    const isRev = p.roles.includes('reviewer'), isAdm = p.roles.includes('admin'), pLead = p.roles.includes('lead');
+    const roleBtns = pLead ? '<div class="muted" style="font-size:13.5px;margin-top:6px">Keeps every role. Takes no assessments.</div>' : '<div class="actions" style="margin-top:6px">' +
       '<button class="btn sm quiet" data-act="role" data-user="' + esc(p.id) + '" data-role="reviewer" data-action="' + (isRev ? 'revoke' : 'grant') + '">' + (isRev ? 'Remove reviewer' : 'Make reviewer') + '</button>' +
-      '<button class="btn sm quiet" data-act="role" data-user="' + esc(p.id) + '" data-role="admin" data-action="' + (isAdm ? 'revoke' : 'grant') + '"' + (isAdm ? '' : ' data-confirm="Give ' + esc(p.full_name) + ' full administrator access?"') + '>' + (isAdm ? 'Remove admin' : 'Make admin') + '</button></div></td>' +
+      (adminsByMe ? '<button class="btn sm quiet" data-act="role" data-user="' + esc(p.id) + '" data-role="admin" data-action="' + (isAdm ? 'revoke' : 'grant') + '"' + (isAdm ? '' : ' data-confirm="Give ' + esc(p.full_name) + ' full administrator access?"') + '>' + (isAdm ? 'Remove admin' : 'Make admin') + '</button>' : '') + '</div>';
+    return '<tr><td><b>' + esc(p.full_name) + '</b><div class="muted" style="font-size:13.5px">' + esc(p.email || '') + '</div><div class="muted" style="font-size:13px">Joined ' + fmtDate(p.created_at) + '</div></td>' +
+      '<td>' + (p.roles.length ? (pLead ? ['lead'].concat(p.roles.filter((r) => r !== 'lead')) : p.roles).map(stamp).join('') : '<span class="muted">none</span>') + roleBtns + '</td>' +
       '<td>' + (p.expert_status ? stamp(p.expert_status) + '<div>' + esc(p.headline) + '</div>' + (p.links || []).map((l) => '<div><a href="' + esc(l) + '" rel="noopener noreferrer" target="_blank" style="font-size:13.5px">' + esc(l) + '</a></div>').join('') + (p.hours_per_week != null ? '<div class="muted" style="font-size:13.5px">' + esc(p.hours_per_week) + ' hours a week</div>' : '') : '<span class="muted">not applied</span>') +
       p.passports.map((x) => '<div>' + verifyLink(x.code) + ' ' + stamp(x.status) + passportStatusForm(x) + '</div>').join('') + '</td>' +
       '<td>' + (p.expert_status ? '<form data-form="assign" data-expert="' + esc(p.id) + '"><select name="template" aria-label="Assessment">' + tpl + '</select><input type="date" name="due" aria-label="Due date" style="margin-top:6px"><p class="err" role="alert"></p><button class="btn sm" type="submit" style="margin-top:6px">Assign assessment</button></form>' : '') + '</td></tr>';
