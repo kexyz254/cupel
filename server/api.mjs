@@ -754,8 +754,10 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     const { manifest, root, ...pub } = taskChecks({ buf, fileName, requiredFiles: c.task.required_files });
     if (!pub.ok) return { ready: false, checks: pub, ai_status: 'skipped', not_met: [], checks_used: c.checks_used };
     const sha = createHash('sha256').update(buf).digest('hex');
-    let status = 'off'; let result = null;
-    if (ai && ai.configured) {
+    let status = 'off'; let result = null; let message;
+    const aiOk = await db.asService((tx) => tx.value('select app.ai_allowed_for_claim($1::uuid)', [id]));
+    if (!aiOk) message = 'Off for this client work: the business has not allowed AI checks, so Cupel reviews your work by hand.';
+    if (ai && ai.configured && aiOk) {
       if (c.checks_used >= readingsFor(c)) status = 'limit';
       else {
         let text = { files: [], skipped: [] }; try { text = textForReview(buf); } catch { /* the model sees the file list only */ }
@@ -766,7 +768,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     }
     await db.asService((tx) => tx.value('select app.store_task_precheck($1::uuid, $2::text, $3::jsonb, $4::text, $5::jsonb)', [id, sha, J(pub), status, result === null ? null : J(result)]));
     const notMet = status === 'done' ? (result.requirements || []).filter((r) => r.verdict === 'not_met').map((r) => r.id) : [];
-    return { ready: true, checks: pub, sha256: sha, ai_status: status, ai: status === 'done' ? workerView(result) : null, not_met: notMet,
+    return { ready: true, checks: pub, sha256: sha, ai_status: status, ai: status === 'done' ? workerView(result) : null, not_met: notMet, ...(message ? { message } : {}),
       checks_used: c.checks_used + (status === 'done' || status === 'failed' ? 1 : 0), checks_allowed: readingsFor(c),
       message: status === 'failed' ? 'The automatic reading did not work this time (' + result.error + '). You can try again, or submit: Cupel reviews every submission.'
         : status === 'limit' ? 'You have used the ' + readingsFor(c) + ' automatic readings for this task. The file checks still run, and you can submit.' : null };
@@ -810,6 +812,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
   }
   async function autoReviewWork(sid, kind, payCents) {
     if (!ai || !ai.configured || !['starter', 'practice'].includes(kind)) return null;
+    if (!(await db.asService((tx) => tx.value('select app.ai_allowed_for_submission($1::uuid)', [sid])))) return null;
     if (!(await db.asService((tx) => tx.value('select app.auto_review_on($1::text)', [kind])))) return null;
     const inp = await db.asService((tx) => tx.value('select app.task_ai_inputs($1::uuid)', [sid]));
     if (!inp) return null;
@@ -830,6 +833,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
   }
   route('POST', '/tasks/claims/:id/submit', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'claim');
+    if (ctx.body.ai_policy !== true) throw bad('confirm that you followed the AI-use policy (getcupel.com/ai-policy) to submit');
     const fileName = v.str(ctx.body.file_name, 'file_name', 5, 200);
     const note = v.optStr(ctx.body.note, 'note', 2000) || '';
     const overrides = ctx.body.overrides === undefined || ctx.body.overrides === null ? {} : v.obj(ctx.body.overrides, 'overrides', 20_000);
@@ -841,6 +845,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     if (!pub.ok) { const e = new HttpError(400, 'fix the problems the checks found before submitting'); e.checks = pub; throw e; }
     const sid = await asUser(ctx, (tx) => tx.value('select app.submit_task_work($1::uuid, $2::text, $3::text, $4::jsonb, $5::jsonb, $6::text, $7::jsonb)',
       [id, fileName, buf.toString('base64'), J(manifest), J(pub), note, J(overrides)]));
+    await db.asService((tx) => tx.value('select app.record_tools_declared($1::uuid)', [sid]));
     let auto = null;
     if (c.task && (c.task.kind === 'starter' || (c.task.kind === 'practice' && !c.client_work && !c.task.project_id))) {
       try { auto = await autoReviewWork(sid, c.task.kind, c.pay_cents); } catch (e) { log.warn && log.warn('automatic review not recorded:', e && e.message); auto = { decision: 'cupel' }; }
@@ -859,6 +864,9 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     if (inp.ai_status === 'done' && !again) return { ai_status: 'done', ai: view(inp.ai_result) };
     const store = (status, result) => db.asService((tx) => tx.value('select app.store_task_ai($1::uuid, $2::text, $3::jsonb)', [id, status, result === null ? null : J(result)]));
     if (!ai || !ai.configured) { await store('off', null); return { ai_status: 'off' }; }
+    if (!(await db.asService((tx) => tx.value('select app.ai_allowed_for_submission($1::uuid)', [id])))) {
+      await store('off', null); return { ai_status: 'off', reason: 'client', message: 'The business has not allowed AI checks on this work: Cupel reviews it by hand.' };
+    }
     if (inp.ai_attempts >= 3 && !who.admin) throw new HttpError(429, 'the first look was tried three times; the reviewer reads your work either way');
     let text = { files: [], skipped: [] };
     try { if (inp.file_b64) text = textForReview(Buffer.from(inp.file_b64, 'base64')); } catch { /* unreadable: the model sees the file list only */ }
@@ -908,7 +916,9 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
   route('POST', '/admin/tasks/:id/ai-tests', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'task');
     if (!ai || !ai.configured) throw new HttpError(503, 'the AI test needs the automatic reading: add ANTHROPIC_API_KEY in Netlify (Functions) and redeploy');
-    const testId = await asUser(ctx, async (tx) => { await requireAdmin(tx); return tx.value('select app.start_ai_test($1::uuid)', [id]); });
+    await asUser(ctx, (tx) => requireAdmin(tx));
+    if (!(await db.asService((tx) => tx.value('select app.ai_allowed_for_task($1::uuid)', [id])))) throw bad('this business has not allowed AI checks on its work, so its tasks are not sent to an AI model');
+    const testId = await asUser(ctx, (tx) => tx.value('select app.start_ai_test($1::uuid)', [id]));
     return { test_id: testId, model: ai.testModel || null };
   });
   // starter work handed in before the reading was switched on (or that failed): Cupel runs the automatic review on request
@@ -1054,6 +1064,11 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     const id = v.uuid(ctx.params.id, 'work'); const reason = v.str(ctx.body.reason, 'reason', 5, 300);
     await asUser(ctx, (tx) => tx.value('select app.cancel_work_order($1::uuid, $2::text)', [id, reason]));
     return { ok: true };
+  });
+  route('POST', '/business/orders/:id/ai-checks', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'work'); const on = v.bool(ctx.body.on, 'on');
+    await asUser(ctx, (tx) => tx.value('select app.set_work_ai_checks($1::uuid, $2::boolean)', [id, on]));
+    return { ok: true, on };
   });
   route('POST', '/business/:id/terms', 'user', async (ctx) => {
     const org = v.uuid(ctx.params.id, 'business'); const version = v.str(ctx.body.version, 'version', 3, 40);
