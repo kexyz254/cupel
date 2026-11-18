@@ -78,6 +78,17 @@ check('an admin cannot remove their own admin role', (await call(admin, 'POST', 
 r = await call(admin, 'GET', '/admin/people');
 check('admin sees everyone with roles', ok(r) && r.body.length === 8 && r.body.find((p) => p.id === r1.sub).roles.includes('reviewer'));
 check('a non-admin cannot list people', (await call(x, 'GET', '/admin/people')).status === 403);
+// 2.6.1: the Lead of Cupel
+r = await call(admin, 'GET', '/me');
+check('the first bootstrap email is locked as the Lead and holds every role', ok(r) && r.body.roles.join(',') === 'admin,lead,reviewer', r.body.roles);
+check('the Lead does not take assessments or apply as an expert', (await call(admin, 'POST', '/expert/start', { code: 'anything', preflight: {} })).status === 409 &&
+  (await call(admin, 'POST', '/expert/apply', { headline: 'Owner', links: [] })).status === 409);
+check('the lead role cannot be granted through the API', (await call(admin, 'POST', '/admin/roles', { user_id: x.sub, role: 'lead' })).status === 400);
+check('the Lead makes an administrator', ok(await call(admin, 'POST', '/admin/roles', { user_id: x.sub, role: 'admin' })));
+check('another administrator cannot remove a role from the Lead', (await call(x, 'POST', '/admin/roles', { user_id: admin.sub, role: 'reviewer', action: 'revoke' })).status === 403);
+check('only the Lead makes or removes administrators', (await call(x, 'POST', '/admin/roles', { user_id: r1.sub, role: 'admin' })).status === 403);
+check('the Lead removes that administrator again', ok(await call(admin, 'POST', '/admin/roles', { user_id: x.sub, role: 'admin', action: 'revoke' })) &&
+  (await call(x, 'GET', '/admin/people')).status === 403);
 
 // ===== Scenario 1: expert verification through the API =====
 check('expert links must be https', (await call(e1, 'POST', '/expert/apply', { headline: 'Numerical PDE solvers', links: ['http://x.test'] })).status === 400);
