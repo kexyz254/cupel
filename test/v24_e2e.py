@@ -105,6 +105,9 @@ try:
         go(own, '#admin/tasks')
         rv = own.locator('.slip:has(form[data-form="taskReview"])').first
         check('when the reading is unsure, Cupel reviews the starter work by hand, seeing the learner\'s progress', 'S-0002' in rv.inner_text() and 'Starter task (free)' in rv.inner_text() and '1 of 3 qualifying' in rv.inner_text() and rv.locator('option:has-text("Accept (counts toward a passport)")').count() == 1)
+        rv.locator('button[data-act="autoReviewNow"]').click(); toast(own, 'The reading is unsure about this one')
+        rv = own.locator('.slip:has(form[data-form="taskReview"])').first
+        check('asking for an automatic review of an unsure one leaves it with Cupel', 'S-0002' in rv.inner_text())
         auto = own.inner_text('#main')
         check('Cupel sees every automatic decision, with the feedback the learner got', 'Starter work reviewed automatically' in auto and 'Automatic review of starter work: on' in auto and own.locator('form[data-form="overturnReview"]').count() == 1)
         own.screenshot(path=str(OUT / 'v24_admin_starter_review.png'), full_page=True)
