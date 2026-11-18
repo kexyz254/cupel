@@ -89,10 +89,10 @@ try:
         lr = person(); signup(lr, 'Lerato Learner', 'lerato@cupel.test')
         go(lr, '#tasks')
         terms = lr.inner_text('#main')
-        conds = ['Your own work and AI' in terms, 'up to $60 a task' in terms, '$1 to $20' not in terms, lr.locator('#main a[href="/ai-policy"]').count() >= 1]
-        check('the expert terms state the AI rule, the $60 calibration pay and link the policy', all(conds), [conds, terms[max(0, terms.find('$1 to $20') - 300):][:400]])
+        conds = ['Your own work and AI' in terms, '$25 to $70 an hour by level' in terms, '$1 to $20' not in terms, lr.locator('#main a[href="/ai-policy"]').count() >= 1]
+        check('the expert terms state the AI rule, the hourly pay and link the policy', all(conds), [conds, terms[max(0, terms.find('$1 to $20') - 300):][:400]])
         lr.click('form[data-form="taskTerms"] input[name="agree"]'); lr.click('form[data-form="taskTerms"] button'); toast(lr, 'Terms accepted')
-        check('the learner accepted the new terms version', psql("select version from app.task_terms where user_id = (select id from app.profiles where email = 'lerato@cupel.test')") == 'tasks-2026-11c')
+        check('the learner accepted the new terms version', psql("select version from app.task_terms where user_id = (select id from app.profiles where email = 'lerato@cupel.test')") == 'tasks-2026-11d')
         lr.locator('.taskcard.starter:has-text("S-0010") button[data-act="claimTask"]').click(); toast(lr, 'Task claimed')
         hf = lr.locator('form[data-form="submitTask"]')
         check('the hand-in says submitting confirms the AI-use policy, with a link', 'Submitting confirms that you followed the AI-use policy' in hf.inner_text() and hf.locator('a[href="/ai-policy"]').count() == 1
