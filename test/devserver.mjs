@@ -29,7 +29,13 @@ const fakeAi = process.env.CUPEL_FAKE_AI === '1' ? { configured: true, model: 's
     requirements: (input.task.requirements || []).map((r, i) => ({ id: r.id, verdict: verdict(i), note: i === 0 && todo ? 'Part of the work is still marked TODO.' : i === 1 && !hasTests ? 'No test shows the empty-file case.' : 'Shown in the files.' })),
     criteria: (input.task.rubric || []).map((c, i) => ({ id: c.id, verdict: i === 1 ? 'partly' : 'met', note: i === 1 ? 'Empty input is not shown to work.' : 'Looks right from reading.' })),
     issues: [...(hasTests ? [] : ['Add a test for an empty file.']), ...(todo ? ['Finish the parts marked TODO.'] : [])], suggested_score: 4, confidence: unsure ? 'low' : 'medium', reviewer_notes: 'Run it on the sample file.', model: 'stand-in', usage: null };
-} } : null;
+},
+  testModel: 'stand-in-strong',
+  async attempt({ task }) {   // Test with AI: hands in every required file; on starter tasks the first one still says TODO, so the stand-in reading sends it back
+    await new Promise((r) => setTimeout(r, 300));
+    return { files: (task.required_files || ['answer.md']).map((f, i) => ({ path: f, content: (i === 0 && task.kind === 'starter' ? '# TODO: finish\n' : '') + 'attempt for ' + f + '\n' })),
+      note: 'Stand-in attempt.', model: 'stand-in-strong', stop_reason: 'end_turn', usage: null };
+  } } : null;
 const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' } }, log: { error: (...a) => console.error(...a), warn() {} } });
 
 // headers per path, parsed the way Netlify reads _headers (exact paths and trailing /* wildcards)
@@ -83,6 +89,13 @@ http.createServer(async (req, res) => {
   try {
     if (path.startsWith('/.netlify/identity')) return identity(req, res, path.replace('/.netlify/identity', ''), body);
     if (path === '/__test/emails') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(emails)); }
+    if (path === '/api-bg/ai-test' && req.method === 'POST') {   // the background function: answer 202 at once, run afterwards
+      const u = bearer(req); let id = '';
+      try { id = JSON.parse(body || '{}').test_id || ''; } catch { /* not JSON */ }
+      res.writeHead(202); res.end();
+      if (u) setTimeout(() => api.runAiTest({ sub: u.id, email: u.email, user_metadata: { full_name: u.name } }, id), 10);
+      return;
+    }
     if (path.startsWith('/api/')) {
       const u = bearer(req);
       const out = await api.handle({ method: req.method, path: path.slice(4), query: Object.fromEntries(url.searchParams), headers: req.headers, rawBody: body, user: u ? { sub: u.id, email: u.email, user_metadata: { full_name: u.name } } : null });
