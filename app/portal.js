@@ -742,7 +742,7 @@ function taskBrief(t, owner) {
     (t.examples ? sec('Examples and test cases', '<pre class="mat" tabindex="0">' + esc(t.examples) + '</pre>') : '') +
     (t.constraints ? sec('Constraints', para(t.constraints)) : '') +
     sec('What to hand in', para(t.deliverable) + ((t.required_files || []).length ? '<p class="muted" style="font-size:14.5px">One .zip file containing ' + t.required_files.map((f) => '<span class="code">' + esc(f) + '</span>').join(', ') + '. A single top folder is fine.</p>' : '')) +
-    sec('How it is scored', '<table class="tbl"><thead><tr><th>Criterion</th><th class="num">Weight</th></tr></thead><tbody>' + (t.rubric || []).map((c) => '<tr><td>' + esc(c.criterion) + '</td><td class="num">' + Math.round((Number(c.weight) || 0) * 100 / total) + '%</td></tr>').join('') + '</tbody></table><p class="muted" style="font-size:14px">' + (t.kind === 'starter' ? 'Starter work is reviewed automatically against every requirement and scored from 1 to 5 within a minute of handing in; Cupel reviews it by hand when the reading is unsure.' : t.kind === 'practice' && !t.project_id ? 'Reviewed automatically against every requirement when you hand it in, and scored from 1 to 5; Cupel reviews it by hand when the reading is not highly confident.' : 'Cupel reviews every submission and scores accepted work from 1 to 5.') + '</p>') +
+    sec('How it is scored', '<table class="tbl"><thead><tr><th>Criterion</th><th class="num">Weight</th></tr></thead><tbody>' + (t.rubric || []).map((c) => '<tr><td>' + esc(c.criterion) + '</td><td class="num">' + Math.round((Number(c.weight) || 0) * 100 / total) + '%</td></tr>').join('') + '</tbody></table><p class="muted" style="font-size:14px">' + (t.kind === 'starter' ? 'Starter work is reviewed automatically against every requirement and scored from 1 to 5 within a few minutes of handing in; a second, stronger reading decides when the first is unsure or would send it back.' : t.kind === 'practice' && !t.project_id ? 'Reviewed automatically against every requirement and Cupel\'s hidden solution when you hand it in, and scored from 1 to 5; a second, stronger reading decides when the first is not highly confident.' : 'Cupel reviews every submission and scores accepted work from 1 to 5.') + '</p>') +
     (owner && t.reviewer_notes ? sec('Your private notes (workers never see these)', para(t.reviewer_notes)) : '') + '</div>';
 }
 function verdictList(list, label) {
@@ -758,7 +758,7 @@ function readingHtml(a, task, owner, title) {
     ((a.criteria || []).length ? '<p style="margin:8px 0 2px;font-weight:620">Scoring criteria</p><ul>' + verdictList(a.criteria, (id) => rub[id] || id) + '</ul>' : '') +
     ((a.issues || []).length ? '<p style="margin:8px 0 2px;font-weight:620">To fix</p><ul>' + a.issues.map((x) => '<li class="ck-flag"><span aria-hidden="true">!</span> ' + esc(x) + '</li>').join('') + '</ul>' : '') +
     (owner && a.reviewer_notes ? '<p class="muted" style="font-size:14px"><b>For you:</b> ' + esc(a.reviewer_notes) + '</p>' : '') +
-    '<p class="muted" style="font-size:13px">' + (owner ? 'A machine reading: it cannot run code. You decide.' : task && task.kind === 'starter' ? 'An automatic reading of every requirement. It cannot run your code. On a starter task it decides when you hand in; when it is unsure, Cupel reviews your work by hand.' : task && task.kind === 'practice' && !task.project_id ? 'An automatic reading of every requirement. It cannot run your code. On a calibration task it decides when you hand in if it is highly confident; otherwise Cupel reviews your work by hand.' : 'An automatic reading to help you catch gaps. It cannot run your code, and it does not decide: Cupel reviews client work by hand.') + '</p></div>';
+    '<p class="muted" style="font-size:13px">' + (owner ? 'A machine reading: it cannot run code. You decide.' : task && task.kind === 'starter' ? 'An automatic reading of every requirement. It cannot run your code. On a starter task it decides when you hand in; when it is unsure or would send the work back, a second, stronger reading decides.' : task && task.kind === 'practice' && !task.project_id ? 'An automatic reading of every requirement. It cannot run your code. On a calibration task it decides when you hand in if it is highly confident; otherwise a second, stronger reading decides.' : 'An automatic reading to help you catch gaps. It cannot run your code, and it does not decide: Cupel reviews client work by hand.') + '</p></div>';
 }
 function storedReading(s, task, owner) {
   if (!s) return '';
@@ -876,7 +876,7 @@ function starterSection(pool, starters, holding) {
       '<div class="actions">' + (can ? '<button class="btn seal" data-act="claimTask" data-id="' + esc(t.id) + '" data-confirm="Start this starter task? You have ' + esc(t.hours_allowed) + ' hours to hand it in.">Start this task</button>' : mine ? '' : '<span class="muted" style="font-size:14px">' + (!pool.terms_accepted ? 'Accept the terms above first' : 'Finish or release your current task first') + '</span>') + '</div></div>';
   };
   const byField = {}; starters.forEach((t) => { (byField[t.domain] = byField[t.domain] || []).push(t); });
-  return '<h2>Starter tasks: learn the standard, earn a passport</h2><div class="slip st-info"><p style="margin-top:0">Free tasks anyone can take, written to the same standard as paid work and reviewed automatically against every requirement, so you get your result and feedback within a minute of handing in (Cupel reviews it by hand when the reading is unsure). Complete <b>' + esc(rule.needed) + ' in one field</b>, each accepted with a score of at least ' + esc(rule.min_score) + ' and an average of at least ' + esc(rule.min_avg) + ', and Cupel issues you a passport in that field. Paid tasks in the field then open to you.</p>' + prog + '</div>' +
+  return '<h2>Starter tasks: learn the standard, earn a passport</h2><div class="slip st-info"><p style="margin-top:0">Free tasks anyone can take, written to the same standard as paid work and reviewed automatically against every requirement, so you get your result and feedback within a few minutes of handing in (a second, stronger reading decides when the first is unsure). Complete <b>' + esc(rule.needed) + ' in one field</b>, each accepted with a score of at least ' + esc(rule.min_score) + ' and an average of at least ' + esc(rule.min_avg) + ', and Cupel issues you a passport in that field. Paid tasks in the field then open to you.</p>' + prog + '</div>' +
     Object.keys(byField).map((f) => '<h3 class="fieldh">' + esc(f) + '</h3>' + byField[f].map(scard).join('')).join('');
 }
 function tasksHero(pool) {
@@ -989,10 +989,28 @@ FORMS.submitTask = async (f, v, intent) => {
   try { res = await api('POST', '/tasks/claims/' + id + '/submit', Object.assign(body, { note: v.note || '', overrides, ai_policy: true })); }
   catch (e) { if (e.checks) { box.innerHTML = checksHtml(e.checks, 'File checks'); box.scrollIntoView({ block: 'nearest' }); } throw e; }
   delete S.pre[id]; store.del('cupel.taskdraft.' + id);
-  const a = res && res.auto;
+  let a = res && res.auto;
+  if (a && a.decision === 'queued') {
+    box.innerHTML = '<div class="notice" data-reviewing><b>Claude is reviewing your work</b> against every requirement and Cupel\'s hidden solution. This usually takes under a minute (hard work can take a few). You can leave this page: the decision will be here.</div>';
+    box.scrollIntoView({ block: 'nearest' });
+    await kickReviewQueue();
+    const sid = res.submission_id; let q = null;
+    for (let i = 0; i < 45; i++) {
+      try { q = await api('GET', '/tasks/submissions/' + sid + '/auto'); } catch (e) { q = null; }
+      if (q && (q.decided || ['cupel', 'skipped'].includes(q.state) || (q.state === 'failed' && q.attempts >= 4))) break;
+      await new Promise((ok) => setTimeout(ok, 4000));
+    }
+    a = { decision: 'pending' };
+    if (q && q.decided) {
+      const mine = await api('GET', '/tasks/mine'); const cl = (mine.claims || []).find((c) => c.id === id);
+      const rv = cl && cl.submissions && cl.submissions[0] && cl.submissions[0].review;
+      if (rv) a = { decision: rv.decision, score: rv.score, pay_cents: rv.decision === 'accepted' && cl.task && cl.task.kind === 'practice' ? cl.pay_cents : null };
+    }
+  }
   await after(a && a.decision === 'accepted' ? 'Submitted and reviewed: accepted, score ' + a.score + ' of 5.' + (a.pay_cents ? ' ' + money(a.pay_cents, 'USD') + ' added to your balance.' : '')
     : a && a.decision === 'changes' ? 'Submitted and reviewed: not accepted yet. Read what to fix and hand it in again.'
     : a && a.decision === 'rejected' ? 'Submitted and reviewed: this attempt has ended. Read the feedback; you can take the task again.'
+    : a && a.decision === 'pending' ? 'Submitted. Claude is still reviewing it; the decision will appear here.'
     : 'Submitted. Cupel will review it; you can follow it here.');
 };
 ACTS.firstLook = async (d) => { const r = await api('POST', '/tasks/submissions/' + d.id + '/first-look', d.again ? { again: true } : {}); if (r.error) toast(r.error, true); await after(r.ai_status === 'done' ? 'Reading ready.' : r.ai_status === 'off' ? (r.message || 'The automatic reading is not switched on.') : ''); };
@@ -1016,7 +1034,7 @@ ADMIN.tasks = async () => {
       '<details><summary>' + r.manifest.length + ' files in the zip</summary><ul style="font-size:14px">' + r.manifest.slice(0, 80).map((m) => '<li><span class="code">' + esc(m.path) + '</span> ' + kbytes(m.size) + '</li>').join('') + '</ul></details>' +
       checksHtml(r.checks, 'File checks') + storedReading(r, r.task, true) +
       '<details><summary>The task as written, with your private notes</summary>' + taskBrief(r.task, true) + '</details>' +
-      (r.starter || (r.task.kind === 'practice' && !r.client_work && !r.task.project) ? '<p class="muted" style="font-size:14px"><button class="btn sm" data-act="autoReviewNow" data-id="' + esc(r.submission_id) + '">Review automatically now</button> Uses the automatic reading to accept it or send it back, as at hand-in. If the reading is unsure, it stays here for you.</p>' : '') +
+      (r.starter || (r.task.kind === 'practice' && !r.client_work && !r.task.project) ? autoQueueLine(r, (b.auto_queue || {})[r.submission_id]) : '') +
       '<form data-form="taskReview" data-id="' + esc(r.submission_id) + '"><h3>Your decision</h3><div class="grid"><label class="fld">Decision<select name="decision">' + opt('accepted', r.starter ? 'Accept (counts toward a passport)' : 'Accept and pay ' + money(r.task.pay_cents, 'USD')) + opt('changes', 'Ask for changes (72 more hours)') + opt('rejected', 'Do not accept') + '</select></label>' +
       '<label class="fld">Score if accepted<select name="score">' + opt('', 'Choose') + [5, 4, 3, 2, 1].map((n) => opt(n, n + (n === 5 ? ' excellent' : n === 3 ? ' acceptable' : n === 1 ? ' barely' : ''), r.ai && r.ai.suggested_score === n)).join('') + '</select></label>' +
       '<label class="fld wide">Feedback the worker will read<textarea name="feedback" required minlength="5" placeholder="Per requirement: what was good, what to fix, and why"></textarea></label>' +
@@ -1053,7 +1071,7 @@ function autoReviewsHtml(b) {
   const list = b.auto_reviews || [];
   const head = (b.ai_first_look ? '' : '<p class="muted" style="font-size:14px">Automatic review needs the automatic reading: add ANTHROPIC_API_KEY in Netlify and redeploy.</p>') +
     sw('starter', b.starter_auto_review !== false, 'Starter tasks') +
-    sw('practice', b.paid_auto_review !== false, 'Paid calibration tasks (accepted only when the reading is highly confident; client work always waits for you)');
+    sw('practice', b.paid_auto_review !== false, 'Paid calibration tasks (a second, stronger reading decides when the first is not highly confident; client work always waits for you)');
   const row = (r) => {
     const paid = r.kind !== 'starter'; const inPayout = paid && r.pay && r.pay.in_payout;
     return '<div class="slip ' + (r.overturned_at ? 'st-act' : r.decision === 'accepted' ? 'st-ok' : 'st-wait') + '"><div class="slip-h"><div><h3>' + esc(r.task.title) + ' <span class="muted code" style="font-size:14px">' + esc(r.task.code) + '</span></h3><p>' +
@@ -1067,10 +1085,21 @@ function autoReviewsHtml(b) {
   };
   return '<h2>Work reviewed automatically</h2>' + head + (list.length ? list.map(row).join('') : empty('No automatic decisions yet.'));
 }
+// 2.5.3: the review queue. The browser starts the background run; the 5-minute sweep catches anything it misses.
+async function kickReviewQueue() { try { const t = await token(); await fetch('/api-bg/review-queue', { method: 'POST', headers: t ? { Authorization: 'Bearer ' + t } : {} }); } catch (e) { /* the sweep runs it within 5 minutes */ } }
+function autoQueueLine(r, q) {
+  const st = q && q.state;
+  const msg = st === 'queued' || st === 'running' ? '<b>Claude is reviewing it now</b> (' + (st === 'running' ? 'reading' : 'queued') + '). The decision appears here when it is recorded.'
+    : st === 'failed' ? '<b>The automatic reading failed</b> (' + esc(q.attempts) + ' of 4 tries' + (q.error ? ': ' + esc(q.error) : '') + '). ' + (q.attempts < 4 ? 'It is tried again automatically within 5 minutes.' : 'Queue it again, or review it yourself.')
+    : st === 'cupel' ? '<b>Claude\'s second reading could not confirm this paid work</b>, so it is yours to decide.'
+    : 'Not in the review queue.';
+  const btn = st === 'queued' || st === 'running' ? '' : ' <button class="btn sm" data-act="autoReviewNow" data-id="' + esc(r.submission_id) + '">' + (st ? 'Queue it again' : 'Review automatically now') + '</button>';
+  return '<p class="muted" style="font-size:14px" data-autoq="' + esc(st || 'none') + '">' + msg + btn + '</p>';
+}
 ACTS.autoReviewNow = async (d) => {
   const r = await api('POST', '/admin/tasks/submissions/' + d.id + '/auto-review');
-  await after(r.decision === 'accepted' ? 'Accepted automatically, score ' + r.score + ' of 5.' : r.decision === 'changes' ? 'Sent back automatically with what to fix.' : r.decision === 'rejected' ? 'Attempt ended automatically.'
-    : r.decision === 'off' ? 'Automatic review is switched off. Switch it on below first.' : 'The reading is unsure about this one: please review it yourself.');
+  if (r.decision === 'queued') await kickReviewQueue();
+  await after(r.decision === 'queued' ? 'Queued: Claude is reviewing it. The decision shows here within a minute or two.' : r.decision === 'off' ? 'Automatic review is switched off. Switch it on below first.' : 'This work cannot be queued (it was decided or replaced).');
 };
 ACTS.autoReview = async (d) => { await api('POST', '/admin/tasks/auto-review', { kind: d.kind || 'starter', on: d.on === 'true' }); await after(d.on === 'true' ? 'Automatic review is on.' : 'Automatic review is off. That work waits for you.'); };
 FORMS.overturnReview = async (f, v) => { const r = await api('POST', '/admin/tasks/reviews/' + f.dataset.id + '/overturn', { reason: v.reason }); await after(r.passports_revoked ? 'Overturned. The learner\'s starter passport was revoked.' : r.pay_cancelled_cents ? 'Overturned. ' + money(r.pay_cancelled_cents, 'USD') + ' owed was cancelled and the task is open again.' : 'Overturned. The expert sees your reason.'); };

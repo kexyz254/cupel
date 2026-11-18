@@ -99,21 +99,18 @@ try:
         check('starter work is reviewed automatically at once: accepted with a score and feedback, no wait for Cupel', 'S-0010' in done and "Reviewed automatically by Cupel's checker" in done, done[:400])
         check('after one accepted task the learner sees 1 of 3', lr.locator('.sprog:has-text("Software Engineering"):has-text("1 of 3 accepted")').count() == 1)
         lr.screenshot(path=str(OUT / 'v241_auto_accepted.png'), full_page=True)
-        # an unsure reading is left for Cupel to review by hand
+        # 2.5.3: an unsure first reading gets a second, stronger reading, which decides at once (no wait for Cupel)
         go(lr, '#tasks'); lr.locator('.taskcard.starter:has-text("S-0011") button[data-act="claimTask"]').click(); toast(lr, 'Task claimed')
         lr.click(f + 'button[data-handin="zip"]'); lr.set_input_files(f + 'input[type=file]', zips['S-0011']); lr.click(f + 'button[value="check"]')
-        lr.wait_for_selector(f + '[data-submit]:not([disabled])', timeout=20000); lr.click(f + 'button[value="submit"]'); toast(lr, 'Submitted. Cupel will review it')
+        lr.wait_for_selector(f + '[data-submit]:not([disabled])', timeout=20000); lr.click(f + 'button[value="submit"]'); toast(lr, 'Submitted and reviewed: accepted, score 4 of 5')
+        row = psql("select (s.ai_result ? 'first_reading')::text || '|' || s.auto_state from app.task_submissions s join app.task_claims c on c.id = s.claim_id join app.paid_tasks t on t.id = c.task_id where t.code = 'S-0011'")
+        check('2.5.3: when the first reading is unsure, a second, stronger reading decides at once instead of leaving it for Cupel', row == 'true|done', row)
         go(own, '#admin/tasks')
-        rv = own.locator('.slip:has(form[data-form="taskReview"])').first
-        check('when the reading is unsure, Cupel reviews the starter work by hand, seeing the learner\'s progress', 'S-0011' in rv.inner_text() and 'Starter task (free)' in rv.inner_text() and '1 of 3 qualifying' in rv.inner_text() and rv.locator('option:has-text("Accept (counts toward a passport)")').count() == 1)
-        rv.locator('button[data-act="autoReviewNow"]').click(); toast(own, 'The reading is unsure about this one')
-        rv = own.locator('.slip:has(form[data-form="taskReview"])').first
-        check('asking for an automatic review of an unsure one leaves it with Cupel', 'S-0011' in rv.inner_text())
+        check('nothing is left waiting for Cupel', own.locator('.slip:has(form[data-form="taskReview"])').count() == 0)
         auto = own.inner_text('#main')
-        check('Cupel sees every automatic decision, with the feedback the learner got', 'Work reviewed automatically' in auto and 'Starter tasks: on' in auto and 'Paid calibration tasks (accepted only when the reading is highly confident; client work always waits for you): on' in auto and own.locator('form[data-form="overturnReview"]').count() == 1)
+        conds = ['Work reviewed automatically' in auto, 'Starter tasks: on' in auto, 'Paid calibration tasks (a second, stronger reading decides' in auto, 'S-0011' in auto, 'S-0010' in auto]
+        check('Cupel sees every automatic decision, with the feedback the learner got', all(conds), [conds, auto[auto.find('Work reviewed automatically'):][:500]])
         own.screenshot(path=str(OUT / 'v24_admin_starter_review.png'), full_page=True)
-        rv.locator('select[name="decision"]').select_option('accepted'); rv.locator('select[name="score"]').select_option('5')
-        rv.locator('textarea[name="feedback"]').fill('Correct; good README.'); rv.locator('button[type="submit"]').click(); toast(own, 'Decision recorded')
         # work that misses a requirement is sent back with what to fix; the new version, typed, is accepted
         go(lr, '#tasks'); lr.locator('.taskcard.starter:has-text("S-0012") button[data-act="claimTask"]').click(); toast(lr, 'Task claimed')
         lr.click(f + 'button[data-handin="zip"]'); lr.set_input_files(f + 'input[type=file]', zips['S-0012']); lr.click(f + 'button[value="check"]')
@@ -134,7 +131,7 @@ try:
         check('paid work in Software Engineering is now open to the learner', pc.locator('button[data-act="claimTask"]').count() == 1)
         lr.screenshot(path=str(OUT / 'v24_passport_earned.png'), full_page=True)
         vis = person(); vis.goto(BASE + '/verify/' + code); vis.wait_for_selector('.passport')
-        check('the public passport check says it was earned through 3 reviewed starter tasks', 'Earned through reviewed work: 3 starter tasks' in vis.inner_text('.passport') and 'average score 4.33' in vis.inner_text('.passport'))
+        check('the public passport check says it was earned through 3 reviewed starter tasks', 'Earned through reviewed work: 3 starter tasks' in vis.inner_text('.passport') and 'average score 4' in vis.inner_text('.passport'))
         go(own, '#admin/tasks')
         ov = own.locator('form[data-form="overturnReview"]').first
         ov.locator('input[name="reason"]').fill('The tests do not cover an odd-length list, which R2 asks for.'); ov.locator('button[type="submit"]').click()

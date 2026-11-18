@@ -95,8 +95,9 @@ do $$ declare c uuid; s uuid; begin
   s := pg_temp.hand_in('00000000-0000-0000-0000-0000000e2431', c, 34);
   if pg_temp.auto(s, 'changes', null) <> 'changes' then raise exception 'FAIL: second changes'; end if;
   s := pg_temp.hand_in('00000000-0000-0000-0000-0000000e2431', c, 35);
-  if pg_temp.auto(s, 'changes', null) <> 'cupel' then raise exception 'FAIL: third miss on paid work not left for Cupel'; end if;
-  if pg_temp.v(format('select status from app.task_claims where id = %L', c)) <> 'submitted' then raise exception 'FAIL: claim should wait for Cupel'; end if;
+  if pg_temp.auto(s, 'changes', null) <> 'rejected' then raise exception 'FAIL: a third miss on paid work ends the claim automatically (2.5.3)'; end if;
+  if pg_temp.v(format('select status from app.task_claims where id = %L', c)) <> 'rejected' then raise exception 'FAIL: the claim has ended'; end if;
+  if pg_temp.v(format('select t.status from app.paid_tasks t join app.task_claims c on c.task_id = t.id where c.id = %L', c)) <> 'open' then raise exception 'FAIL: the task is open again'; end if;
   perform pg_temp.as_service();
   perform pg_temp.fails($q$select app.auto_review_paid((select s.id from app.task_submissions s join app.task_claims c on c.id = s.claim_id join app.paid_tasks t on t.id = c.task_id where t.kind <> 'practice' limit 1), 'accepted', 4, 'Reviewed automatically: should be refused.')$q$, '');
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000e2431');
@@ -108,7 +109,7 @@ do $$ declare c uuid; s uuid; begin
   if app.auto_review_paid(s, 'accepted', 4, 'Reviewed automatically: switched off now.') <> 'off' then raise exception 'FAIL: switch ignored'; end if;
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000a2431');
   perform app.set_auto_review('practice', true);
-  raise notice 'PASS: paid work is sent back at most twice automatically, then Cupel decides; client work is never automatic; each kind has its own switch';
+  raise notice 'PASS: paid work is sent back at most twice automatically, then the claim ends and the task reopens; client work is never automatic; each kind has its own switch';
 end $$;
 
 reset role;

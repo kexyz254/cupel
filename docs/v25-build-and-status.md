@@ -126,3 +126,31 @@ Tests: DB 2.5.2 (5 checks), work API 130 (13 new), browser 2.5.2 (18, new); ever
 
 **Before telling anyone the policy is live:** run Test with AI on the 9 live starter tasks and the 4 calibration drafts, so the first
 check ("tasks are built for AI to fail") is true.
+
+# Cupel 2.5.3: automatic review that actually runs, as a queue
+
+**The production fault.** From the moment the Anthropic key went in (18 Nov), every automatic reading failed with "the first look did
+not return JSON" (Netlify function logs: every full check, hand-in, "Review automatically now" and Test with AI grading). Each call
+took about 7 seconds: the model began its answer in prose and hit the 1,500-token output limit before the JSON, so nothing was ever
+decided automatically and all work waited for the owner.
+
+**The fix** (`server/ai.mjs`): the reading is a forced `record_reading` tool call (it cannot drift into prose), with 8,000 output tokens
+(16,000 for the second reading); JSON in text or in a code fence still reads; a reading that cannot be parsed is tried twice and the
+error says when the reply was cut off.
+
+**The loop** (owner's request, 18 Nov: "Claude does the rest; I only check"):
+- A starter or calibration hand-in is queued (migration `0020_v253_review_queue.sql`: `auto_state`, `next_auto_review()` with
+  `skip locked`, 4 tries with a 4-minute wait, a dead run is taken again after 10 minutes, work decided by hand meanwhile is skipped).
+  Work already waiting when 2.5.3 arrives is queued by the migration.
+- The background function `/api-bg/review-queue` (15 minutes) works through the queue. The workspace starts it right after a hand-in
+  (with the person's token) and shows the decision when it is recorded; the scheduled function `review-sweep` starts it every 5
+  minutes (with a token derived from the Anthropic key), so nothing depends on a browser staying open.
+- Decision: the fast reading decides only when it clearly accepts. When it is unsure, the worker argued a requirement, or it would send
+  the work back, the strong model (`CUPEL_AI_TEST_MODEL`, default Opus) reads it again with the hidden solution and the worker's
+  explanations, and that reading decides. Only paid calibration work the second reading still cannot confirm (low confidence) waits
+  for the owner. A third miss on paid work now ends the claim and reopens the task (as on starter tasks).
+- The owner's board shows each item's queue state (reviewing, failed with the reason and tries, or why it waits) and "Queue it again".
+- Client work is never queued: Cupel reviews it.
+
+Tests: DB 2.5.3 (2), task module 82 (4 new), work API 140 (new queue, retry and second-reading checks), browser 2.4 and 2.2 updated
+for the new rule; all suites green.
