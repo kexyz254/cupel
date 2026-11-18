@@ -18,7 +18,16 @@ if (process.argv.includes('--reset')) {
   psql(['-d', 'postgres', '-c', `drop database if exists ${DB}`, '-c', `create database ${DB}`]);
   for (const f of readdirSync(ROOT + 'netlify/database/migrations').sort()) psql(['-d', DB, '-f', ROOT + 'netlify/database/migrations/' + f]);
 }
-const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' } }, log: { error: (...a) => console.error(...a), warn() {} } });
+// CUPEL_FAKE_AI=1: a stand-in for the Anthropic first look (browser tests never call the real service)
+const fakeAi = process.env.CUPEL_FAKE_AI === '1' ? { configured: true, model: 'stand-in', async firstLook(input) {
+  await new Promise((r) => setTimeout(r, 300));
+  const hasTests = input.files.some((f) => /test/i.test(f.path));
+  return { summary: 'Delivered ' + input.files.length + ' readable file(s): ' + input.files.map((f) => f.path).join(', ') + '.',
+    requirements: (input.task.requirements || []).map((r, i) => ({ id: r.id, verdict: i === 1 && !hasTests ? 'not_met' : 'met', note: i === 1 && !hasTests ? 'No test shows the empty-file case.' : 'Shown in the files.' })),
+    criteria: (input.task.rubric || []).map((c, i) => ({ id: c.id, verdict: i === 1 ? 'partly' : 'met', note: i === 1 ? 'Empty input is not shown to work.' : 'Looks right from reading.' })),
+    issues: hasTests ? [] : ['Add a test for an empty file.'], suggested_score: 4, confidence: 'medium', reviewer_notes: 'Run it on the sample file.', model: 'stand-in', usage: null };
+} } : null;
+const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' } }, log: { error: (...a) => console.error(...a), warn() {} } });
 
 // headers per path, parsed the way Netlify reads _headers (exact paths and trailing /* wildcards)
 const blocks = []; let cur = null;
