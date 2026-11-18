@@ -60,3 +60,20 @@ Builds on 2.4. One additive migration (0013). Peter asked on 18 Nov: "also submi
 - The learner's caption under a reading now says that on starter tasks the reading decides.
 - Tests: work API 85 (8 new: no key, 503 with what to add, admin only, accepted once the key is in, not twice, listed),
   2.4 browser 25.
+
+## 2.4.3: paid calibration tasks reviewed automatically too
+
+Peter (18 Nov, 13:52): "i used manual review but we need automatic since its AGI"; chose "Add paid calibration tasks".
+
+- Paid calibration tasks (kind practice) are decided at hand-in like starter work, on a stricter bar: accepted only when
+  every requirement reads as met, none it cannot tell, the score is at least 3 and the model is **highly** confident; sent
+  back (72 hours) when it names a requirement not or only partly met, at most twice; otherwise, and on a third miss, Cupel
+  decides. Accepting records the pay at once; Peter still sends every payout himself.
+- Client work (business orders and client projects) is never decided automatically.
+- Overturn on a paid acceptance works while its pay is not in a payout request: the pay is cancelled, the task opens
+  again, and the monthly budget no longer counts it. Once in a payout request it cannot be overturned.
+- Admin: "Work reviewed automatically" with two switches (starter, paid calibration); "Review automatically now" also on
+  paid calibration work in the queue.
+- Expert terms wording: the reading decides starter and paid calibration work; Cupel can overturn an automatic
+  acceptance with written reasons, on paid work only before the pay is in a payout request. Version unchanged.
+- Migration 0014. Tests: DB 2.4.3 (4 checks), work API 97 (12 new), 2.4 browser 25, every other suite green.
