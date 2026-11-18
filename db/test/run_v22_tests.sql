@@ -71,7 +71,7 @@ do $$ begin
   if (app.task_pool() -> 'tasks' -> 0 ->> 'eligible')::boolean then raise exception 'FAIL: someone without a passport is eligible'; end if;
   if (app.task_pool() -> 'tasks' -> 0) ? 'instructions' then raise exception 'FAIL: instructions shown to someone who cannot claim'; end if;
   if (app.task_pool()::text) like '%Check the empty case by hand%' then raise exception 'FAIL: the owner''s notes leak into the pool'; end if;
-  perform app.accept_task_terms('tasks-2026-11');
+  perform app.accept_task_terms('tasks-2026-11b');
   begin perform app.claim_paid_task(current_setting('t.a')::uuid); raise exception 'FAIL: claimed without a passport';
   exception when others then if sqlerrm like 'FAIL%' then raise; end if; if sqlerrm not like '%passport%' then raise exception 'FAIL: wrong error: %', sqlerrm; end if; end;
   raise notice 'PASS: without a passport the pool is visible but nothing can be claimed, and instructions stay hidden';
@@ -80,7 +80,7 @@ reset role; select pg_temp.act('00000000-0000-0000-0000-0000000e2201'); set role
 do $$ declare c uuid; begin
   begin perform app.claim_paid_task(current_setting('t.a')::uuid); raise exception 'FAIL: claimed before accepting the terms';
   exception when others then if sqlerrm like 'FAIL%' then raise; end if; if sqlerrm not like '%terms%' then raise exception 'FAIL: wrong error: %', sqlerrm; end if; end;
-  perform app.accept_task_terms('tasks-2026-11');
+  perform app.accept_task_terms('tasks-2026-11b');
   begin perform app.claim_paid_task(current_setting('t.b')::uuid); raise exception 'FAIL: claimed a data task with a software passport';
   exception when others then if sqlerrm like 'FAIL%' then raise; end if; end;
   c := app.claim_paid_task(current_setting('t.a')::uuid); perform set_config('t.c1', c::text, false);
@@ -92,7 +92,7 @@ do $$ declare c uuid; begin
 end $$;
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000e2202'); set role authenticated;
 do $$ begin
-  perform app.accept_task_terms('tasks-2026-11');
+  perform app.accept_task_terms('tasks-2026-11b');
   begin perform app.claim_paid_task(current_setting('t.a')::uuid); raise exception 'FAIL: two people hold the same task';
   exception when others then if sqlerrm like 'FAIL%' then raise; end if; end;
   -- $10 is booked of $15: the $8 data task would go over the budget

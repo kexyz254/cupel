@@ -129,7 +129,8 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     'reviews_pending', (select count(*)::int from app.review_assignments ra left join app.reviews r on r.review_assignment_id = ra.id
                         where ra.reviewer_id = app.uid() and r.submitted_at is null),
     'pods', (select count(*)::int from app.project_members where expert_id = app.uid()),
-    'tasks', app.my_task_summary()
+    'tasks', app.my_task_summary(),
+    'business_actions', app.my_business_actions()
   )`)));
 
   route('PATCH', '/me', 'user', async (ctx) => {
@@ -272,12 +273,13 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
         'needs_reviewers', (select count(*)::int from app.assessment_assignments where status = 'submitted'),
         'awaiting_decision', (select count(*)::int from app.assessment_assignments a where a.status = 'under_review' and (app.review_agreement(a.id) ->> 'complete')::boolean),
         'needs_passport', (select count(*)::int from app.decisions d where d.outcome = 'pass' and not exists (select 1 from app.passports p where p.assignment_id = d.assignment_id)),
-        'projects_requested', (select count(*)::int from app.projects where status = 'requested'),
+        'projects_requested', (select count(*)::int from app.projects where status = 'requested' and kind in ('audit', 'pilot')),
         'deliverables_waiting', (select count(*)::int from app.deliverables where status = 'submitted'),
         'unmatched_payments', (select count(*)::int from app.unmatched_payments where matched_invoice is null),
         'agents_pending', (select count(*)::int from app.agents where status in ('registered', 'assessment_pending', 'under_evaluation')),
         'task_reviews', (app.task_queue_counts() ->> 'reviews')::int,
-        'task_payouts', (app.task_queue_counts() ->> 'payouts')::int))`);
+        'task_payouts', (app.task_queue_counts() ->> 'payouts')::int,
+        'work', app.work_queue_counts()))`);
   }));
 
   route('GET', '/admin/people', 'user', (ctx) => asUser(ctx, async (tx) => {
@@ -378,14 +380,15 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
            (select coalesce(json_agg(pod), '[]') from app.project_pod(p.id) pod) as pod,
            (select coalesce(json_agg(dl order by dl.submitted_at desc), '[]') from (select id, title, summary, link, status, client_note, submitted_at, decided_at
               from app.deliverables where project_id = p.id) dl) as deliverables
-         from app.projects p where p.org_id = org.id) pj) as projects,
+         from app.projects p where p.org_id = org.id and p.kind in ('audit', 'pilot')) pj) as projects,
       (select coalesce(json_agg(iv order by iv.created_at desc), '[]') from (
          select i.number, i.amount_cents, i.currency, i.status, i.created_at, i.project_id,
            (select coalesce(json_agg(json_build_object('provider', pay.provider, 'provider_ref', pay.provider_ref, 'status', pay.status, 'verified_at', pay.verified_at)), '[]')
               from app.payments pay where pay.invoice_id = i.id) as payments,
            (select coalesce(json_agg(json_build_object('id', c.id, 'reference', c.reference, 'note', c.note, 'status', c.status, 'created_at', c.created_at) order by c.created_at desc), '[]')
               from app.payment_claims c where c.invoice_id = i.id) as claims
-         from app.invoices i where i.org_id = org.id) iv) as invoices
+         from app.invoices i where i.org_id = org.id) iv) as invoices,
+      app.business_view(org.id) as work
     from app.organizations org ${filter}) o`;
 
   route('GET', '/admin/clients', 'user', (ctx) => asUser(ctx, async (tx) => { await requireAdmin(tx); return tx.value(orgSql('')); }));
@@ -858,7 +861,8 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     const score = v.optInt(ctx.body.score, 'score', 1, 5);
     const feedback = v.str(ctx.body.feedback, 'feedback', 5, 4000);
     const reopen = ctx.body.reopen === undefined ? true : v.bool(ctx.body.reopen, 'reopen');
-    await asUser(ctx, (tx) => tx.value('select app.review_task_submission($1::uuid, $2::text, $3::int, $4::text, $5::boolean)', [id, decision, score, feedback, reopen]));
+    const clientNote = v.optStr(ctx.body.client_note, 'note for the business', 4000);
+    await asUser(ctx, (tx) => tx.value('select app.review_task_submission($1::uuid, $2::text, $3::int, $4::text, $5::boolean, $6::text)', [id, decision, score, feedback, reopen, clientNote]));
     return { ok: true };
   });
   route('POST', '/admin/tasks/claims/:id/release', 'user', async (ctx) => {
@@ -874,6 +878,137 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
   route('POST', '/admin/tasks/payouts/:id/reject', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'payout'); const reason = v.str(ctx.body.reason, 'reason', 5, 500);
     await asUser(ctx, (tx) => tx.value('select app.reject_task_payout($1::uuid, $2::text)', [id, reason]));
+    return { ok: true };
+  });
+
+
+  // ===== 2.3: business accounts and managed work (docs/v23-lifecycle.md) =====
+  function businessProfile(b) {
+    return { website: v.optStr(b.website, 'website', 300), country: v.str(b.country, 'country', 2, 60), billing_email: v.str(b.billing_email, 'billing email', 5, 200), about: v.optStr(b.about, 'about', 1000) || '' };
+  }
+  function workFields(b, kind) {
+    const s = v.obj(b.spec, 'spec', 120_000);
+    const spec = kind === 'task' ? {
+      summary: v.str(s.summary, 'summary', 10, 400), instructions: v.str(s.instructions, 'problem statement', 20, 20000), context: v.optStr(s.context, 'context', 8000) || '',
+      requirements: requirementList(s.requirements), examples: v.optStr(s.examples, 'examples', 12000) || '', constraints: v.optStr(s.constraints, 'constraints', 4000) || '',
+      deliverable: v.str(s.deliverable, 'what to hand in', 10, 4000), required_files: v.strArr(s.required_files, 'files', 20, 200),
+      criteria: rubricList(s.criteria).map((c) => (c.weight ? c : { ...c, weight: 10 })),
+    } : {
+      summary: v.str(s.summary, 'summary', 10, 400), outcome: v.str(s.outcome, 'outcome', 30, 8000), scope: v.str(s.scope, 'scope and volume', 20, 8000),
+      acceptance: v.str(s.acceptance, 'how you will judge it', 20, 4000), milestones: v.optStr(s.milestones, 'milestones', 4000) || '', context: v.optStr(s.context, 'context', 8000) || '',
+    };
+    return { kind, title: v.str(b.title, 'title', 5, 160), domain_id: v.str(b.domain_id, 'field', 2, 60), confidential: b.confidential === undefined ? true : v.bool(b.confidential, 'confidential'),
+      wanted_by: b.wanted_by ? v.date(b.wanted_by, 'wanted by') : null, budget_cents: v.optInt(b.budget_cents, 'budget', 100, 10_000_000), spec };
+  }
+  const orderKind = (tx, id) => tx.value("select kind from app.projects where id = $1::uuid and kind in ('task', 'project')", [id]);
+
+  route('POST', '/business', 'user', async (ctx) => {
+    const name = v.str(ctx.body.name, 'business name', 2, 200);
+    return { org_id: await asUser(ctx, (tx) => tx.value('select app.create_business($1::text, $2::jsonb)', [name, J(businessProfile(ctx.body))])) };
+  });
+  route('PUT', '/business/:id/profile', 'user', async (ctx) => {
+    const org = v.uuid(ctx.params.id, 'business');
+    await asUser(ctx, (tx) => tx.value('select app.update_business_profile($1::uuid, $2::jsonb)', [org, J(businessProfile(ctx.body))]));
+    return { ok: true };
+  });
+  route('POST', '/business/:id/orders', 'user', async (ctx) => {
+    const org = v.uuid(ctx.params.id, 'business');
+    const f = workFields(ctx.body, v.oneOf(ctx.body.kind, 'kind', ['task', 'project']));
+    return { id: await asUser(ctx, (tx) => tx.value('select app.save_work_order(null, $1::uuid, $2::jsonb)', [org, J(f)])) };
+  });
+  route('PUT', '/business/orders/:id', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'work');
+    return asUser(ctx, async (tx) => {
+      const kind = await orderKind(tx, id); if (!kind) throw new HttpError(404, 'work order not found');
+      await tx.value('select app.save_work_order($1::uuid, null, $2::jsonb)', [id, J(workFields(ctx.body, kind))]);
+      return { id };
+    });
+  });
+  route('POST', '/business/orders/:id/attachment', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'work');
+    if (ctx.body.remove === true) { await asUser(ctx, (tx) => tx.value('select app.set_work_attachment($1::uuid, null, null)', [id])); return { ok: true }; }
+    const name = v.str(ctx.body.file_name, 'file_name', 3, 200);
+    const buf = fileB64(ctx.body.data_b64, 'data_b64');
+    await asUser(ctx, (tx) => tx.value('select app.set_work_attachment($1::uuid, $2::text, $3::text)', [id, name, buf.toString('base64')]));
+    return { ok: true, size: buf.length };
+  }, ZIP_BODY);
+  route('GET', '/business/files/:kind/:id', 'user', async (ctx) => {
+    const kind = v.oneOf(ctx.params.kind, 'kind', ['brief', 'delivery']); const id = v.uuid(ctx.params.id, 'file');
+    return asUser(ctx, (tx) => tx.value('select app.work_file($1::text, $2::uuid)', [kind, id]));
+  });
+  for (const [path, fn] of [['submit', 'submit_work_order'], ['withdraw', 'withdraw_work_order']]) {
+    route('POST', '/business/orders/:id/' + path, 'user', async (ctx) => {
+      const id = v.uuid(ctx.params.id, 'work');
+      await asUser(ctx, (tx) => tx.value(`select app.${fn}($1::uuid)`, [id]));
+      return { ok: true };
+    });
+  }
+  route('POST', '/business/orders/:id/cancel', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'work'); const reason = v.str(ctx.body.reason, 'reason', 5, 300);
+    await asUser(ctx, (tx) => tx.value('select app.cancel_work_order($1::uuid, $2::text)', [id, reason]));
+    return { ok: true };
+  });
+  route('POST', '/business/quotes/:id/decision', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'quote'); const accept = v.bool(ctx.body.accept, 'accept');
+    const reason = accept ? '' : v.str(ctx.body.reason, 'reason', 5, 1000);
+    const invoice = await asUser(ctx, (tx) => tx.value('select app.decide_work_quote($1::uuid, $2::boolean, $3::text)', [id, accept, reason]));
+    return { ok: true, invoice };
+  });
+  route('POST', '/business/deliveries/:id/decision', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'delivery'); const accept = v.bool(ctx.body.accept, 'accept');
+    const reason = accept ? '' : v.str(ctx.body.reason, 'reason', 30, 4000);
+    const reqs = accept ? [] : v.strArr(ctx.body.requirements, 'requirements', 15, 4);
+    if (!accept && !reqs.every((r) => /^R\d{1,2}$/.test(r))) throw bad('requirements are given as R1, R2 and so on');
+    await asUser(ctx, (tx) => tx.value('select app.decide_work_delivery($1::uuid, $2::boolean, $3::text, $4::text[])', [id, accept, reason, reqs]));
+    return { ok: true };
+  });
+
+  // Cupel's side
+  route('GET', '/admin/work', 'user', (ctx) => asUser(ctx, async (tx) => { await requireAdmin(tx); return tx.value('select app.admin_work_board()'); }));
+  route('POST', '/admin/work/settings', 'user', async (ctx) => {
+    const pct = v.int(ctx.body.fee_pct, 'fee_pct', 0, 100);
+    await asUser(ctx, (tx) => tx.value('select app.set_work_fee($1::int)', [pct]));
+    return { ok: true };
+  });
+  route('POST', '/admin/work/:id/return', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'work'); const note = v.str(ctx.body.note, 'note', 10, 4000);
+    await asUser(ctx, (tx) => tx.value('select app.return_work_order($1::uuid, $2::text)', [id, note]));
+    return { ok: true };
+  });
+  route('POST', '/admin/work/:id/decline', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'work'); const reason = v.str(ctx.body.reason, 'reason', 10, 1000);
+    await asUser(ctx, (tx) => tx.value('select app.decline_work_order($1::uuid, $2::text)', [id, reason]));
+    return { ok: true };
+  });
+  route('POST', '/admin/work/:id/task', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'work');
+    return { id: await asUser(ctx, (tx) => tx.value('select app.task_from_work_order($1::uuid)', [id])) };
+  });
+  route('POST', '/admin/work/:id/quote', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'work'); const message = v.str(ctx.body.message, 'message', 20, 4000);
+    const days = v.optInt(ctx.body.valid_days, 'valid_days', 1, 60) || 14;
+    return { quote_id: await asUser(ctx, (tx) => tx.value('select app.quote_work_order($1::uuid, $2::text, $3::int)', [id, message, days])) };
+  });
+  route('POST', '/admin/work/:id/withdraw-quote', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'work');
+    await asUser(ctx, (tx) => tx.value('select app.withdraw_work_quote($1::uuid)', [id]));
+    return { ok: true };
+  });
+  route('POST', '/admin/work/:id/refunds', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'work'); const cents = v.int(ctx.body.amount_cents, 'amount_cents', 1, 100_000_000);
+    const ref = v.str(ctx.body.reference, 'reference', 4, 80); const note = v.optStr(ctx.body.note, 'note', 500) || '';
+    await asUser(ctx, (tx) => tx.value('select app.record_work_refund($1::uuid, $2::int, $3::text, $4::text)', [id, cents, ref, note]));
+    return { ok: true };
+  });
+  route('POST', '/admin/work/items/:id/cancel', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'item'); const reason = v.str(ctx.body.reason, 'reason', 10, 1000);
+    await asUser(ctx, (tx) => tx.value('select app.cancel_work_item($1::uuid, $2::text)', [id, reason]));
+    return { ok: true };
+  });
+  route('POST', '/admin/work/deliveries/:id/revision', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'delivery'); const action = v.oneOf(ctx.body.action, 'action', ['send_back', 'rule']);
+    const note = v.optStr(ctx.body.note, 'note', 4000) || '';
+    await asUser(ctx, (tx) => tx.value('select app.handle_work_revision($1::uuid, $2::text, $3::text)', [id, action, note]));
     return { ok: true };
   });
 
