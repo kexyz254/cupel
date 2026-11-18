@@ -529,11 +529,17 @@ VIEWS.review = async (sub) => {
       (q.length ? '<div class="tblwrap"><table class="tbl"><thead><tr><th>Submission</th><th>Assessment</th><th>Assigned</th><th>Your review</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : empty('No reviews are assigned to you.')) + '</div>');
   }
   const b = item.brief || {}; const parts = b.parts || []; const mine = item.my_review; const locked = mine && mine.submitted_at;
-  const keyHtml = item.key ? (Array.isArray(item.key.defects) ? '<ol>' + item.key.defects.map((d) => '<li>' + esc(d.text) + '</li>').join('') + '</ol>' + (item.key.notes ? '<p class="muted">' + esc(item.key.notes) + '</p>' : '') : '<pre class="mat">' + esc(JSON.stringify(item.key, null, 2)) + '</pre>') : '<p class="muted">No answer key for this assessment.</p>';
+  // the key (administrators and assigned reviewers only): planted defects, sound items that look wrong (2.0), model answers (2.0)
+  const k = item.key; const ma = (k && k.model_answers) || {};
+  const keyHtml = k ? (Array.isArray(k.defects) ? '<p style="margin:8px 0 2px;font-weight:620">Planted defects (' + k.defects.length + ')</p><ol>' + k.defects.map((d) => '<li>' + esc(d.text) + '</li>').join('') + '</ol>' +
+      ((k.decoys || []).length ? '<p style="margin:8px 0 2px;font-weight:620">Sound items that look wrong: claiming one as a defect is a false claim</p><ul>' + k.decoys.map((d) => '<li>' + esc(d) + '</li>').join('') + '</ul>' : '') +
+      (k.notes ? '<p class="muted">' + esc(k.notes) + '</p>' : '') +
+      (ma.p1 || ma.p2 ? '<p style="margin:10px 0 2px;font-weight:620">Model answers</p>' + (ma.p1 ? '<p style="white-space:pre-wrap"><b>Part 1.</b> ' + esc(ma.p1) + '</p>' : '') + (ma.p2 ? '<p style="white-space:pre-wrap"><b>Part 2.</b> ' + esc(ma.p2) + '</p>' : '') : '')
+    : '<pre class="mat">' + esc(JSON.stringify(k, null, 2)) + '</pre>') : '<p class="muted">No answer key for this assessment.</p>';
   const left = '<div><h2 style="margin-top:0">Submission ' + short(item.assignment_id) + '</h2>' + parts.map((p) => '<div class="part"><h3>' + esc(p.title) + '</h3><details><summary>Prompt and material</summary><p>' + esc(p.prompt) + '</p>' + (p.material ? '<pre class="mat">' + esc(p.material) + '</pre>' : '') + '</details><div class="answer">' + esc((item.answers || {})[p.id] || '(no answer)') + '</div></div>').join('') +
     (item.links && item.links.length ? '<p>Links: ' + item.links.map((l) => '<a href="' + esc(l) + '" rel="noopener noreferrer" target="_blank">' + esc(l) + '</a>').join(', ') + '</p>' : '') +
     checksHtml(item.checks, 'Automated checks') + hintHtml(item.hint, Boolean(locked)) +
-    '<details><summary>Answer key (reviewers only)</summary>' + keyHtml + '</details></div>';
+    '<details><summary>Answer key and model answers (reviewers only)</summary>' + keyHtml + '</details></div>';
   const ev = (mine && mine.evidence) || {}; const sc = (mine && mine.scores) || {};
   const crit = (item.rubric || []).map((c) => '<div class="crit"><h4>' + esc(c.name) + ' <span class="muted" style="font-weight:500">' + esc(c.weight) + '%' + (c.objective ? ', must reach 2' : '') + '</span></h4>' +
     '<div class="anchors" role="radiogroup" aria-label="' + esc(c.name) + '">' + [0, 1, 2, 3, 4].map((n) => '<label><input type="radio" name="s:' + esc(c.id) + '" value="' + n + '"' + (Number(sc[c.id]) === n && sc[c.id] !== undefined ? ' checked' : '') + (locked ? ' disabled' : '') + ' required><b>' + n + '</b>' + esc((c.anchors || [])[n] || '') + '</label>').join('') + '</div>' +
