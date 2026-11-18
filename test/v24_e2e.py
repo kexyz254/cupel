@@ -109,7 +109,7 @@ try:
         rv = own.locator('.slip:has(form[data-form="taskReview"])').first
         check('asking for an automatic review of an unsure one leaves it with Cupel', 'S-0002' in rv.inner_text())
         auto = own.inner_text('#main')
-        check('Cupel sees every automatic decision, with the feedback the learner got', 'Starter work reviewed automatically' in auto and 'Automatic review of starter work: on' in auto and own.locator('form[data-form="overturnReview"]').count() == 1)
+        check('Cupel sees every automatic decision, with the feedback the learner got', 'Work reviewed automatically' in auto and 'Starter tasks: on' in auto and 'Paid calibration tasks (accepted only when the reading is highly confident; client work always waits for you): on' in auto and own.locator('form[data-form="overturnReview"]').count() == 1)
         own.screenshot(path=str(OUT / 'v24_admin_starter_review.png'), full_page=True)
         rv.locator('select[name="decision"]').select_option('accepted'); rv.locator('select[name="score"]').select_option('5')
         rv.locator('textarea[name="feedback"]').fill('Correct; good README.'); rv.locator('button[type="submit"]').click(); toast(own, 'Decision recorded')
