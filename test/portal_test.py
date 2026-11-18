@@ -83,7 +83,7 @@ try:
         ex.check('input[name="own_work"]'); ex.check('input[name="no_confidential"]')
         ex.screenshot(path=str(OUT / 'portal_expert_assessment.png'), full_page=True)
         ex.click('form[data-form="submitAssessment"] button[type="submit"]'); toast(ex, 'Assessment submitted')
-        check('the submitted assessment shows as under review', 'Two reviewers score it independently' in ex.inner_text('#main'))
+        check('the submitted assessment shows as under review', 'It is graded against the rubric and Cupel' in ex.inner_text('#main'))
 
         # admin assigns the two reviewers
         go(admin, '#admin/assessments'); admin.click('form[data-form="reviewers"] button[type="submit"]'); toast(admin, 'Reviewers assigned')
