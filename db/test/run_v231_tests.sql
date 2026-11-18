@@ -46,7 +46,7 @@ begin
   amt := pg_temp.v(format('select amount_cents from app.invoices where number = %L', n))::bigint;
   perform app.confirm_manual_payment(n, 'PP' || upper(substr(md5(n), 1, 12)), amt, 'USD', '');
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000e2311');
-  perform app.accept_task_terms('tasks-2026-11b');
+  perform app.accept_task_terms('tasks-2026-11c');
   c := app.claim_paid_task(t, true); perform pg_temp.pre(c::text);
   s := app.submit_task_work(c, 'work.zip', pg_temp.zip(), '[]', '{"ok": true}', 'Done.', '{}');
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000a2311');
@@ -61,9 +61,9 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000b2311');
 do $$ declare o uuid; begin
   perform pg_temp.fails($q$select app.create_business('Zed Labs', '{"country": "Kenya", "billing_email": "ap@zed.test"}')$q$, 'business terms');
   perform pg_temp.fails($q$select app.create_business('Zed Labs', '{"terms_version": "business-2020-01", "country": "Kenya", "billing_email": "ap@zed.test"}')$q$, 'business terms');
-  o := app.create_business('Zed Labs', '{"terms_version": "business-2026-11", "country": "Kenya", "billing_email": "ap@zed.test"}');
+  o := app.create_business('Zed Labs', '{"terms_version": "business-2026-11b", "country": "Kenya", "billing_email": "ap@zed.test"}');
   perform set_config('t.org', o::text, false);
-  if app.business_view(o) -> 'profile' ->> 'terms_version' <> 'business-2026-11' or (app.business_view(o) -> 'profile' ->> 'terms_accepted_at') is null then raise exception 'FAIL: acceptance not recorded'; end if;
+  if app.business_view(o) -> 'profile' ->> 'terms_version' <> 'business-2026-11b' or (app.business_view(o) -> 'profile' ->> 'terms_accepted_at') is null then raise exception 'FAIL: acceptance not recorded'; end if;
   perform app.add_org_member_by_email(o, 'member@zed.test', 'member');
   raise notice 'PASS: a business account opens only with the current business terms, and the acceptance is recorded';
 end $$;
@@ -81,14 +81,14 @@ do $$ declare w uuid; t uuid; q uuid; begin
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000b2312');
   perform pg_temp.fails(format('select app.accept_business_terms(%L, ''business-2026-12'')', current_setting('t.org')), 'owner');
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000b2311');
-  perform pg_temp.fails(format('select app.accept_business_terms(%L, ''business-2026-11'')', current_setting('t.org')), 'updated');
+  perform pg_temp.fails(format('select app.accept_business_terms(%L, ''business-2026-11b'')', current_setting('t.org')), 'updated');
   perform app.accept_business_terms(current_setting('t.org')::uuid, 'business-2026-12');
   perform app.decide_work_quote(q, true);
   raise notice 'PASS: when the terms change, an owner (not a member) accepts the new version before the next quote';
 end $$;
 reset role;
-update app.task_settings set business_terms_version = 'business-2026-11' where id;
-update app.business_profiles set terms_version = 'business-2026-11' where org_id = current_setting('t.org')::uuid;
+update app.task_settings set business_terms_version = 'business-2026-11b' where id;
+update app.business_profiles set terms_version = 'business-2026-11b' where org_id = current_setting('t.org')::uuid;
 
 -- ===== notes =====
 select pg_temp.as_user('00000000-0000-0000-0000-0000000b2312');
