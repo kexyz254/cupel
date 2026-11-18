@@ -221,7 +221,9 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
         await tx.value('select app.store_submission_hint($1::uuid, $2::jsonb)', [id, J({ ...(hint || {}), duplicate_of_another: Boolean(inp && inp.duplicate_of_another) })]);
       });
     } catch (e) { log.error('key hint failed', e && e.message); }
-    return { submission_id: sid, checks: { flags: checks.flags, info: checks.info } };
+    let auto = null;   // 2.6: Claude grades it in the background run
+    if (ai && ai.configured && typeof ai.gradeAssessment === 'function' && (await svc('select app.assessment_auto_on()')) && (await svc('select app.queue_assessment_grading($1::uuid)', [id]))) auto = { decision: 'queued' };
+    return { submission_id: sid, checks: { flags: checks.flags, info: checks.info }, auto };
   });
 
   route('GET', '/expert/projects', 'user', (ctx) => asUser(ctx, (tx) => tx.value(`select coalesce(json_agg(x order by x.created_at desc), '[]') from (
@@ -344,6 +346,36 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     return { ok: true };
   });
 
+  // 2.6: the candidate's result with feedback; the owner's view of gradings, the switch, queueing again and overturning
+  route('GET', '/expert/assignments/:id/result', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'assignment');
+    const r = await asUser(ctx, (tx) => tx.value('select app.my_assessment_result($1::uuid)', [id]));
+    if (!r) throw new HttpError(404, 'no result yet');
+    return r;
+  });
+  route('GET', '/expert/assignments/:id/grading', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'assignment');
+    const q = await asUser(ctx, (tx) => tx.value('select app.my_assessment_grading_state($1::uuid)', [id]));
+    if (!q) throw new HttpError(404, 'assignment not found');
+    return q;
+  });
+  route('GET', '/admin/assessment-gradings', 'user', (ctx) => asUser(ctx, async (tx) => ({ ...(await tx.value('select app.admin_assessment_gradings()')), ai: Boolean(ai && ai.configured && typeof ai.gradeAssessment === 'function') })));
+  route('POST', '/admin/assessments/auto', 'user', async (ctx) => {
+    const on = v.bool(ctx.body.on, 'on');
+    await asUser(ctx, (tx) => tx.value('select app.set_assessment_auto($1::boolean)', [on]));
+    return { ok: true, on };
+  });
+  route('POST', '/admin/assessments/:id/grade', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'assignment');
+    await asUser(ctx, (tx) => requireAdmin(tx));
+    if (!ai || !ai.configured) throw new HttpError(503, 'automatic grading needs the automatic reading: add ANTHROPIC_API_KEY in Netlify (Functions) and redeploy');
+    return { decision: (await svc('select app.queue_assessment_grading($1::uuid)', [id])) ? 'queued' : 'off' };
+  });
+  route('POST', '/admin/assessments/:id/overturn', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'assignment');
+    const outcome = v.oneOf(ctx.body.outcome, 'outcome', ['pass', 'fail']); const reason = v.str(ctx.body.reason, 'reason', 15, 1000);
+    return asUser(ctx, (tx) => tx.value('select app.overturn_assessment_grading($1::uuid, $2::text, $3::text)', [id, outcome, reason]));
+  });
   route('POST', '/admin/assignments/:id/decide', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'assignment');
     return { outcome: await asUser(ctx, (tx) => tx.value('select app.decide_assessment($1::uuid)', [id])) };
@@ -852,6 +884,38 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     const out = await db.asService((tx) => tx.value('select ' + fn + '($1::uuid, $2::text, $3::int, $4::text)', [sid, d.decision, d.score, autoFeedback(d, r, kind, payCents)]));
     return ['accepted', 'changes', 'rejected'].includes(out) ? { decision: out, score: out === 'accepted' ? d.score : null, pay_cents: out === 'accepted' && kind === 'practice' ? payCents : null } : { decision: 'cupel' };
   }
+  // ---------- 2.6: assessments graded and decided by Claude ----------
+  const svc = (sql, args = []) => db.asService((tx) => tx.value(sql, args));
+  function objectiveScore(c, found, falseClaims) {   // the defect-detection criterion from the defects found (bands), less false claims
+    let band = 0; (c.bands || []).forEach((t, i) => { if (found >= t) band = i + 1; });
+    if (falseClaims > 0 && band === 4) band = 3;
+    return Math.max(0, band - Math.floor(falseClaims / 2));
+  }
+  const weightedOf = (rubric, scores) => { let w = 0; let s = 0; for (const c of rubric) { w += Number(c.weight); s += Number(c.weight) * Number(scores[c.id]); } return w ? s / w : 0; };
+  async function gradeAssessmentWork(aid) {
+    if (!ai || !ai.configured || typeof ai.gradeAssessment !== 'function') return null;
+    if (!(await svc('select app.assessment_auto_on()'))) return null;
+    const inp = await svc('select app.assessment_grading_inputs($1::uuid)', [aid]);
+    if (!inp) return null;
+    if (!inp.key || !Array.isArray(inp.key.defects)) throw new Error('this assessment has no answer key to grade against');
+    const tpl = inp.template; const rubric = tpl.rubric || []; const rules = tpl.pass_rules || {};
+    const fix = (g) => { const sc = { ...g.scores }; for (const c of rubric) if (c.objective && Array.isArray(c.bands)) sc[c.id] = objectiveScore(c, g.found.length, g.false_claims.length); return { ...g, scores: sc }; };
+    const g1 = fix(await ai.gradeAssessment({ template: tpl, key: inp.key, answers: inp.answers }));
+    const w1 = weightedOf(rubric, g1.scores);
+    const near = Math.abs(w1 - Number(rules.verified_min || 2.6)) <= 0.3 || Math.abs(w1 - Number(rules.senior_min || 3.2)) <= 0.15 || g1.confidence === 'low';
+    const brief = (g) => ({ scores: g.scores, found: g.found, false_claims: g.false_claims, notes: g.notes, summary: g.summary, confidence: g.confidence, model: g.model });
+    let fin = g1; const detail = [brief(g1)];
+    if (near) {   // close to the line, or unsure: an independent second grading, averaged like two reviewers
+      const g2 = fix(await ai.gradeAssessment({ template: tpl, key: inp.key, answers: inp.answers, second: true }));
+      detail.push(brief(g2));
+      const scores = {}; for (const c of rubric) scores[c.id] = (g1.scores[c.id] + g2.scores[c.id]) / 2;
+      const rank = { low: 0, medium: 1, high: 2 };
+      fin = { ...g1, scores, found: [...new Set([...g1.found, ...g2.found])], false_claims: g1.false_claims.length >= g2.false_claims.length ? g1.false_claims : g2.false_claims,
+        summary: 'First grading: ' + g1.summary + ' Second grading: ' + g2.summary, confidence: rank[g2.confidence] < rank[g1.confidence] ? g2.confidence : g1.confidence };
+    }
+    return svc('select app.record_assessment_grading($1::uuid, $2::jsonb, $3::text[], $4::jsonb, $5::jsonb, $6::text, $7::text, $8::text, $9::int, $10::text, $11::jsonb)',
+      [aid, J(fin.scores), fin.found, J(fin.false_claims), J(fin.notes), fin.summary, fin.feedback, fin.confidence, detail.length, g1.model || null, J(detail)]);
+  }
   // the queue: one item at a time until it is empty, the budget runs out or max items are done. Run by the background function
   // (started by the workspace after a hand-in, and by the sweep every 5 minutes). Never throws.
   async function runReviewQueue({ max = 25, budgetMs = 12 * 60_000 } = {}) {
@@ -869,6 +933,18 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
         } catch (e) {
           log.warn && log.warn('automatic review failed (try ' + item.attempt + '):', e && e.message);
           await finish('failed', String((e && e.message) || 'failed')); done.push({ id: item.id, decision: 'failed' });
+        }
+      }
+      while (done.length < max && Date.now() - started < budgetMs) {   // 2.6: then assessments
+        const item = await svc('select app.next_assessment_grading()');
+        if (!item) break;
+        const finish = (state, err) => svc('select app.finish_assessment_grading($1::uuid, $2::text, $3::text)', [item.assignment_id, state, err || null]);
+        try {
+          const r = await gradeAssessmentWork(item.assignment_id);
+          await finish(r && r.outcome ? 'done' : 'skipped'); done.push({ assignment: item.assignment_id, decision: r && r.outcome ? r.outcome : 'skipped', score: r && r.score, passport: r && r.passport });
+        } catch (e) {
+          log.warn && log.warn('automatic grading failed (try ' + item.attempt + '):', e && e.message);
+          await finish('failed', String((e && e.message) || 'failed')); done.push({ assignment: item.assignment_id, decision: 'failed' });
         }
       }
     } catch (e) { log.error && log.error('review queue stopped:', e && e.message); return { ok: false, reason: String((e && e.message) || 'failed'), done }; }
