@@ -175,7 +175,7 @@ end $$;
 -- ===== experts =====
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000b2302'); set role authenticated;
 do $$ begin
-  perform app.accept_task_terms('tasks-2026-11c');
+  perform app.accept_task_terms('tasks-2026-11d');
   if not exists (select 1 from jsonb_array_elements(app.task_pool() -> 'tasks')) then raise exception 'FAIL: the pool is empty, so this proves nothing'; end if;
   if exists (select 1 from jsonb_array_elements(app.task_pool() -> 'tasks') x where x ->> 'id' = current_setting('t.t')) then raise exception 'FAIL: a member of the business sees its own task'; end if;
   perform pg_temp.fails(format('select app.claim_paid_task(%L, true)', current_setting('t.t')), 'business you belong to');
@@ -184,7 +184,7 @@ end $$;
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000e2301'); set role authenticated;
 do $$ declare c uuid; begin
   perform pg_temp.fails($q$select app.accept_task_terms('tasks-2026-11')$q$, 'updated');
-  perform app.accept_task_terms('tasks-2026-11c');
+  perform app.accept_task_terms('tasks-2026-11d');
   perform pg_temp.fails(format('select app.claim_paid_task(%L)', current_setting('t.t')), 'confidential');
   c := app.claim_paid_task(current_setting('t.t')::uuid, true);
   perform set_config('t.c', c::text, false);
@@ -276,7 +276,7 @@ do $$ declare a uuid; b uuid; c uuid; q uuid; begin
   a := app.task_from_work_order(current_setting('t.w2')::uuid); b := app.task_from_work_order(current_setting('t.w2')::uuid); c := app.task_from_work_order(current_setting('t.w2')::uuid);
   perform set_config('t.a', a::text, false); perform set_config('t.b', b::text, false); perform set_config('t.x', c::text, false);
   q := app.quote_work_order(current_setting('t.w2')::uuid, 'Three tasks, one verified expert each. Quote includes QA and revisions.');
-  if pg_temp.v(format('select amount_cents::text || jsonb_array_length(lines)::text from app.quotes where id = %L', q)) <> '187503' then raise exception 'FAIL: three lines at 25%%: %', pg_temp.v(format('select amount_cents from app.quotes where id = %L', q)); end if;
+  if pg_temp.v(format('select amount_cents::text || jsonb_array_length(lines)::text from app.quotes where id = %L', q)) <> '525003' then raise exception 'FAIL: three lines at 25%%: %', pg_temp.v(format('select amount_cents from app.quotes where id = %L', q)); end if;
   perform set_config('t.q2', q::text, false);
   raise notice 'PASS: a changed fee (25%%) applies to the next quote';
 end $$;
@@ -284,19 +284,19 @@ reset role; select pg_temp.act('00000000-0000-0000-0000-0000000b2301'); set role
 select set_config('t.inv2', app.decide_work_quote(current_setting('t.q2')::uuid, true), false);
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000a2301'); set role authenticated;
 do $$ begin
-  perform app.confirm_manual_payment(current_setting('t.inv2'), '9ZZ12345CD678', 18750, 'USD', '');
+  perform app.confirm_manual_payment(current_setting('t.inv2'), '9ZZ12345CD678', 52500, 'USD', '');
   perform pg_temp.fails(format('select app.set_paid_task_status(%L, ''closed'')', current_setting('t.x')), 'cancel it in Business work');
   perform pg_temp.fails(format('select app.set_project_status(%L, ''closed'')', current_setting('t.w2')), 'Business work');
   perform app.cancel_work_item(current_setting('t.x')::uuid, 'No expert available for this one this week.');
-  if pg_temp.v(format('select app.work_refund_owed(%L)', current_setting('t.w2'))) <> '6250' then raise exception 'FAIL: refund owed'; end if;
-  perform pg_temp.fails(format('select app.record_work_refund(%L, 7000, ''RF12345678'')', current_setting('t.w2')), 'more than');
-  perform app.record_work_refund(current_setting('t.w2')::uuid, 6250, 'RF12345678', 'Refunded in PayPal');
+  if pg_temp.v(format('select app.work_refund_owed(%L)', current_setting('t.w2'))) <> '17500' then raise exception 'FAIL: refund owed'; end if;
+  perform pg_temp.fails(format('select app.record_work_refund(%L, 20000, ''RF12345678'')', current_setting('t.w2')), 'more than');
+  perform app.record_work_refund(current_setting('t.w2')::uuid, 17500, 'RF12345678', 'Refunded in PayPal');
   if pg_temp.v(format('select app.work_refund_owed(%L)', current_setting('t.w2'))) <> '0' then raise exception 'FAIL: refund not recorded'; end if;
   raise notice 'PASS: Cupel cancels an unstarted item (not by closing it), and the refund owed (pay + fee) is tracked to zero';
 end $$;
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000e2302'); set role authenticated;
 do $$ declare c uuid; begin
-  perform app.accept_task_terms('tasks-2026-11c');
+  perform app.accept_task_terms('tasks-2026-11d');
   c := app.claim_paid_task(current_setting('t.a')::uuid, true); perform set_config('t.ca', c::text, false); perform pg_temp.hand_in(c::text);
 end $$;
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000a2301'); set role authenticated;
