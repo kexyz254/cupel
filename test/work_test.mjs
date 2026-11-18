@@ -276,5 +276,47 @@ check('work already decided is not reviewed twice', res.status === 404, res.body
 res = await call2(admin, 'GET', '/admin/tasks');
 check('the automatic decision is listed for Cupel with the learner and the task', ok(res) && res.body.auto_reviews.some((x) => x.submission_id === lsid && x.decision === 'accepted' && x.task.code === 'S-0001'), res.body.auto_reviews && res.body.auto_reviews[0]);
 
+// ===== 2.4.3: paid calibration work reviewed automatically (client work stays with Cupel) =====
+res = await call(admin, 'POST', '/admin/tasks', { kind: 'practice', domain_id: 'software-engineering', title: 'Clamp a number into a range', summary: 'Write clamp(x, lo, hi) with tests.',
+  instructions: 'Write clamp(x, lo, hi) that returns x limited to [lo, hi] and raises ValueError when lo > hi.', requirements: ['clamp.py defines clamp(x, lo, hi)', 'test_clamp.py covers both edges and lo > hi'],
+  deliverable: 'clamp.py and test_clamp.py in a zip', required_files: ['clamp.py', 'test_clamp.py'], rubric: ['Correct | 60', 'Tests | 40'], level: 'basic', hours_allowed: 24, est_minutes: 30, pay_cents: 300 });
+check('Cupel writes a $3 calibration task', ok(res) && res.body.id, res.body);
+const ct = res.body.id;
+await call(admin, 'POST', '/admin/tasks/' + ct + '/status', { status: 'open' });
+res = await call2(expert, 'POST', '/tasks/' + ct + '/claim');
+check('the passport holder claims the calibration task', ok(res) && res.body.claim_id, res.body);
+const ec = res.body.claim_id;
+const czip = makeZip([{ path: 'clamp.py', data: 'def clamp(x, lo, hi):\n    return max(lo, min(hi, x))\n' }, { path: 'test_clamp.py', data: 'def test_a():\n    assert True\n' }]).toString('base64');
+res = await call2(expert, 'POST', '/tasks/claims/' + ec + '/precheck', { file_name: 'c.zip', data_b64: czip });
+check('the full check reads every requirement of the paid task', ok(res) && res.body.ready && res.body.ai_status === 'done', res.body);
+res = await call2(expert, 'POST', '/tasks/claims/' + ec + '/submit', { file_name: 'c.zip', data_b64: czip, note: '', overrides: {} });
+check('a highly confident reading accepts paid calibration work at once and records the pay', ok(res) && res.body.auto && res.body.auto.decision === 'accepted' && res.body.auto.pay_cents === 300, res.body);
+res = await call(expert, 'GET', '/tasks/mine');
+check('the expert sees the acceptance and $3.00 in their balance', ok(res) && res.body.summary.available_cents >= 300 && res.body.claims.find((c) => c.id === ec).status === 'accepted', res.body.summary);
+res = await call2(admin, 'GET', '/admin/tasks');
+const prow = ok(res) && res.body.auto_reviews.find((x) => x.task.code && x.kind === 'practice');
+check('Cupel sees the paid automatic decision with its pay, and both switches', prow && prow.decision === 'accepted' && prow.pay_cents === 300 && prow.pay.status === 'available' && res.body.paid_auto_review === true && res.body.starter_auto_review === true, prow);
+const before = res.body.budget ? res.body.budget.earned_cents : null;
+res = await call2(admin, 'POST', '/admin/tasks/reviews/' + prow.review_id + '/overturn', { reason: 'The tests do not check either edge, which R2 asks for.' });
+check('Cupel can overturn it before payout: the $3.00 is cancelled', ok(res) && res.body.pay_cancelled_cents === 300, res.body);
+res = await call(expert, 'GET', '/tasks/mine');
+check('the expert sees why and the pay is gone from their balance', ok(res) && /Overturned on review by Cupel: The tests do not check either edge/.test(res.body.claims.find((c) => c.id === ec).submissions[0].review.feedback) && res.body.summary.available_cents === 0, res.body.summary);
+res = await call2(admin, 'GET', '/admin/tasks');
+check('the task is open again and the budget no longer counts the cancelled pay', ok(res) && res.body.tasks.find((t) => t.id === ct).status === 'open' && (before === null || res.body.budget.earned_cents === before - 300), res.body.budget);
+// a medium-confidence reading leaves paid work for Cupel
+const unsureReader = { configured: true, model: 'stand-in', async firstLook(input) { const r = await reader.firstLook(input); return { ...r, confidence: 'medium' }; } };
+const api3 = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: unsureReader, config: { adminEmails: ['admin@cupel.test'] }, log: quiet });
+const call3 = async (user, method, path, body) => api3.handle({ method, path, user, rawBody: body === undefined ? '' : JSON.stringify(body) });
+res = await call3(expert, 'POST', '/tasks/' + ct + '/claim');
+const ec2 = res.body.claim_id;
+await call3(expert, 'POST', '/tasks/claims/' + ec2 + '/precheck', { file_name: 'c.zip', data_b64: czip });
+res = await call3(expert, 'POST', '/tasks/claims/' + ec2 + '/submit', { file_name: 'c.zip', data_b64: czip, note: '', overrides: {} });
+check('paid work the reading is only fairly sure about waits for Cupel', ok(res) && res.body.auto && res.body.auto.decision === 'cupel', res.body);
+res = await call(admin, 'POST', '/admin/tasks/auto-review', { kind: 'practice', on: false });
+check('Cupel can switch automatic review of paid work off', ok(res) && res.body.kind === 'practice' && res.body.on === false, res.body);
+res = await call2(admin, 'GET', '/admin/tasks');
+check('the switch shows off while starter review stays on', ok(res) && res.body.paid_auto_review === false && res.body.starter_auto_review === true, [res.body.paid_auto_review, res.body.starter_auto_review]);
+await call(admin, 'POST', '/admin/tasks/auto-review', { kind: 'practice', on: true });
+
 console.log(failed ? `${failed} FAILED, ${passed} passed` : `ALL 2.3/2.4 WORK TESTS PASSED (${passed})`);
 process.exit(failed ? 1 : 0);
