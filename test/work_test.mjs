@@ -1,0 +1,210 @@
+// Cupel 2.3 business work, end to end through the API against a fresh local PostgreSQL database:
+// a business account posts a task, Cupel reviews and quotes it, the business pays, a verified expert does it, Cupel QA
+// delivers it, the business asks for a revision and accepts, the expert's pay is released. Also a project brief, a
+// declined quote, a cancelled order and the access rules. Run: node test/work_test.mjs (needs the cluster on port 5433)
+import { execFileSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import { connect } from './lib/pgwire.mjs';
+import { makeZip } from './lib/zipw.mjs';
+import { createApi } from '../server/api.mjs';
+import { makeDb } from '../server/db.mjs';
+
+let passed = 0; let failed = 0;
+function check(name, cond, extra) {
+  if (cond) { passed++; console.log('PASS: ' + name); } else { failed++; console.log('FAIL: ' + name + (extra !== undefined ? ' -> ' + JSON.stringify(extra).slice(0, 600) : '')); }
+}
+const DB = 'cupel_work_test';
+const psql = (args) => execFileSync('psql', ['-h', '/tmp', '-p', '5433', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-q', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+psql(['-d', 'postgres', '-c', `drop database if exists ${DB}`, '-c', `create database ${DB}`]);
+execFileSync('python3', ['build.py'], { stdio: 'ignore' });
+for (const f of readdirSync('netlify/database/migrations').sort()) psql(['-d', DB, '-f', `netlify/database/migrations/${f}`]);
+const quiet = { error() {}, warn() {} };
+const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: null, config: { adminEmails: ['admin@cupel.test'] }, log: quiet });
+const U = (n, email, name) => ({ sub: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, email, user_metadata: { full_name: name } });
+const admin = U(1, 'admin@cupel.test', 'Peter Owner'); const boss = U(2, 'cto@acme.test', 'Amina CTO'); const staff = U(3, 'eng@acme.test', 'Brian Engineer');
+const expert = U(4, 'expert@cupel.test', 'Wanjiru Expert'); const outsider = U(5, 'x@other.test', 'Other Person');
+const call = async (user, method, path, body) => api.handle({ method, path, user, rawBody: body === undefined ? '' : JSON.stringify(body) });
+const ok = (x) => x.status === 200;
+for (const u of [admin, boss, staff, expert, outsider]) await call(u, 'GET', '/me');
+await call(expert, 'POST', '/expert/apply', { headline: 'Python', links: [] });
+psql(['-d', DB, '-c', `do $$ declare tpl uuid; a uuid; begin select id into tpl from app.assessment_templates where code = 'code-tasks';
+  insert into app.assessment_assignments(template_id, expert_id, assigned_by, status) values (tpl, '${expert.sub}', '${admin.sub}', 'decided') returning id into a;
+  insert into app.passports(public_code, expert_id, domain_id, assignment_id, weighted_score, level, expires_at) values ('CP-WORKTEST01', '${expert.sub}', 'software-engineering', a, 3.4, 'verified', now() + interval '1 year'); end $$`]);
+
+// ===== the business account =====
+let res = await call(boss, 'POST', '/business', { name: 'Acme Evals', country: 'Kenya', billing_email: 'not an email' });
+check('a business account needs a real billing email', res.status === 400 && /email/.test(res.body.error), res.body);
+res = await call(boss, 'POST', '/business', { name: 'Acme Evals', website: 'acme.test', country: 'Kenya', billing_email: 'ap@acme.test', about: 'We build agent evals.' });
+const org = res.body.org_id;
+check('the owner opens a business account', ok(res) && org, res.body);
+res = await call(boss, 'POST', '/client/orgs/' + org + '/members', { email: 'eng@acme.test', role: 'member' });
+check('the owner adds a colleague', ok(res), res.body);
+res = await call(staff, 'GET', '/client');
+check('the colleague sees the business, its profile and an empty work list', ok(res) && res.body[0].work.profile.website === 'https://acme.test' && res.body[0].work.orders.length === 0 && res.body[0].work.fee_pct === 20, res.body);
+
+// ===== posting a task =====
+const spec = { summary: 'Fix ISO date parsing in our ingest script.', instructions: 'parse() in ingest.py drops UTC offsets. Make it return aware datetimes for every ISO 8601 offset form, with tests.',
+  requirements: ['parse() returns timezone-aware datetimes for +HH:MM, +HHMM and Z', 'test_ingest.py covers at least five formats and passes'], examples: 'parse("2026-01-01T10:00:00+03:00").utcoffset() == timedelta(hours=3)',
+  constraints: 'Python 3.11, standard library only', deliverable: 'A zip with ingest.py and test_ingest.py', required_files: ['ingest.py', 'test_ingest.py'],
+  criteria: ['All formats parse correctly | 70', 'Readable tests | 30'] };
+res = await call(staff, 'POST', '/business/' + org + '/orders', { kind: 'task', title: 'Fix ingest date parsing', domain_id: 'software-engineering', spec: { ...spec, requirements: [] } });
+check('a task without requirements is refused', res.status === 400 && /requirement/.test(res.body.error), res.body);
+res = await call(staff, 'POST', '/business/' + org + '/orders', { kind: 'task', title: 'Fix ingest date parsing', domain_id: 'software-engineering', wanted_by: '2099-01-31', budget_cents: 8000, spec });
+const order = res.body.id;
+check('a member posts a task written to the standard', ok(res) && order, res.body);
+res = await call(outsider, 'PUT', '/business/orders/' + order, { title: 'Hijacked title here', domain_id: 'software-engineering', spec });
+check('someone outside the business cannot edit it', res.status === 400 || res.status === 404, res.body);
+res = await call(staff, 'POST', '/business/orders/' + order + '/attachment', { file_name: 'samples.csv', data_b64: Buffer.from('when\n2026-01-01T10:00:00+0300\n').toString('base64') });
+check('a member attaches an input file', ok(res) && res.body.size > 10, res.body);
+res = await call(staff, 'POST', '/business/orders/' + order + '/submit');
+check('the member sends it to Cupel', ok(res), res.body);
+res = await call(admin, 'GET', '/admin/overview');
+check('Cupel\'s queue shows one request to review', ok(res) && res.body.queue.work.to_review === 1, res.body.queue);
+
+// ===== Cupel: review, task, quote =====
+res = await call(admin, 'POST', '/admin/work/' + order + '/return', { note: 'Say whether +05 (hours only) must work.' });
+check('Cupel returns it with a question', ok(res), res.body);
+res = await call(boss, 'GET', '/me');
+check('the business tab shows one thing to act on', res.body.business_actions === 1, res.body.business_actions);
+res = await call(staff, 'PUT', '/business/orders/' + order, { title: 'Fix ingest date parsing', domain_id: 'software-engineering', wanted_by: '2099-01-31', budget_cents: 8000,
+  spec: { ...spec, requirements: [...spec.requirements, 'parse() also accepts +HH (hours only)'] } });
+check('the member answers by editing the request', ok(res), res.body);
+await call(staff, 'POST', '/business/orders/' + order + '/submit');
+res = await call(admin, 'POST', '/admin/work/' + order + '/task');
+const task = res.body.id;
+check('Cupel turns the spec into a draft task', ok(res) && task, res.body);
+res = await call(admin, 'GET', '/admin/tasks');
+let t = res.body.tasks.find((x) => x.id === task);
+check('the draft carries the spec, the confidential flag, the attachment as starter and a pay estimate from the budget', t && t.kind === 'project' && t.confidential && t.requirements.length === 3 && t.starter && t.starter.name === 'samples.csv' && t.pay_cents === 6600, t);
+res = await call(admin, 'PUT', '/admin/tasks/' + task, { ...t, rubric: t.rubric.map((c) => c.criterion + ' | ' + c.weight), requirements: t.requirements.map((r) => r.text), project_id: order, pay_cents: 6000, hours_allowed: 72, reviewer_notes: 'Run their samples.csv.' });
+check('Cupel edits the task (pay $60, 72 hours)', ok(res), res.body);
+res = await call(admin, 'POST', '/admin/tasks/' + task + '/status', { status: 'open' });
+check('it cannot be published before the business pays', res.status === 400 && /pays/.test(res.body.error), res.body);
+res = await call(admin, 'POST', '/admin/work/' + order + '/quote', { message: 'One verified expert, 72 hours from payment. Includes Cupel QA and up to two revisions.', valid_days: 10 });
+check('Cupel sends the quote', ok(res) && res.body.quote_id, res.body);
+res = await call(staff, 'GET', '/client');
+let o = res.body[0].work.orders[0];
+check('the quote shows expert pay $60 plus the 20% fee: $72', o.status === 'quoted' && o.quote.amount_cents === 7200 && o.quote.expert_cents === 6000 && o.quote.fee_cents === 1200 && o.quote.lines.length === 1, o.quote);
+check('the business never sees Cupel\'s private notes', !JSON.stringify(res.body).includes('Run their samples'), null);
+res = await call(staff, 'POST', '/business/quotes/' + o.quote.id + '/decision', { accept: true });
+check('a member cannot accept the quote', res.status === 400 && /owner/.test(res.body.error), res.body);
+res = await call(boss, 'POST', '/client/quotes/' + o.quote.id + '/decision', { accept: true });
+check('the old quote route cannot skip payment', res.status === 400, res.body);
+res = await call(boss, 'POST', '/business/quotes/' + o.quote.id + '/decision', { accept: true });
+const invoice = res.body.invoice;
+check('the owner accepts: an invoice is issued', ok(res) && /^CW-\d{4}-\d{4}$/.test(invoice), res.body);
+res = await call(expert, 'GET', '/tasks');
+check('nothing is in the pool before payment', !res.body.tasks.some((x) => x.id === task), res.body.tasks.length);
+res = await call(boss, 'POST', '/client/invoices/' + invoice + '/claim', { reference: '8XY12345AB678' });
+check('the owner reports the PayPal payment', ok(res), res.body);
+res = await call(admin, 'POST', '/admin/invoices/' + invoice + '/confirm-payment', { provider_ref: '8XY12345AB678', amount_cents: 7200, currency: 'USD' });
+check('Cupel confirms it after checking PayPal', ok(res), res.body);
+res = await call(staff, 'GET', '/client');
+o = res.body[0].work.orders[0];
+check('the work is active and the item open to verified experts', o.status === 'active' && o.items[0].state === 'open' && o.events.some((e) => e.kind === 'published'), o);
+
+// ===== the expert =====
+res = await call(expert, 'POST', '/tasks/terms', { version: 'tasks-2026-11' });
+check('the old terms are refused', res.status === 400 && /updated/.test(res.body.error), res.body);
+await call(expert, 'POST', '/tasks/terms', { version: 'tasks-2026-11b' });
+res = await call(expert, 'GET', '/tasks');
+const card = res.body.tasks.find((x) => x.id === task);
+check('the expert sees confidential client work, without the business name', card && card.confidential && !JSON.stringify(res.body).includes('Acme'), card);
+res = await call(expert, 'POST', '/tasks/' + task + '/claim', { confidential_ack: true });
+const claim = res.body.claim_id;
+check('the expert claims it', ok(res) && claim, res.body);
+const zip = makeZip([{ path: 'ingest.py', data: 'def parse(s):\n    return s\n' }, { path: 'test_ingest.py', data: 'def test_a():\n    assert True\n' }]).toString('base64');
+res = await call(expert, 'POST', '/tasks/claims/' + claim + '/precheck', { file_name: 'work.zip', data_b64: zip });
+check('the full check runs (reading off without a key)', ok(res) && res.body.ready, res.body);
+res = await call(expert, 'POST', '/tasks/claims/' + claim + '/submit', { file_name: 'work.zip', data_b64: zip, note: 'All formats handled.' });
+check('the expert hands in', ok(res), res.body);
+res = await call(boss, 'GET', '/client');
+o = res.body[0].work.orders[0];
+check('the business sees "in Cupel QA" with the passport code, not the name', o.items[0].state === 'in_qa' && o.items[0].passport === 'CP-WORKTEST01' && !JSON.stringify(o).includes('Wanjiru'), o.items[0]);
+
+// ===== QA, delivery, revision, acceptance =====
+res = await call(admin, 'GET', '/admin/tasks');
+const sub = res.body.reviews.find((r) => r.task.id === task);
+check('the submission is in Cupel\'s review queue, marked as client work', sub && sub.client_work === true, sub);
+res = await call(admin, 'POST', '/admin/tasks/submissions/' + sub.submission_id + '/review', { decision: 'accepted', score: 4, feedback: 'Good work.' });
+check('accepting client work needs a note for the business', res.status === 400 && /QA note/.test(res.body.error), res.body);
+res = await call(admin, 'POST', '/admin/tasks/submissions/' + sub.submission_id + '/review', { decision: 'accepted', score: 4, feedback: 'Good work.', client_note: 'All three offset forms parse; six tests pass on Python 3.11.' });
+check('Cupel QA accepts with a note', ok(res), res.body);
+res = await call(expert, 'GET', '/tasks/mine');
+check('the expert\'s pay is held until the business accepts', res.body.summary.held_cents === 6000 && res.body.summary.available_cents === 0 && res.body.claims[0].earning.status === 'held' && res.body.claims[0].earning.held_until, res.body.summary);
+res = await call(staff, 'GET', '/client');
+o = res.body[0].work.orders[0]; const del = o.items[0].deliveries[0];
+check('the business sees the delivery, Cupel\'s note and a 7-day window', o.items[0].state === 'delivered' && del.qa_note.startsWith('All three') && new Date(del.respond_by) > new Date(Date.now() + 6 * 864e5), del);
+res = await call(staff, 'GET', '/business/files/delivery/' + del.id);
+check('the business downloads the delivered zip', ok(res) && res.body.file_name === 'work.zip' && Buffer.from(res.body.b64, 'base64').length > 50, res.body.file_name);
+res = await call(outsider, 'GET', '/business/files/delivery/' + del.id);
+check('nobody else can download it', res.status === 400 || res.status === 404, res.body);
+res = await call(staff, 'POST', '/business/deliveries/' + del.id + '/decision', { accept: false, reason: 'Hours-only offsets like +05 still fail on our samples.', requirements: ['R3'] });
+check('a member asks for a revision on R3', ok(res), res.body);
+res = await call(admin, 'GET', '/admin/work');
+check('Cupel sees the revision request', ok(res) && res.body.counts.revisions === 1 && res.body.orders[0].items[0].state === 'revision', res.body.counts);
+res = await call(admin, 'POST', '/admin/work/deliveries/' + del.id + '/revision', { action: 'send_back', note: 'Their samples.csv has two +05 rows.' });
+check('Cupel sends it back to the expert', ok(res), res.body);
+res = await call(expert, 'GET', '/tasks/mine');
+let mc = res.body.claims.find((x) => x.id === claim);
+check('the expert sees the revision, round 1, with the reason and Cupel\'s note', mc.status === 'changes' && mc.revision_round === 1 && /\+05/.test(mc.revision_note) && /samples\.csv/.test(mc.revision_note), mc);
+await call(expert, 'POST', '/tasks/claims/' + claim + '/precheck', { file_name: 'work2.zip', data_b64: makeZip([{ path: 'ingest.py', data: 'def parse(s):\n    return s  # +05\n' }, { path: 'test_ingest.py', data: 'def test_b():\n    assert True\n' }]).toString('base64') });
+res = await call(expert, 'POST', '/tasks/claims/' + claim + '/submit', { file_name: 'work2.zip', data_b64: makeZip([{ path: 'ingest.py', data: 'def parse(s):\n    return s  # +05\n' }, { path: 'test_ingest.py', data: 'def test_b():\n    assert True\n' }]).toString('base64'), note: 'Added +05.' });
+check('the expert hands in the revision', ok(res), res.body);
+res = await call(admin, 'GET', '/admin/tasks');
+const sub2 = res.body.reviews.find((r) => r.task.id === task);
+check('the revision is in the queue with its round and reason', sub2 && sub2.revision_round === 1 && /\+05/.test(sub2.revision_note), sub2);
+res = await call(admin, 'POST', '/admin/tasks/submissions/' + sub2.submission_id + '/review', { decision: 'accepted', score: 5, feedback: 'Handles +05 now.', client_note: 'Revision 1: +05 parses; two more tests cover it. All pass.' });
+check('the revision passes QA and is delivered again', ok(res), res.body);
+res = await call(boss, 'GET', '/client');
+o = res.body[0].work.orders[0];
+check('the business sees round 1 delivered, one revision used', o.items[0].state === 'delivered' && o.items[0].deliveries[0].round === 1 && o.items[0].rounds_used === 1, o.items[0]);
+res = await call(boss, 'POST', '/business/deliveries/' + o.items[0].deliveries[0].id + '/decision', { accept: true });
+check('the owner accepts the delivery', ok(res), res.body);
+res = await call(boss, 'GET', '/client');
+o = res.body[0].work.orders[0];
+check('the work is complete, and the log tells the whole story in order', o.status === 'accepted' && o.events[0].kind === 'completed' &&
+  ['created', 'submitted', 'returned', 'submitted', 'quoted', 'quote_accepted', 'invoice_issued', 'paid', 'published', 'claimed', 'submitted', 'delivered', 'revision_requested', 'revision_sent', 'submitted', 'delivered', 'accepted', 'completed']
+    .join() === o.events.slice().reverse().map((e) => e.kind).join(), o.events.slice().reverse().map((e) => e.kind));
+res = await call(expert, 'GET', '/tasks/mine');
+check('the expert\'s $60 is now payable', res.body.summary.available_cents === 6000 && res.body.summary.held_cents === 0, res.body.summary);
+res = await call(expert, 'POST', '/tasks/payouts', { method: 'mpesa', destination: '0712 345 678' });
+check('and the expert asks for the payout', ok(res), res.body);
+
+// ===== a project brief, a declined quote, a cancellation =====
+res = await call(boss, 'POST', '/business/' + org + '/orders', { kind: 'project', title: 'Build 20 SQL eval tasks', domain_id: 'software-engineering',
+  spec: { summary: 'Twenty SQL tasks with verified answers.', outcome: 'Twenty SQL tasks over one schema, each with a question and a verified answer query.', scope: 'Joins, windows, dates; twenty in all.', acceptance: 'Every answer query runs on the schema\nNo two tasks test the same idea' } });
+const project = res.body.id;
+check('the owner posts a project brief', ok(res) && project, res.body);
+await call(boss, 'POST', '/business/orders/' + project + '/submit');
+res = await call(admin, 'POST', '/admin/work/' + project + '/task');
+check('Cupel turns the brief into a task', ok(res) && res.body.id, res.body);
+await call(admin, 'POST', '/admin/work/' + project + '/task');
+res = await call(admin, 'POST', '/admin/work/settings', { fee_pct: 25 });
+check('Cupel can change its fee', ok(res), res.body);
+res = await call(admin, 'POST', '/admin/work/' + project + '/quote', { message: 'Two tasks of ten SQL items each, two verified experts, about a week.' });
+res = await call(boss, 'GET', '/client');
+o = res.body[0].work.orders.find((x) => x.id === project);
+check('the project quote has two lines at the new 25% fee', o.quote.lines.length === 2 && o.quote.fee_pct === 25 && o.quote.amount_cents === Math.round(o.quote.expert_cents * 1.25), o.quote);
+res = await call(boss, 'POST', '/business/quotes/' + o.quote.id + '/decision', { accept: false, reason: 'Too slow for us.' });
+check('the owner declines with a reason; it goes back to Cupel', ok(res), res.body);
+res = await call(admin, 'GET', '/admin/work');
+let ao = res.body.orders.find((x) => x.id === project);
+check('Cupel sees the reason', ao.status === 'requested' && ao.last_decline.reason === 'Too slow for us.', ao.last_decline);
+await call(admin, 'POST', '/admin/work/' + project + '/quote', { message: 'Same two tasks; we can do it in four days with two experts in parallel.' });
+res = await call(boss, 'GET', '/client');
+o = res.body[0].work.orders.find((x) => x.id === project);
+res = await call(boss, 'POST', '/business/quotes/' + o.quote.id + '/decision', { accept: true });
+check('the owner accepts the new quote', ok(res) && res.body.invoice, res.body);
+res = await call(staff, 'POST', '/business/orders/' + project + '/cancel', { reason: 'Budget moved.' });
+check('a member cannot cancel', res.status === 400 && /owner/.test(res.body.error), res.body);
+res = await call(boss, 'POST', '/business/orders/' + project + '/cancel', { reason: 'Budget moved.' });
+check('the owner cancels before paying', ok(res), res.body);
+res = await call(boss, 'GET', '/client');
+o = res.body[0].work.orders.find((x) => x.id === project);
+check('the work is closed with the reason and the invoice voided', o.status === 'closed' && /Budget moved/.test(o.closed_reason) && o.invoice.status === 'void', o);
+res = await call(outsider, 'GET', '/admin/work');
+check('the work board is for Cupel only', res.status === 403, res.body);
+
+console.log(failed ? `${failed} FAILED, ${passed} passed` : `ALL 2.3 WORK TESTS PASSED (${passed})`);
+process.exit(failed ? 1 : 0);
