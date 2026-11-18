@@ -130,10 +130,10 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawHero);
     if (!x) throw new Error('no stats');
     const d = (c) => '$' + Math.round(c / 100);
     set('ws-open', String(x.open || 0)); set('ws-done', String(x.done || 0));
-    set('ws-pay', x.open ? (x.min_pay_cents === x.max_pay_cents ? d(x.min_pay_cents) : d(x.min_pay_cents) + ' to ' + d(x.max_pay_cents)) : 'Up to $60, more for client work');
+    set('ws-pay', '$25 to $70 an hour' + (x.open ? ' (' + (x.min_pay_cents === x.max_pay_cents ? d(x.min_pay_cents) : d(x.min_pay_cents) + ' to ' + d(x.max_pay_cents)) + ' a task now open)' : ', by level'));
     set('ws-fields', (x.fields || []).length ? x.fields.join(', ') : 'Opening soon');
     set('ws-starter', x.starter_open ? x.starter_open + ' free, in ' + (x.starter_fields || []).length + ' fields' : 'Opening soon');
-  }).catch(() => { set('ws-open', 'See the workspace'); set('ws-pay', 'Up to $60, more for client work'); set('ws-fields', 'Coding and data first'); set('ws-done', 'New'); set('ws-starter', 'Free, in the workspace'); });
+  }).catch(() => { set('ws-open', 'See the workspace'); set('ws-pay', '$25 to $70 an hour, by level'); set('ws-fields', 'Coding and data first'); set('ws-done', 'New'); set('ws-starter', 'Free, in the workspace'); });
 })();
 // Route last, once every declaration above exists (a page opened on #pay once ran code that was not yet declared).
 route();

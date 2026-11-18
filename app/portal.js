@@ -278,7 +278,7 @@ window.addEventListener('popstate', () => { if (location.pathname !== lastPath) 
 
 // ---------- overview ----------
 VIEWS.overview = async () => {
-  const me = S.me; const roles = me.roles; const todo = []; const lead = isLead(me);
+  const me = S.me; const roles = me.roles; const todo = []; const lead = isLead(me); const guide = showGuide(me);
   if (me.expert && me.expert.status === 'assessment_pending') todo.push(['act', 'Your assessment is open', 'Write your answers, run the checks and submit within 7 days of starting. Drafts save to your account as you type.', '#expert', 'Open the assessment']);
   if (me.reviews_pending) todo.push(['act', me.reviews_pending + (me.reviews_pending === 1 ? ' review is' : ' reviews are') + ' waiting for you', 'Score each criterion against its written anchors, note your evidence, then submit.', '#review', 'Open reviews']);
   if (roles.includes('admin')) {
@@ -292,16 +292,19 @@ VIEWS.overview = async () => {
     items.filter((i) => i[0] > 0).forEach((i) => todo.push(['wait', i[0] + ' ' + i[1], '', i[2], 'Open']));
   }
   if (me.tasks && me.tasks.live) todo.push(['act', 'You hold a task', 'Hand in your work before the time runs out, or follow its review.', '#tasks', 'Open my task']);
-  else if (!lead && !me.passports.some((p) => p.status === 'active')) todo.push(['info', 'Start with free starter tasks', 'Real tasks written to the same standard as paid work. Three accepted in a field earn you a passport, and paid work in that field opens.', '#tasks', 'See starter tasks']);
+  else if (!lead && !guide && !me.passports.some((p) => p.status === 'active')) todo.push(['info', 'Start with free starter tasks', 'Real tasks written to the same standard as paid work. Three accepted in a field earn you a passport, and paid work in that field opens.', '#tasks', 'See starter tasks']);
   if (!lead && me.passports.some((p) => p.status === 'active') && !(me.tasks && me.tasks.live)) todo.push(['info', 'Expert work is open to you', 'Tasks in your field, specified like benchmark tasks and reviewed by Cupel. Accepted work is paid and recorded on your passport.', '#tasks', 'See open work']);
-  if (!me.expert && !lead) todo.push(['info', 'Get verified', 'Choose one of 12 assessments, specialist or generalist. Preflight, write, run the checks, submit; Claude grades it against the rubric and answer key, and Cupel audits every decision. A pass earns a passport clients can check.', '#expert', 'Choose an assessment']);
+  if (!me.expert && !lead && !guide) todo.push(['info', 'Get verified', 'Choose one of 12 assessments, specialist or generalist. Preflight, write, run the checks, submit; Claude grades it against the rubric and answer key, and Cupel audits every decision. A pass earns a passport clients can check.', '#expert', 'Choose an assessment']);
   const due = me.business_due || {};
   if (due.deliveries) todo.unshift(['act', due.deliveries + (due.deliveries === 1 ? ' delivery is' : ' deliveries are') + ' waiting for your review', 'The first is accepted automatically ' + autoText(due.soonest) + ' unless you accept it or ask for a revision.', '#client', 'Review now']);
   if (me.business_actions && !due.deliveries) todo.unshift(['act', me.business_actions + ' business item(s) need you', 'A quote to decide, an invoice to pay, or a request Cupel returned with notes.', '#client', 'Open Business']);
-  if (!me.orgs.length && !lead) todo.push(['info', 'Bring work to Cupel', 'Open a business account to post a task or a project, get a fixed quote, and accept work checked against your written requirements.', '#business', 'Open a business account']);
+  if (!me.orgs.length && !lead) todo.push(['info', guide ? 'Hiring instead?' : 'Bring work to Cupel', 'Open a business account to post a task or a project, get a fixed quote, and accept work checked against your written requirements.', '#business', 'Open a business account']);
   const passports = me.passports.length ? '<h2>Your passports</h2><div class="tblwrap"><table class="tbl"><thead><tr><th>Code</th><th>Domain</th><th>Level</th><th>Status</th><th>Expires</th></tr></thead><tbody>' +
     me.passports.map((p) => '<tr><td>' + verifyLink(p.code) + '</td><td>' + esc(p.domain) + '</td><td>' + esc(p.level === 'senior' ? 'Senior' : 'Verified') + '</td><td>' + stamp(p.status) + '</td><td>' + fmtDate(p.expires_at) + '</td></tr>').join('') + '</tbody></table></div>' : '';
+  let gcat = null;
+  if (guide) { const [c, pool] = await Promise.all([catalog(), api('GET', '/tasks').catch(() => null)]); gcat = c; S.starters = pool ? (pool.tasks || []).filter((t) => t.kind === 'starter') : []; }
   main('<div class="wrap"><div class="head"><div><h1>' + esc(me.profile.full_name) + '</h1><p>' + (roles.length ? roles.map(stamp).join('') : '') + (me.expert ? stamp(me.expert.status) : '') + (me.orgs.length ? ' Member of ' + me.orgs.map((o) => esc(o.name)).join(', ') : '') + '</p></div></div>' +
+    (guide ? guideHtml(gcat, S.starters) : '') +
     '<h2>What needs you</h2>' + (todo.length ? todo.map((t) => '<div class="slip st-' + t[0] + '"><div class="slip-h"><div><h3>' + esc(t[1]) + '</h3>' + (t[2] ? '<p>' + esc(t[2]) + '</p>' : '') + '</div><a class="btn sm" href="' + t[3] + '">' + esc(t[4]) + '</a></div></div>').join('') : empty('Nothing is waiting on you right now.')) +
     passports +
     '<h2>Your profile</h2><form data-form="profile" class="inline" style="max-width:640px"><label class="fld">Name shown to Cupel and clients<input type="text" name="full_name" value="' + esc(me.profile.full_name) + '" maxlength="200" required></label><button class="btn" type="submit">Save name</button><p class="err" role="alert" style="flex-basis:100%"></p></form>' +
@@ -323,6 +326,56 @@ function catalogHtml(cat, busy, lead) {
         (lead ? '<a class="btn sm quiet" href="#start/' + encodeURIComponent(t.code) + '">Preview</a>' : busy ? '<span class="muted" style="font-size:14px">Finish your open assessment first</span>' : '<a class="btn sm" href="#start/' + encodeURIComponent(t.code) + '">Start</a>') + '</div>').join('') + '</div>';
   }).join('');
 }
+// 2.6.2: a getting-started guide for people who have not begun, and role suggestions from what they know best
+const BACKGROUNDS = [
+  ['software', 'Software engineering', ['code-tasks', 'security-review', 'eval-items']],
+  ['data', 'Data, analytics or statistics', ['data-analysis', 'output-review', 'research-methods']],
+  ['finance', 'Finance, accounting or economics', ['finance-reasoning', 'data-analysis']],
+  ['law', 'Law, contracts or compliance', ['contract-analysis', 'fact-check']],
+  ['health', 'Medicine, health or life sciences', ['research-methods', 'output-review']],
+  ['science', 'Physics, chemistry, maths or engineering', ['sci-tasks', 'eval-items']],
+  ['teaching', 'Teaching or exams', ['edu-items', 'gen-trainer']],
+  ['security', 'Cybersecurity or IT', ['security-review', 'code-tasks']],
+  ['research', 'Research, journalism or libraries', ['fact-check', 'research-methods']],
+  ['ai', 'AI or machine learning', ['eval-items', 'output-review', 'code-tasks']],
+  ['general', 'Writing, editing, or no specialist field', ['gen-trainer', 'fact-check']],
+];
+function roleFinderHtml(cat, starters) {
+  const bg = store.get('cupel.bg'); const row = BACKGROUNDS.find((b) => b[0] === bg);
+  const dn = Object.fromEntries((cat.domains || []).map((d) => [d.id, d.name]));
+  const chips = BACKGROUNDS.map(([k, label]) => '<button type="button" class="bgchip' + (k === bg ? ' on' : '') + '" data-act="pickBg" data-bg="' + k + '" aria-pressed="' + (k === bg) + '">' + esc(label) + '</button>').join('');
+  let picks = '';
+  if (row) {
+    const ts = row[2].map((c) => (cat.templates || []).find((t) => t.code === c)).filter(Boolean);
+    const fields = [...new Set(ts.map((t) => dn[t.domain_id]).filter(Boolean))];
+    const free = (starters || []).length ? fields.filter((f) => starters.some((t) => t.domain === f)) : [];
+    picks = '<div class="rolepicks"><p class="muted" style="margin:14px 0 4px">Suggested for ' + esc(row[1].toLowerCase()) + ', best fit first:</p>' +
+      ts.map((t, i) => '<div class="rolepick"><div><b>' + esc(t.title) + '</b>' + (i === 0 ? ' <span class="stamp ok">Best fit</span>' : '') + '<div class="muted">' + esc(dn[t.domain_id] || '') + ', about ' + hours(t.brief && t.brief.minutes) + '. ' + esc(((t.brief && t.brief.who) || '').split('. ')[0].replace(/\.$/, '')) + '.</div></div>' +
+        '<a class="btn sm' + (i === 0 ? ' seal' : '') + '" href="#start/' + encodeURIComponent(t.code) + '">Read more and start</a></div>').join('') +
+      (free.length ? '<p class="muted" style="margin:10px 0 0">Prefer to start small? There are free starter tasks in ' + esc(free.join(' and ')) + ': three accepted in a field earn the same passport. <a href="#tasks">See starter tasks</a></p>' : '') +
+      '<p class="muted" style="margin:10px 0 0">None of these right? Pick another area above, or browse <a href="#expert">all 12 assessments</a>.</p></div>';
+  }
+  return '<div class="finder" data-finder><h3>Find your role</h3><p class="muted" style="margin:2px 0 10px">What do you know best? Pick one and Cupel suggests the assessments that fit. Nothing is recorded until you start one.</p><div class="bgchips">' + chips + '</div>' + picks + '</div>';
+}
+function guideHtml(cat, starters) {
+  return '<section class="guide" data-guide><div class="slip-h"><div><h2 style="margin:0">Welcome to Cupel</h2><p>Cupel verifies experts on real written work, then pays them for checked work that trains and tests AI. Four steps:</p></div>' +
+    '<button type="button" class="btn sm quiet" data-act="hideGuide">Hide this guide</button></div>' +
+    '<ol class="gsteps">' +
+    '<li><b>Find your role.</b> Pick what you know best below and see the assessments that fit. Not sure? The generalist ones need no specialist degree.</li>' +
+    '<li><b>Take the assessment.</b> Four short preflight steps, then 7 days to hand in about 2.5 to 4 hours of work. Drafts save to your account as you type.</li>' +
+    '<li><b>Get your result and passport.</b> Claude grades it against Cupel\'s answer key and Cupel audits every decision; your scores and feedback usually arrive within the hour. A pass earns a passport anyone can verify. Prefer to start small? Three accepted <a href="#tasks">free starter tasks</a> in a field earn one too.</li>' +
+    '<li><b>Do paid work.</b> Tasks in your field at $25 to $70 an hour by level, each showing its pay before you claim. Checked against written requirements, paid by M-PESA or PayPal once accepted.</li>' +
+    '</ol>' + roleFinderHtml(cat, starters) + '</section>';
+}
+ACTS.pickBg = async (d) => {
+  store.set('cupel.bg', d.bg);
+  const box = document.querySelector('[data-finder]'); if (!box) return;
+  box.outerHTML = roleFinderHtml(await catalog(), S.starters);
+  const first = document.querySelector('.rolepick a'); if (first) first.focus({ preventScroll: true });
+};
+ACTS.hideGuide = async () => { store.set('cupel.guide.hidden', true); S.me = null; await render(); toast('Guide hidden. Assessments has the role finder any time.'); };
+const showGuide = (me) => !isLead(me) && !me.expert && !me.passports.length && !(me.tasks && me.tasks.live) && !me.orgs.length && !store.get('cupel.guide.hidden');
+
 function checksHtml(c, title) {
   if (!c || (!c.hard && !c.flags)) return '';
   const li = (cls, sym, x) => '<li class="' + cls + '"><span aria-hidden="true">' + sym + '</span> ' + esc(x.message) + '</li>';
@@ -354,7 +407,8 @@ VIEWS.expert = async () => {
     '<label class="fld">Links to your work<textarea name="links" placeholder="One https link per line: repositories, papers, profiles">' + esc(e ? e.links.join('\n') : '') + '</textarea><small>Up to five. Public work only.</small></label>' +
     '<label class="fld">Hours a week you could give<input type="number" name="hours" min="0" max="80" value="' + esc(e && e.hours_per_week != null ? e.hours_per_week : '') + '"></label>' +
     '</div><p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit">' + (e ? 'Save details' : 'Apply') + '</button></div></form>';
-  const [list, cat] = await Promise.all([me.expert ? api('GET', '/expert/assignments') : Promise.resolve([]), catalog()]);
+  const [list, cat, pool] = await Promise.all([me.expert ? api('GET', '/expert/assignments') : Promise.resolve([]), catalog(), !me.expert && !isLead(me) ? api('GET', '/tasks').catch(() => null) : Promise.resolve(null)]);
+  if (pool) S.starters = (pool.tasks || []).filter((t) => t.kind === 'starter');
   const busy = list.some((a) => a.status === 'assigned');
   const e = me.expert;
   if (isLead(me)) {
@@ -363,7 +417,8 @@ VIEWS.expert = async () => {
   }
   const intro = '<div class="head"><div><h1>Assessments</h1><p>' + (e ? stamp(e.status) + ' ' + esc(e.headline) : 'Cupel verifies people on written work, not CVs. Choose an assessment: preflight, write, run the checks, submit. Claude grades it against the rubric and answer key, and Cupel audits every decision; a pass earns a passport.') + '</p></div></div>';
   main('<div class="wrap">' + intro + (list.length ? list.map(assignmentSlip).join('') : '') +
-    '<h2>' + (list.length ? 'Start another assessment' : 'Choose an assessment') + '</h2>' + catalogHtml(cat, busy) +
+    (!e ? '<div class="slip st-info" style="margin-top:18px">' + roleFinderHtml(cat, S.starters) + '</div>' : '') +
+    '<h2>' + (list.length ? 'Start another assessment' : e ? 'Choose an assessment' : 'All assessments') + '</h2>' + catalogHtml(cat, busy) +
     (e ? '<details style="margin-top:28px"><summary>Your profile details</summary><div class="slip">' + appForm(e) + '</div></details>'
        : '<details style="margin-top:28px"><summary>Not ready to start? Register your interest instead</summary><div class="slip"><p class="muted">Tell us your field and Cupel can set an assessment for you. You will still confirm the preflight before it opens.</p>' + appForm(null) + '</div></details>') + '</div>');
   for (const a of list) {
@@ -747,6 +802,11 @@ const tStamp = (s) => { const v = TASK_STATE[s] || [s, 'off']; return '<span cla
 const tCls = (s) => ({ ok: 'st-ok', act: 'st-act', wait: 'st-wait', info: 'st-info' }[(TASK_STATE[s] || [])[1]] || '');
 const LEVELS = [['basic', 'Basic'], ['standard', 'Standard'], ['advanced', 'Advanced'], ['expert', 'Expert']];
 const levelName = (l) => (LEVELS.find((x) => x[0] === l) || [l, l])[1];
+// 2.6.2: paid work is priced by the hour, $25 to $70 by level; pay is the rate times the estimated hours, to the dollar
+const RATES = { basic: 2500, standard: 3500, advanced: 5000, expert: 7000 };
+const usd = (c) => money(c, 'USD').replace('.00', '');
+const hrsText = (m) => { const h = Math.round(Number(m || 0) / 30) / 2; return h < 1 ? Number(m) + ' minutes' : (h === 1 ? '1 hour' : h + ' hours'); };
+const rateLine = (t) => t.rate_cents ? usd(t.rate_cents) + ' an hour, about ' + hrsText(t.est_minutes) : '';
 const kbytes = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
 const VERDICT = { met: ['ck-info', '✓', 'Met'], partly: ['ck-flag', '!', 'Partly'], not_met: ['ck-hard', '✖', 'Not met'], cannot_tell: ['ck-info', '?', 'Cannot tell from reading'] };
 function timeLeft(iso) { const m = Math.round((new Date(iso) - Date.now()) / 60000); if (m <= 0) return 'time is up'; return m < 120 ? m + ' minutes left' : m < 2880 ? Math.round(m / 60) + ' hours left' : Math.round(m / 1440) + ' days left'; }
@@ -919,7 +979,7 @@ function tasksHero(pool) {
   const fields = [...new Set(pool.tasks.filter((t) => t.kind !== 'starter').map((t) => t.domain))];
   return '<div class="hero"><div><p class="eyebrow">Cupel expert work</p><h1>Expert work, held to a written standard.</h1>' +
     '<p>Every task is specified the way an AI benchmark task is: a problem statement, numbered requirements, test cases and weighted criteria. Paid tasks go to passport holders; free starter tasks are open to everyone and lead to a passport. Every requirement is checked before submission, every submission is reviewed and scored by Cupel, and accepted work is paid and recorded on your passport, where clients can verify it.</p></div>' +
-    '<dl class="facts hero-facts"><div><dt>Open paid tasks</dt><dd class="num">' + pool.tasks.filter((t) => t.kind !== 'starter').length + '</dd></div><div><dt>Free starter tasks</dt><dd class="num">' + pool.tasks.filter((t) => t.kind === 'starter').length + '</dd></div><div><dt>Pay per task</dt><dd class="num">' + (lo === hi ? money(lo, 'USD').replace('.00', '') : money(lo, 'USD').replace('.00', '') + ' to ' + money(hi, 'USD').replace('.00', '')) + '</dd></div>' +
+    '<dl class="facts hero-facts"><div><dt>Open paid tasks</dt><dd class="num">' + pool.tasks.filter((t) => t.kind !== 'starter').length + '</dd></div><div><dt>Free starter tasks</dt><dd class="num">' + pool.tasks.filter((t) => t.kind === 'starter').length + '</dd></div><div><dt>Pay</dt><dd class="num">$25 to $70 an hour<small style="display:block;font-size:13px;font-weight:500;color:var(--muted)">' + (pays.length ? (lo === hi ? usd(lo) : usd(lo) + ' to ' + usd(hi)) + ' a task now open' : 'by level, shown on every task') + '</small></dd></div>' +
     '<div><dt>Fields</dt><dd>' + (fields.length ? fields.map(esc).join(', ') : 'More opening soon') + '</dd></div><div><dt>Accepted so far</dt><dd class="num">' + esc(pool.done || 0) + '</dd></div></dl>' +
     '<ol class="howsteps"><li><b>Claim</b>Take one task. It is yours alone until you hand it in.</li><li><b>Build to the spec</b>Meet every requirement and test case. Hand in one zip.</li><li><b>Full check</b>Every requirement is checked before you can submit.</li><li><b>Review and record</b>Scored from 1 to 5, automatically within a minute for starter and calibration work (by Cupel when the reading is unsure, and always for client work); accepted work is paid and added to your passport.</li></ol></div>';
 }
@@ -939,7 +999,7 @@ VIEWS.tasks = async () => {
   const card = (t) => {
     const can = t.eligible && t.bookable && !holding && pool.terms_accepted;
     const why = !t.eligible ? 'Needs a passport in ' + esc(t.domain) + ': complete the starter tasks in it, or pass an assessment' : !pool.terms_accepted ? 'Accept the terms above first' : holding ? 'Finish or release your current task first' : !t.bookable ? 'Fully booked this month' : '';
-    return '<div class="slip ' + (t.kind === 'project' ? 'st-act' : 'st-info') + ' taskcard"><div class="slip-h"><div><p class="muted code" style="margin:0;font-size:13px">' + (t.kind === 'project' ? '<span class="tag">' + esc(kindLabel(t)) + '</span> ' : '') + esc(t.code) + ' · ' + esc(t.domain) + ' · ' + esc(levelName(t.level)) + '</p><h3>' + esc(t.title) + '</h3><p>' + esc(t.summary) + '</p></div><div class="pay">' + money(t.pay_cents, 'USD') + '<small>if accepted</small></div></div>' + taskFacts(t) +
+    return '<div class="slip ' + (t.kind === 'project' ? 'st-act' : 'st-info') + ' taskcard"><div class="slip-h"><div><p class="muted code" style="margin:0;font-size:13px">' + (t.kind === 'project' ? '<span class="tag">' + esc(kindLabel(t)) + '</span> ' : '') + esc(t.code) + ' · ' + esc(t.domain) + ' · ' + esc(levelName(t.level)) + '</p><h3>' + esc(t.title) + '</h3><p>' + esc(t.summary) + '</p></div><div class="pay">' + money(t.pay_cents, 'USD') + '<small>' + (t.rate_cents ? esc(rateLine(t)) + ', ' : '') + 'if accepted</small></div></div>' + taskFacts(t) +
       (t.eligible && t.instructions ? '<details><summary>Read the full task</summary>' + taskBrief(t, false) + '</details>' : '') +
       (can && t.confidential ? '<form data-form="claimConfidential" data-id="' + esc(t.id) + '"><label class="check"><input type="checkbox" name="ack" required> This is confidential client work. I will not share, publish or reuse the task, its files or my work, and I accept that Cupel may ask me to sign a confidentiality agreement.</label><p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit" data-confirm="Claim this task? You have ' + esc(t.hours_allowed) + ' hours to hand it in; nobody else can take it meanwhile.">Claim this task</button></div></form>'
         : '<div class="actions">' + (can ? '<button class="btn seal" data-act="claimTask" data-id="' + esc(t.id) + '" data-confirm="Claim this task? You have ' + esc(t.hours_allowed) + ' hours to hand it in; nobody else can take it meanwhile.">Claim this task</button>' : '<span class="muted" style="font-size:14px">' + why + '</span>') + '</div>') + '</div>';
@@ -1057,7 +1117,9 @@ ADMIN.tasks = async () => {
   const [b, cat] = await Promise.all([api('GET', '/admin/tasks'), catalog()]);
   S.taskBoard = b;
   const bud = b.budget; const doms = (cat.domains || []).filter((d) => d.readiness !== 'configured'); const projects = b.projects || [];
-  const budget = '<dl class="facts"><div><dt>Budget ' + esc(bud.month) + '</dt><dd class="num">' + money(bud.limit_cents, 'USD') + '</dd></div><div><dt>Booked by held tasks</dt><dd class="num">' + money(bud.reserved_cents, 'USD') + '</dd></div>' +
+  const over = (b.tasks || []).filter((t) => t.kind === 'practice' && t.status === 'open' && t.pay_cents > bud.left_cents);
+  const budget = (over.length ? '<div class="notice" style="margin-bottom:12px"><b>' + over.length + ' open calibration task' + (over.length === 1 ? ' pays' : 's pay') + ' more than the ' + usd(bud.left_cents) + ' left in this month\'s budget</b> (' + over.map((t) => esc(t.code) + ' ' + usd(t.pay_cents)).join(', ') + '), so nobody can claim ' + (over.length === 1 ? 'it' : 'them') + ' and workers see them as fully booked. Raise the monthly budget below, or lower the rate or minutes on those tasks.</div>' : '') +
+    '<dl class="facts"><div><dt>Budget ' + esc(bud.month) + '</dt><dd class="num">' + money(bud.limit_cents, 'USD') + '</dd></div><div><dt>Booked by held tasks</dt><dd class="num">' + money(bud.reserved_cents, 'USD') + '</dd></div>' +
     '<div><dt>Earned this month</dt><dd class="num">' + money(bud.earned_cents, 'USD') + '</dd></div><div><dt>Left</dt><dd class="num">' + money(bud.left_cents, 'USD') + '</dd></div><div><dt>To pay out</dt><dd class="num">' + money(b.owed_cents, 'USD') + '</dd></div><div><dt>Paid out</dt><dd class="num">' + money(b.paid_cents, 'USD') + '</dd></div></dl>' +
     '<details><summary>Budget and payout settings</summary><form data-form="taskSettings" class="inline"><label class="fld">Monthly budget<input type="text" name="budget" value="' + (bud.limit_cents / 100) + '" required></label><label class="fld">Minimum payout<input type="text" name="min" value="' + (bud.min_payout_cents / 100) + '" required></label><button class="btn" type="submit">Save</button><p class="err" role="alert" style="flex-basis:100%"></p></form></details>' +
     '<p class="muted" style="font-size:14px">Automatic reading before submission: ' + (b.ai_first_look ? '<b>on</b> (Anthropic). Workers can run it up to 10 times per task.' : '<b>off</b>. Add ANTHROPIC_API_KEY to the site\'s environment variables in Netlify (scope: Functions) and redeploy to switch it on.') + '</p>';
@@ -1185,8 +1247,22 @@ ACTS.aiTest = async (d) => {
   catch (e) { throw new Error('The test was queued but could not be started. Check your connection and press Test with AI again in 20 minutes.'); }
   await after('Test with AI started with ' + (r.model || 'the test model') + '. It takes 2 to 10 minutes: reload this page to see the result.');
 };
+function payPreview(kind, rate, level, minutes, fixed) {
+  if (kind === 'starter') return 'Starter tasks are free.';
+  if (fixed != null) return 'Pays ' + usd(fixed) + ' (quoted).';
+  const r = String(rate || '').trim() ? Math.round(Number(rate) * 100) : RATES[level] || 3500;
+  if (!(r >= 2500 && r <= 7000)) return 'The hourly rate is $25 to $70.';
+  return 'Pays ' + usd(Math.round(r * Number(minutes || 0) / 60 / 100) * 100) + ': ' + usd(r) + ' an hour for ' + hrsText(minutes) + '.';
+}
+document.addEventListener('input', (e) => {
+  const f = e.target.closest('form[data-form="saveTask"]'); if (!f || !['rate', 'minutes', 'level', 'kind'].includes(e.target.name)) return;
+  const out = f.querySelector('[data-paypreview]'); const rate = f.querySelector('[name=rate]');
+  if (rate && e.target.name === 'level') rate.placeholder = (RATES[f.level.value] / 100) + ' for this level';
+  if (out && rate) out.textContent = payPreview(f.kind.value, rate.value, f.level.value, f.minutes.value, null);
+});
 function taskForm(t, doms, projects) {
   const x = t || { kind: 'practice', level: 'standard', hours_allowed: 48, est_minutes: 60, rubric: [], requirements: [], required_files: [], also_open_to: [] };
+  const lockedPay = !!(t && t.kind === 'project' && t.status !== 'draft');
   const part = (n, title, hint) => '<h3 class="fpart"><span>' + n + '</span>' + esc(title) + (hint ? ' <small>' + esc(hint) + '</small>' : '') + '</h3>';
   return '<form data-form="saveTask"' + (t ? ' data-id="' + esc(t.id) + '"' : '') + '>' +
     part(1, 'Basics') + '<div class="grid">' +
@@ -1194,13 +1270,14 @@ function taskForm(t, doms, projects) {
     '<label class="fld wide">One-line summary for the pool<input type="text" name="summary" required minlength="10" maxlength="400" value="' + esc(x.summary || '') + '"></label>' +
     '<label class="fld">Field<select name="domain_id">' + doms.map((d) => opt(d.id, d.name, d.id === x.domain_id)).join('') + '</select></label>' +
     '<label class="fld">Also open to passport holders in<select name="also" multiple size="3">' + doms.map((d) => opt(d.id, d.name, (x.also_open_to || []).includes(d.id))).join('') + '</select></label>' +
-    '<label class="fld">Type<select name="kind">' + opt('practice', 'Calibration task (monthly budget, about $10 an hour, up to $60)', x.kind === 'practice') + opt('project', 'Client work (up to $500, paid from the project)', x.kind === 'project') + opt('starter', 'Starter task (free, no passport needed, counts toward one)', x.kind === 'starter') + '</select></label>' +
+    '<label class="fld">Type<select name="kind">' + opt('practice', 'Calibration task (from your monthly budget, up to 7 days)', x.kind === 'practice') + opt('project', 'Client work (paid from the project)', x.kind === 'project') + opt('starter', 'Starter task (free, no passport needed, counts toward one)', x.kind === 'starter') + '</select></label>' +
     '<label class="fld">Client project (client work only)<select name="project_id">' + opt('', 'Not linked') + (projects || []).map((pj) => opt(pj.id, pj.org + ': ' + pj.title, t && t.project && t.project.id === pj.id)).join('') + '</select><small>Workers never see the client or the project.</small></label>' +
     '<label class="check wide"><input type="checkbox" name="confidential"' + (x.confidential ? ' checked' : '') + '> Confidential: the expert must confirm confidentiality before claiming (client work only)</label>' +
-    '<label class="fld">Pay in dollars<input type="text" name="pay" value="' + (x.pay_cents ? x.pay_cents / 100 : '') + '"><small>Calibration: about $10 an hour of work, $1 to $60. Client work up to $500. Starter tasks are free (leave empty).</small></label>' +
+    (lockedPay ? '<label class="fld">Pay<input type="text" value="' + esc(usd(x.pay_cents)) + '" disabled><small>Quoted to the client and open, so the pay is fixed.</small></label>'
+      : '<label class="fld">Hourly rate in dollars<input type="text" name="rate" inputmode="decimal" value="' + (x.rate_cents ? x.rate_cents / 100 : '') + '" placeholder="' + (RATES[x.level || 'standard'] / 100) + ' for this level"><small>$25 to $70. Empty uses the level: Basic $25, Standard $35, Advanced $50, Expert $70. Starter tasks are free.</small></label>') +
     '<label class="fld">Level<select name="level">' + LEVELS.map((l) => opt(l[0], l[1], l[0] === x.level)).join('') + '</select></label>' +
     '<label class="fld">Hours allowed after claiming<input type="number" name="hours" min="2" max="720" value="' + esc(x.hours_allowed) + '" required><small>Calibration up to 168 (7 days). Client work up to 720 (30 days).</small></label>' +
-    '<label class="fld">Minutes of work, roughly<input type="number" name="minutes" min="10" max="1200" value="' + esc(x.est_minutes) + '" required></label></div>' +
+    '<label class="fld">Minutes of work, roughly<input type="number" name="minutes" min="10" max="1200" value="' + esc(x.est_minutes) + '" required><small data-paypreview>' + esc(payPreview(x.kind, x.rate_cents ? x.rate_cents / 100 : '', x.level, x.est_minutes, lockedPay ? x.pay_cents : null)) + '</small></label></div>' +
     part(2, 'Problem statement', 'what to build or solve') + '<label class="fld"><textarea class="tall" name="instructions" required minlength="20" aria-label="Problem statement">' + esc(x.instructions || '') + '</textarea></label>' +
     part(3, 'Context', 'optional background the worker needs') + '<label class="fld"><textarea name="context" aria-label="Context">' + esc(x.context || '') + '</textarea></label>' +
     part(4, 'Requirements', 'one per line; numbered R1, R2 and each checked before submission') + '<label class="fld"><textarea class="tall" name="requirements" required aria-label="Requirements" placeholder="solution.py defines totals(path) returning a dict of customer to total&#10;An empty CSV returns an empty dict&#10;README.md shows the command to run it">' + esc((x.requirements || []).map((r) => r.text).join('\n')) + '</textarea></label>' +
@@ -1217,7 +1294,7 @@ FORMS.saveTask = async (f, v) => {
   const project = v.kind === 'project';
   const body = { kind: v.kind, project_id: project && v.project_id ? v.project_id : null, confidential: project && v.confidential === 'on', domain_id: v.domain_id, also_open_to: [...f.querySelector('select[name=also]').selectedOptions].map((o) => o.value).filter((d) => d !== v.domain_id), title: v.title, summary: v.summary,
     instructions: v.instructions, context: v.context, requirements: lines(v.requirements), examples: v.examples, constraints: v.constraints, reviewer_notes: v.reviewer_notes,
-    deliverable: v.deliverable, required_files: lines(v.files), rubric: lines(v.rubric), pay_cents: v.kind === 'starter' ? 0 : dollarsToCents(v.pay), level: v.level, hours_allowed: Number(v.hours), est_minutes: Number(v.minutes) };
+    deliverable: v.deliverable, required_files: lines(v.files), rubric: lines(v.rubric), rate_cents: v.kind === 'starter' || !String(v.rate || '').trim() ? null : dollarsToCents(v.rate), level: v.level, hours_allowed: Number(v.hours), est_minutes: Number(v.minutes) };
   const r = f.dataset.id ? await api('PUT', '/admin/tasks/' + f.dataset.id, body) : await api('POST', '/admin/tasks', body);
   const file = f.querySelector('input[name=starter]').files[0];
   if (file) { if (file.size > 4 * 1048576) throw new Error('The starter file is over 4 MB.'); await api('POST', '/admin/tasks/' + r.id + '/starter', { file_name: file.name, data_b64: await readFileB64(file) }); }
