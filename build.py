@@ -54,7 +54,7 @@ app_csp = ("default-src 'self'; script-src 'self' %s https://*.paypal.com https:
            "form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; upgrade-insecure-requests") % app_hashes
 for path in ['/app', '/app.html', '/verify', '/verify/*']: blocks.append((path, ["Content-Security-Policy: " + app_csp, "Cache-Control: no-cache"]))
 for path in ['/404.html']: blocks.append((path, ["Content-Security-Policy: " + plain_csp]))
-for path in ['/disputes', '/disputes.html', '/terms/business', '/terms/business.html', '/business-terms.html']: blocks.append((path, ["Content-Security-Policy: " + plain_csp]))
+for path in ['/disputes', '/disputes.html', '/terms/business', '/terms/business.html', '/business-terms.html', '/ai-policy', '/ai-policy.html']: blocks.append((path, ["Content-Security-Policy: " + plain_csp]))
 (N / '_headers').write_text('\n'.join(p + '\n' + '\n'.join('  ' + l for l in ls) for p, ls in blocks) + '\n')
 (N / 'robots.txt').write_text("User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /api/\n")
 (N / '404.html').write_text('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found | Cupel</title><style>body{margin:0;background:#EEF1F4;color:#16202C;font:17px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:grid;place-items:center;min-height:100vh}main{max-width:36rem;padding:24px}a{color:#8E1B3A;font-weight:600}</style></head><body><main><h1>That page does not exist.</h1><p>Go back to the <a href="/">Cupel home page</a> to request an audit or take an assessment.</p></main></body></html>')
@@ -62,10 +62,10 @@ for path in ['/disputes', '/disputes.html', '/terms/business', '/terms/business.
 # ---- public legal pages, from the same text the workspace shows (app/common.js) ----
 def legal_pages():
     import html as _h
-    js = "global.window={};require(%r);const k=window.CupelKit;process.stdout.write(JSON.stringify({v:k.BUSINESS_TERMS_VERSION,terms:k.BUSINESS_TERMS,d:k.DISPUTES}))" % str(A / 'common.js')
+    js = "global.window={};require(%r);const k=window.CupelKit;process.stdout.write(JSON.stringify({v:k.BUSINESS_TERMS_VERSION,terms:k.BUSINESS_TERMS,d:k.DISPUTES,ai:k.AI_POLICY}))" % str(A / 'common.js')
     k = json.loads(subprocess.check_output(['node', '-e', js]).decode())
     e = lambda t: _h.escape(t, quote=True)
-    link = lambda t: _re.sub(r'getcupel\.com/disputes', '<a href="/disputes">getcupel.com/disputes</a>', e(t))
+    link = lambda t: _re.sub(r'getcupel\.com/ai-policy', '<a href="/ai-policy">getcupel.com/ai-policy</a>', _re.sub(r'getcupel\.com/disputes', '<a href="/disputes">getcupel.com/disputes</a>', e(t)))
     def page(title, desc, body):
         return ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
                 '<title>' + e(title) + ' | Cupel</title><meta name="description" content="' + e(desc) + '"><style>'
@@ -76,9 +76,10 @@ def legal_pages():
                 'ol.steps{list-style:none;padding:0;margin:18px 0}ol.steps li{background:#F9FAFB;border:1px solid #CBD3DC;border-left:4px solid #8E1B3A;border-radius:8px;padding:14px 16px;margin:0 0 12px}'
                 'ol.steps b{display:block;margin-bottom:4px}dl{display:grid;grid-template-columns:11rem 1fr;gap:10px 18px;margin:18px 0}dt{font-weight:700}dd{margin:0}'
                 'a{color:#8E1B3A;font-weight:600}footer{color:#5B6675;font-size:14.5px;border-top:1px solid #CBD3DC;margin-top:30px}'
+                'table{border-collapse:collapse;width:100%;margin:14px 0;font-size:15.5px}th,td{border:1px solid #CBD3DC;padding:8px 10px;text-align:left;vertical-align:top}th{background:#F9FAFB}td.y{color:#1E6B3A;font-weight:700}td.n{color:#8E1B3A;font-weight:700}'
                 '@media(max-width:620px){dl{grid-template-columns:1fr}h1{font-size:28px}}</style></head><body>'
                 '<header><div><a href="/">Cupel</a></div></header><main>' + body + '</main>'
-                '<footer><p><a href="/terms/business">Business terms</a> · <a href="/disputes">Disputes and appeals</a> · <a href="/app#business">Your workspace</a> · <a href="/">getcupel.com</a></p>'
+                '<footer><p><a href="/terms/business">Business terms</a> · <a href="/disputes">Disputes and appeals</a> · <a href="/ai-policy">AI-use policy</a> · <a href="/app#business">Your workspace</a> · <a href="/">getcupel.com</a></p>'
                 '<p>Cupel is operated by Peter Ndungu, Nairobi, Kenya.</p></footer></body></html>')
     d = k['d']
     body = ('<h1>' + e(d['title']) + '</h1><p class="lede">' + e(d['intro']) + '</p><ol class="steps">' +
@@ -92,9 +93,23 @@ def legal_pages():
     (N / 'business-terms.html').write_text(terms)
     # the page also lives at its own address (terms/business.html is served as /terms/business), so it never depends on a redirect rule
     (N / 'terms').mkdir(exist_ok=True); (N / 'terms' / 'business.html').write_text(terms)
+    # 2.5.2: the AI-use policy, from CupelKit.AI_POLICY (the same text the workspace links to)
+    a = k['ai']
+    cls = lambda x: 'y' if x.startswith('Yes') else 'n'
+    body = ('<h1>Cupel ' + e(a['title']) + '</h1><p class="ver">Version ' + e(a['version']) + '. It applies to every expert, reviewer and task on Cupel; the expert work terms and the business terms refer to it.</p>' +
+            '<p class="lede">' + e(a['lede']) + '</p><h2>The rule</h2>' + ''.join('<p>' + e(x) + '</p>' for x in a['rule']) +
+            '<h2>Why</h2><dl>' + ''.join('<dt>' + e(t) + '</dt><dd>' + e(x) + '</dd>' for t, x in a['why']) + '</dl>' +
+            '<h2>What you may use and what you may not</h2><table><thead><tr><th>Tool or activity</th><th>Allowed?</th><th>Notes</th></tr></thead><tbody>' +
+            ''.join('<tr><td>' + e(t) + '</td><td class="' + cls(y) + '">' + e(y) + '</td><td>' + e(x) + '</td></tr>' for t, y, x in a['tools']) + '</tbody></table><p>' + e(a['toolsNote']) + '</p>' +
+            '<h2>How Cupel checks</h2><ol class="steps">' + ''.join('<li><b>' + e(t) + '</b>' + e(x) + '</li>' for t, x in a['checks']) + '</ol><p><b>What we do not do.</b> ' + e(a['notDo']) + '</p>' +
+            '<h2>If the rule is broken</h2><table><thead><tr><th>Situation</th><th>What happens</th></tr></thead><tbody>' +
+            ''.join('<tr><td>' + e(t) + '</td><td>' + e(x) + '</td></tr>' for t, x in a['consequences']) + '</tbody></table><p>' + e(a['paid']) + '</p><p><b>Appeals.</b> ' + e(a['appeals']) + '</p>' +
+            '<h2>How Cupel itself uses AI</h2><dl>' + ''.join('<dt>' + e(t) + '</dt><dd>' + e(x) + '</dd>' for t, x in a['cupel']) + '</dl>' +
+            '<p>See also the <a href="/terms/business">business terms</a> and the <a href="/disputes">disputes process</a>. Experts accept the expert work terms in their <a href="/app#tasks">workspace</a>.</p>')
+    (N / 'ai-policy.html').write_text(page('AI-use policy', 'How Cupel experts may and may not use AI, how Cupel checks, and how Cupel itself uses AI: evaluation only, never to make delivered work.', body))
 legal_pages()
 with zipfile.ZipFile(D / 'cupel-netlify-site.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-    for name in ['index.html', 'app.html', '_headers', 'robots.txt', '404.html', 'disputes.html', 'business-terms.html', 'terms/business.html']:
+    for name in ['index.html', 'app.html', '_headers', 'robots.txt', '404.html', 'disputes.html', 'business-terms.html', 'terms/business.html', 'ai-policy.html']:
         z.write(N / name, 'cupel-site/' + name)
 print('netlify package', [p.name for p in N.iterdir()], len(scripts), '+', len(app_scripts), 'inline scripts hashed')
 
