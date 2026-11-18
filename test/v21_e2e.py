@@ -3,7 +3,7 @@
 # drafts saved to the account; Run checks; a refused and then an accepted submission; the site header after sign-in;
 # a client paying an invoice through the PayPal button and an administrator confirming it; phone width; script errors.
 # Run: python3 test/v21_e2e.py   (needs the local cluster on port 5433 and python3 build.py done)
-import json, os, pathlib, subprocess, sys, time, urllib.request
+import json, os, pathlib, re, subprocess, sys, time, urllib.request
 from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent; OUT = ROOT / 'test' / 'shots'; OUT.mkdir(parents=True, exist_ok=True)
 PORT = 8791; BASE = f'http://127.0.0.1:{PORT}'; PW = 'correct horse battery'
@@ -103,7 +103,7 @@ try:
         admin.goto(last_link('admin@cupel.test', 'signup')); admin.wait_for_selector('#tabs:not(.hide)', timeout=10000)
         admin.evaluate("location.hash = '#admin/assessments'"); settle(admin)
         txt = admin.inner_text('#main')
-        check('admins see who started it, the preflight, the flags and the key hint', 'Started by the candidate' in txt and 'preflight confirmed' in txt and 'key hint 9 of 9' in txt, txt[:400])
+        check('admins see who started it, the preflight, the flags and the key hint', 'Started by the candidate' in txt and 'preflight confirmed' in txt and re.search(r'key hint (9|1[0-2]) of 12', txt) is not None, txt[:400])
         admin.screenshot(path=str(OUT / 'v21_admin_assessments.png'), full_page=False)
 
         # ---- a client pays through the PayPal payment link; the admin confirms ----

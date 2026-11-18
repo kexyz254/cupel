@@ -361,10 +361,13 @@ let rq = (await call(r1, 'GET', '/reviewer/queue')).body.find((q) => q.assignmen
 check('2.1 reviewers see the checks but no key hint before scoring', rq && rq.checks && rq.checks.ok === true && rq.hint === null, rq && { checks: rq.checks, hint: rq.hint });
 await call(r1, 'POST', `/reviewer/reviews/${rq.review_assignment_id}`, { scores: { c1: 4, c2: 4, c3: 4, c4: 3, c5: 3 }, recommendation: 'pass', submit: true });
 rq = (await call(r1, 'GET', '/reviewer/queue')).body.find((q) => q.assignment_id === sa);
-check('2.1 after scoring, the reviewer sees the key hint: all 9 found, top band suggested', rq.hint && rq.hint.found === 9 && rq.hint.suggested === 4 && rq.hint.duplicate_of_another === false, rq.hint);
+check('2.1 after scoring, the reviewer sees the key hint against the 2.0 key: the 9 version 1 defects found of 12, a high band suggested', rq.hint && rq.hint.of === 12 && rq.hint.found >= 9 && rq.hint.suggested >= 3 && rq.hint.duplicate_of_another === false, rq.hint);
+check('2.5.1 the assigned reviewer\'s key carries the decoys and the model answers for both parts', rq.key && Array.isArray(rq.key.decoys) && rq.key.decoys.length >= 1 && rq.key.model_answers && rq.key.model_answers.p1.length > 100 && rq.key.model_answers.p2.length > 100, rq.key && Object.keys(rq.key));
+r = await call(n1, 'GET', '/expert/assignments');
+check('2.5.1 the candidate never receives the key, the decoys or the model answers', !JSON.stringify(r.body).includes('model_answers') && !JSON.stringify(r.body).includes('decoys'));
 r = await call(admin, 'GET', '/admin/assignments');
 const aa = r.body.find((x) => x.id === sa);
-check('2.1 admins see origin, preflight, checks and hint', aa.origin === 'self' && aa.preflight_done && aa.checks && aa.hint && aa.hint.found === 9);
+check('2.1 admins see origin, preflight, checks and hint', aa.origin === 'self' && aa.preflight_done && aa.checks && aa.hint && aa.hint.found >= 9 && aa.hint.of === 12);
 check('2.1 the audit log records the self-start', (await call(admin, 'GET', '/admin/audit')).body.some((e) => e.action === 'assessment.start'));
 
 // payment claims for invoices paid through the button
