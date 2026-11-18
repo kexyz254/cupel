@@ -146,7 +146,7 @@ function tabsFor(me) {
   const t = [['overview', 'Overview'], ['expert', 'Assessments'], ['tasks', 'Expert work', me.tasks && me.tasks.live ? me.tasks.live : 0]];
   if (me.pods > 0) t.push(['projects', 'Projects']);
   if (rev || admin) t.push(['review', 'Reviews', me.reviews_pending]);
-  t.push(['client', 'Client work']);
+  t.push(['client', 'Business', me.business_actions || 0]);
   if (me.orgs.length || rev || admin) t.push(['agents', 'Agents']);
   if (admin) t.push(['admin', 'Admin']);
   return t;
@@ -180,9 +180,9 @@ async function renderNow() {
     try { S.me = await api('GET', '/me'); } catch (e) { if (!S.session) return renderNow(); renderWho(); return main(errBox(e)); }
   }
   renderWho();
-  const ts = tabsFor(S.me); const [tab, sub] = parseHash();
-  const cur = tab === 'start' ? 'start' : ts.find((x) => x[0] === tab) ? tab : 'overview';
-  $('#tabrow').innerHTML = ts.map((x) => '<a href="#' + x[0] + '" role="tab" aria-selected="' + (x[0] === cur || (cur === 'start' && x[0] === 'expert')) + '">' + esc(x[1]) + (x[2] ? '<span class="count">' + x[2] + '</span>' : '') + '</a>').join('');
+  const ts = tabsFor(S.me); const [tab0, sub] = parseHash(); const tab = tab0 === 'business' ? 'client' : tab0;
+  const cur = tab === 'start' || tab === 'order' ? tab : ts.find((x) => x[0] === tab) ? tab : 'overview';
+  $('#tabrow').innerHTML = ts.map((x) => '<a href="#' + x[0] + '" role="tab" aria-selected="' + (x[0] === cur || (cur === 'start' && x[0] === 'expert') || (cur === 'order' && x[0] === 'client')) + '">' + esc(x[1]) + (x[2] ? '<span class="count">' + x[2] + '</span>' : '') + '</a>').join('');
   $('#tabs').classList.remove('hide');
   main('<div class="wrap loading">Loading</div>');
   try { await VIEWS[cur](sub); } catch (e) { main(errBox(e)); }
@@ -553,30 +553,6 @@ FORMS.review = async (f, v, intent) => {
 };
 
 // ---------- clients ----------
-VIEWS.client = async (sub) => {
-  const orgs = await api('GET', '/client');
-  if (!orgs.length) {
-    return main('<div class="wrap"><div class="head"><div><h1>Client work</h1><p>Set up your organisation to request a task audit or pilot. Colleagues you add can follow the work; owners accept quotes and sign off.</p></div></div>' +
-      '<div class="slip st-info" style="max-width:640px"><form data-form="createOrg" class="inline"><label class="fld">Organisation name<input type="text" name="name" required maxlength="200"></label><button class="btn seal" type="submit">Create organisation</button><p class="err" role="alert" style="flex-basis:100%"></p></form></div></div>');
-  }
-  const org = orgs.find((o) => o.id === sub) || orgs[0]; const owner = org.my_role === 'owner';
-  const nav = orgs.length > 1 ? '<div class="subnav">' + orgs.map((o) => '<a href="#client/' + esc(o.id) + '" aria-current="' + (o.id === org.id) + '">' + esc(o.name) + '</a>').join('') + '</div>' : '';
-  const projTitle = Object.fromEntries(org.projects.map((p) => [p.id, p.title]));
-  main('<div class="wrap">' + nav + '<div class="head"><div><h1>' + esc(org.name) + '</h1><p>' + stamp(org.my_role) + ' ' + org.members.length + ' member(s)</p></div></div>' +
-    '<h2>Projects</h2><details' + (org.projects.length ? '' : ' open') + '><summary>Request new work</summary><div class="slip st-info"><form data-form="requestProject" data-org="' + esc(org.id) + '"><div class="grid">' +
-    '<label class="fld">Title<input type="text" name="title" maxlength="200" required placeholder="For example: audit of our physics eval set"></label><label class="fld">Kind<select name="kind">' + opt('audit', 'Task audit') + opt('pilot', 'Two-week pilot') + '</select></label>' +
-    '<label class="fld wide">Brief<textarea name="brief" required minlength="30" placeholder="What the work is, how much of it, what done means for you, and any deadline"></textarea><small>Do not paste confidential data here. Describe it; we agree how to share it after the quote.</small></label></div>' +
-    '<p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit">Send request</button></div></form></div></details>' +
-    (org.projects.length ? org.projects.map((p) => projectSlip(p, owner, false)).join('') : empty('No projects yet. Send a request above and Cupel replies with a fixed quote.')) +
-    '<h2>Invoices</h2>' + (org.invoices.length ? '<div class="tblwrap"><table class="tbl stack"><thead><tr><th>Invoice</th><th>For</th><th>Amount</th><th>Status</th><th>Issued</th><th></th></tr></thead><tbody>' +
-      org.invoices.map((i) => '<tr><td class="code" data-label="Invoice">' + esc(i.number) + '</td><td data-label="For">' + esc(projTitle[i.project_id] || 'General') + '</td><td class="num" data-label="Amount">' + money(i.amount_cents, i.currency) + '</td><td data-label="Status">' + stamp(i.status) +
-        (i.payments.length ? '<div class="muted" style="font-size:13px">PayPal ' + esc(i.payments[0].provider_ref) + '</div>' : '') + claimLine(i) + '</td><td data-label="Issued">' + fmtDate(i.created_at) + '</td><td>' +
-        (i.status === 'issued' && !(i.claims || []).some((c) => c.status === 'open') ? '<button class="btn sm seal" data-act="pay" data-number="' + esc(i.number) + '" data-currency="' + esc(i.currency) + '" data-amount="' + esc(i.amount_cents) + '">Pay</button><div id="pp-' + esc(i.number) + '" style="min-width:220px;margin-top:8px"></div>' : '') + '</td></tr>').join('') + '</tbody></table></div>'
-      : empty('No invoices yet.')) +
-    '<p class="muted" style="font-size:14.5px">An invoice shows as paid once Cupel has matched your payment with PayPal\'s records.</p>' +
-    '<h2>Team</h2><div class="tblwrap"><table class="tbl stack"><thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead><tbody>' + org.members.map((m) => '<tr><td data-label="Name">' + esc(m.full_name) + '</td><td data-label="Email">' + esc(m.email) + '</td><td data-label="Role">' + stamp(m.role) + '</td></tr>').join('') + '</tbody></table></div>' +
-    (owner ? '<form data-form="addMember" data-org="' + esc(org.id) + '" class="inline" style="max-width:720px"><label class="fld">Colleague\'s email<input type="email" name="email" required></label><label class="fld" style="flex:0 0 150px">Role<select name="role">' + opt('member', 'Member') + opt('owner', 'Owner') + '</select></label><button class="btn" type="submit">Add</button><p class="err" role="alert" style="flex-basis:100%"></p></form><p class="muted" style="font-size:14px">The colleague needs a Cupel account first.</p>' : '') + '</div>');
-};
 function projectSlip(p, owner, adminView) {
   const q = p.quotes.find((x) => x.status === 'proposed');
   const quotes = p.quotes.length ? '<section><h3>Quote</h3>' + p.quotes.map((x) => '<div style="margin:8px 0"><p>' + stamp(x.status) + ' <b class="num">' + money(x.amount_cents, x.currency) + '</b>, valid until ' + fmtDate(x.valid_until + 'T12:00:00') + '</p><p style="white-space:pre-wrap">' + esc(x.scope) + '</p></div>').join('') +
@@ -609,7 +585,7 @@ function claimLine(i) {
   return '';
 }
 ACTS.pay = async (d) => {
-  const box = document.getElementById('pp-' + d.number);
+  const box = document.getElementById(d.box || ('pp-' + d.number));
   const cfg = await config();
   if (!cfg.paypal && cfg.paypal_button) {
     // Cupel's PayPal payment link takes any amount: the client pays the invoice amount on PayPal's own page,
@@ -634,7 +610,7 @@ ACTS.pay = async (d) => {
   }).render(box);
 };
 
-FORMS.claim = async (f, v) => { await api('POST', '/client/invoices/' + encodeURIComponent(f.dataset.number) + '/claim', { reference: v.reference.trim() }); await after('Thank you. Cupel checks the payment with PayPal and marks the invoice paid.'); };
+FORMS.claim = async (f, v) => { await api('POST', '/client/invoices/' + encodeURIComponent(f.dataset.number) + '/claim', { reference: v.reference.trim() }); notifyCupel('Payment reported for invoice ' + f.dataset.number + ' (' + v.reference.trim() + ')', S.bizName || '', null); await after('Thank you. Cupel checks the payment with PayPal and marks the invoice paid.'); };
 
 // ---------- AgentTrust ----------
 VIEWS.agents = async () => {
@@ -707,7 +683,7 @@ FORMS.agentApprove = async (f, v) => { const r = await api('POST', '/admin/versi
 FORMS.agentOwnership = async (f, v) => { await api('POST', '/admin/agents/' + f.dataset.id + '/ownership', { evidence: v.evidence }); await after('Ownership verified.'); };
 
 // ---------- admin ----------
-const ADMIN_TABS = [['queue', 'Queue and quality'], ['people', 'People'], ['assessments', 'Assessments'], ['tasks', 'Expert work'], ['clients', 'Clients'], ['payments', 'Payments'], ['audit', 'Audit log']];
+const ADMIN_TABS = [['queue', 'Queue and quality'], ['people', 'People'], ['assessments', 'Assessments'], ['tasks', 'Expert work'], ['work', 'Business work'], ['clients', 'Audits and pilots'], ['payments', 'Payments'], ['audit', 'Audit log']];
 VIEWS.admin = async (sub) => {
   const cur = ADMIN_TABS.find((t) => t[0] === sub) ? sub : 'queue';
   const nav = '<div class="subnav">' + ADMIN_TABS.map((t) => '<a href="#admin/' + t[0] + '" aria-current="' + (t[0] === cur) + '">' + esc(t[1]) + '</a>').join('') + '</div>';
@@ -794,7 +770,8 @@ function claimSlip(c) {
   const head = '<div class="slip-h"><div><h3>' + esc(t.title) + ' <span class="muted code" style="font-size:14px">' + esc(t.code) + '</span></h3><p>' + money(c.pay_cents, 'USD') + '. Claimed ' + fmtTime(c.claimed_at) + (live ? '. Due ' + fmtTime(c.due_at) + ' (' + timeLeft(c.due_at) + ')' : '') + '</p></div>' + tStamp(c.status) + '</div>';
   let body = claimTimeline(c);
   if (live) {
-    const last = sub && sub.review ? '<div class="notice" style="margin-bottom:12px"><b>Feedback on version ' + esc(sub.version) + ':</b> ' + esc(sub.review.feedback) + '</div>' : '';
+    const last = c.revision_round && c.revision_note ? '<div class="notice" style="margin-bottom:12px"><b>Revision ' + esc(c.revision_round) + ' of 2, asked by the client:</b> <span style="white-space:pre-wrap">' + esc(c.revision_note) + '</span><br>Your pay stays held until the client accepts; if the revision is not handed in on time, the task goes back to the pool and the pay is cancelled.</div>'
+      : sub && sub.review ? '<div class="notice" style="margin-bottom:12px"><b>Feedback on version ' + esc(sub.version) + ':</b> ' + esc(sub.review.feedback) + '</div>' : '';
     body += last + '<details' + (sub ? '' : ' open') + '><summary>The task</summary>' + taskFacts(t) + taskBrief(t, false) + '</details>' +
       (t.starter ? '<p><button class="btn sm" data-act="download" data-kind="starter" data-id="' + esc(t.id) + '">Download ' + esc(t.starter.name) + '</button> <span class="muted" style="font-size:14px">' + kbytes(t.starter.size) + ', the input for this task</span></p>' : '') +
       '<form data-form="submitTask" data-id="' + esc(c.id) + '"><h3>' + (sub ? 'Hand in the new version' : 'Hand in your work') + '</h3>' +
@@ -808,7 +785,7 @@ function claimSlip(c) {
     if (sub) body += '<section><p>Version ' + esc(sub.version) + ', ' + esc(sub.file_name) + ' (' + kbytes(sub.size_bytes) + '), submitted ' + fmtTime(sub.submitted_at) + '.</p>' + checksHtml(sub.checks, 'File checks') + storedReading(sub, t, false) + overridesHtml(sub.overrides, t) +
       (sub.review ? '<div class="notice"><b>' + (sub.review.decision === 'accepted' ? 'Accepted, score ' + esc(sub.review.score) + ' of 5' : sub.review.decision === 'rejected' ? 'Not accepted' : 'Changes asked') + ':</b> ' + esc(sub.review.feedback) + '</div>' : c.status === 'submitted' ? '<p class="muted">Cupel is reviewing it. You will see the decision and feedback here.</p>' : '') + '</section>';
     if (c.end_note) body += '<p class="muted">' + esc(c.end_note) + '.</p>';
-    if (c.earning) body += '<p>' + (c.earning.payout_status === 'paid' ? 'Paid ' + fmtDate(c.earning.paid_at) + '.' : c.earning.payout_status === 'requested' ? 'In your requested payout.' : money(c.earning.amount_cents, 'USD') + ' added to your balance.') + '</p>';
+    if (c.earning) body += '<p>' + (c.earning.status === 'held' ? money(c.earning.amount_cents, 'USD') + ' held until the client accepts' + (c.earning.held_until ? ' (by ' + fmtDate(c.earning.held_until) + ' at the latest)' : '') + '.' : c.earning.status === 'cancelled' ? 'Pay cancelled: the revision was not handed in on time.' : c.earning.payout_status === 'paid' ? 'Paid ' + fmtDate(c.earning.paid_at) + '.' : c.earning.payout_status === 'requested' ? 'In your requested payout.' : money(c.earning.amount_cents, 'USD') + ' added to your balance.') + '</p>';
   }
   return '<div class="slip ' + tCls(c.status) + '">' + head + body + '</div>';
 }
@@ -834,7 +811,7 @@ VIEWS.tasks = async () => {
   const holding = mine.claims.some((c) => c.status === 'active' || c.status === 'changes');
   const lock = !hasPassport ? '<div class="notice" style="margin-bottom:16px"><b>Expert work is for passport holders.</b> Cupel verifies people before they work: pass an assessment in your field to take on tasks. <a href="#expert">Choose an assessment</a>. You can read the open tasks below.</div>' : '';
   const stats = hasPassport || mine.claims.length ? '<h2>Your record</h2><dl class="facts"><div><dt>Accepted</dt><dd class="num">' + esc(s.accepted || 0) + '</dd></div><div><dt>Average score</dt><dd class="num">' + (s.avg_score ? esc(s.avg_score) + ' of 5' : 'No score yet') + '</dd></div>' +
-    '<div><dt>Balance</dt><dd class="num">' + money(s.available_cents || 0, 'USD') + '</dd></div><div><dt>Earned in total</dt><dd class="num">' + money(s.earned_cents || 0, 'USD') + '</dd></div></dl>' : '';
+    '<div><dt>Balance</dt><dd class="num">' + money(s.available_cents || 0, 'USD') + '</dd></div>' + (s.held_cents ? '<div><dt>Held until clients accept</dt><dd class="num">' + money(s.held_cents, 'USD') + '</dd></div>' : '') + '<div><dt>Earned in total</dt><dd class="num">' + money(s.earned_cents || 0, 'USD') + '</dd></div></dl>' : '';
   const terms = hasPassport && !pool.terms_accepted ? termsHtml() : '';
   const yours = liveClaims.length ? '<h2>Your task</h2>' + liveClaims.map(claimSlip).join('') : '';
   const card = (t) => {
@@ -912,6 +889,7 @@ ADMIN.tasks = async () => {
     '<p class="muted" style="font-size:14px">Automatic reading before submission: ' + (b.ai_first_look ? '<b>on</b> (Anthropic). Workers can run it up to 10 times per task.' : '<b>off</b>. Add ANTHROPIC_API_KEY to the site\'s environment variables in Netlify (scope: Functions) and redeploy to switch it on.') + '</p>';
   const reviews = '<h2>Waiting for your review</h2>' + (b.reviews.length ? b.reviews.map((r) => '<div class="slip st-wait"><div class="slip-h"><div><h3>' + esc(r.task.title) + ' <span class="muted code" style="font-size:14px">' + esc(r.task.code) + '</span></h3><p>' + esc(r.worker.name) + ' (' + esc(r.worker.email || '') + ')' + (r.worker.passports.length ? ', ' + r.worker.passports.map(verifyLink).join(', ') : '') + '. Version ' + esc(r.version) + ', ' + kbytes(r.size_bytes) + ', submitted ' + fmtTime(r.submitted_at) + '. ' + esc(r.worker.accepted_before) + ' accepted before. Pay ' + money(r.task.pay_cents, 'USD') + '.</p></div>' + tStamp('in_review') + '</div>' +
       (r.note ? '<div class="notice"><b>Worker\'s note:</b> ' + esc(r.note) + '</div>' : '') + overridesHtml(r.overrides, r.task) +
+      (r.revision_round ? '<div class="notice"><b>Revision ' + esc(r.revision_round) + ' of 2.</b> ' + esc(r.revision_note || '') + '</div>' : '') +
       (r.earlier.length ? '<p class="muted" style="font-size:14px">Earlier: ' + r.earlier.map((e) => 'v' + esc(e.version) + ' ' + esc(e.decision) + ' (' + esc(e.feedback) + ')').join('; ') + '</p>' : '') +
       '<p><button class="btn sm" data-act="download" data-kind="submission" data-id="' + esc(r.submission_id) + '">Download ' + esc(r.file_name) + '</button></p>' +
       '<details><summary>' + r.manifest.length + ' files in the zip</summary><ul style="font-size:14px">' + r.manifest.slice(0, 80).map((m) => '<li><span class="code">' + esc(m.path) + '</span> ' + kbytes(m.size) + '</li>').join('') + '</ul></details>' +
@@ -920,6 +898,7 @@ ADMIN.tasks = async () => {
       '<form data-form="taskReview" data-id="' + esc(r.submission_id) + '"><h3>Your decision</h3><div class="grid"><label class="fld">Decision<select name="decision">' + opt('accepted', 'Accept and pay ' + money(r.task.pay_cents, 'USD')) + opt('changes', 'Ask for changes (72 more hours)') + opt('rejected', 'Do not accept') + '</select></label>' +
       '<label class="fld">Score if accepted<select name="score">' + opt('', 'Choose') + [5, 4, 3, 2, 1].map((n) => opt(n, n + (n === 5 ? ' excellent' : n === 3 ? ' acceptable' : n === 1 ? ' barely' : ''), r.ai && r.ai.suggested_score === n)).join('') + '</select></label>' +
       '<label class="fld wide">Feedback the worker will read<textarea name="feedback" required minlength="5" placeholder="Per requirement: what was good, what to fix, and why"></textarea></label>' +
+      (r.client_work ? '<label class="fld wide">QA note for the business (they read it with the delivery; required to accept)<textarea name="client_note" minlength="20" placeholder="What was checked and how: which requirements, which tests ran, anything the business should know"></textarea></label>' : '') +
       '<label class="check wide"><input type="checkbox" name="reopen" checked> If not accepted, put the task back in the pool for someone else</label></div><p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit" data-confirm="Record this decision? The worker sees it at once.">Record decision</button></div></form></div>').join('') : empty('Nothing to review.'));
   const pays = b.payouts.filter((p) => p.status === 'requested');
   const payouts = '<h2>Payouts to send</h2><p class="muted">Send the money yourself by PayPal or M-PESA, then record the transaction code here. Cupel never moves money.</p>' + (pays.length ? pays.map((p) => '<div class="slip st-act"><div class="slip-h"><div><h3>' + money(p.amount_cents, 'USD') + ' to ' + esc(p.worker) + '</h3><p>' + (p.method === 'mpesa' ? 'M-PESA number <b class="code">' + esc(p.destination) + '</b>' : 'PayPal <b>' + esc(p.destination) + '</b>') + '. Requested ' + fmtTime(p.requested_at) + '. For ' + p.tasks.map(esc).join(', ') + '.</p></div></div>' +
@@ -985,7 +964,7 @@ FORMS.taskTakeBack = async (f, v) => { await api('POST', '/admin/tasks/claims/' 
 FORMS.taskSettings = async (f, v) => { await api('POST', '/admin/tasks/settings', { monthly_budget_cents: dollarsToCents(v.budget), min_payout_cents: dollarsToCents(v.min) }); await after('Settings saved.'); };
 FORMS.taskReview = async (f, v) => {
   if (v.decision === 'accepted' && !v.score) throw new Error('Choose a score from 1 to 5 to accept.');
-  await api('POST', '/admin/tasks/submissions/' + f.dataset.id + '/review', { decision: v.decision, score: v.score ? Number(v.score) : null, feedback: v.feedback, reopen: v.reopen === 'on' });
+  await api('POST', '/admin/tasks/submissions/' + f.dataset.id + '/review', { decision: v.decision, score: v.score ? Number(v.score) : null, feedback: v.feedback, reopen: v.reopen === 'on', client_note: v.client_note || null });
   await after('Decision recorded.');
 };
 FORMS.taskPaid = async (f, v) => { await api('POST', '/admin/tasks/payouts/' + f.dataset.id + '/paid', { reference: v.reference.trim() }); await after('Payout recorded as paid.'); };
@@ -996,7 +975,9 @@ ADMIN.queue = async () => {
   const qrows = [['Applicants without an assessment', q.applicants, '#admin/people'], ['Submissions needing reviewers', q.needs_reviewers, '#admin/assessments'], ['Assessments ready for a decision', q.awaiting_decision, '#admin/assessments'],
     ['Passes without a passport', q.needs_passport, '#admin/assessments'], ['Project requests to quote', q.projects_requested, '#admin/clients'], ['Deliverables waiting on clients', q.deliverables_waiting, '#admin/clients'],
     ['Payments to match to invoices', q.unmatched_payments, '#admin/payments'], ['Agents in evaluation', q.agents_pending, '#agents'],
-    ['Expert work to review', q.task_reviews, '#admin/tasks'], ['Task payouts to send', q.task_payouts, '#admin/tasks']];
+    ['Expert work to review', q.task_reviews, '#admin/tasks'], ['Task payouts to send', q.task_payouts, '#admin/tasks'],
+    ['Business requests to review', (q.work || {}).to_review, '#admin/work'], ['Business revision requests', (q.work || {}).revisions, '#admin/work'],
+    ['Business payments reported', (q.work || {}).payments_reported, '#admin/payments'], ['Paid items unclaimed for 7 days', (q.work || {}).unclaimed_7d, '#admin/work'], ['Refunds owed to businesses', (q.work || {}).refunds_owed, '#admin/work']];
   const n = (x) => (x === null || x === undefined ? 'No data yet' : esc(x));
   const mrows = [['Assessments decided', n(m.assessments_decided)], ['Pass rate', pct(m.pass_rate)], ['Share needing adjudication', pct(m.adjudication_rate)], ['Median hours, submission to decision', n(m.median_hours_submission_to_decision)],
     ['Reviews submitted', n(m.reviews_submitted)], ['Active passports', n(m.passports_active)], ['Passports expiring in 30 days', n(m.passports_expiring_30d)], ['Deliverables decided by clients', n(m.deliverables_decided)],
@@ -1118,6 +1099,353 @@ ADMIN.audit = async () => {
 };
 
 // ---------- start ----------
+// ---------- business work (2.3): post work, follow it through Cupel's lifecycle, pay, receive and accept deliveries ----------
+// The lifecycle itself lives in the database (docs/v23-lifecycle.md); these screens show where each order and item is,
+// who acts next and by when, and offer only the actions the person may take now.
+const W_STATE = { draft: ['Draft', 'off'], requested: ['With Cupel for review', 'wait'], returned: ['Returned to you', 'act'], quoted: ['Quote ready', 'act'],
+  awaiting_payment: ['Awaiting payment', 'act'], active: ['In progress', 'info'], accepted: ['Complete', 'ok'], closed: ['Closed', 'off'] };
+const I_STATE = { priced: ['In the quote', 'off'], open: ['Waiting for a verified expert', 'wait'], in_progress: ['Expert working', 'info'], in_qa: ['In Cupel QA', 'wait'],
+  delivered: ['Delivered: your review', 'act'], revision: ['Revision requested', 'wait'], accepted: ['Accepted', 'ok'], cancelled: ['Cancelled', 'off'] };
+const ACTOR = { business: 'Your team', cupel: 'Cupel', expert: 'Verified expert', system: 'Cupel system' };
+const wStamp = (map, s) => { const x = map[s] || [String(s || ''), 'off']; return '<span class="stamp ' + x[1] + '">' + esc(x[0]) + '</span>'; };
+const wCls = (map, s) => ({ ok: 'st-ok', act: 'st-act', wait: 'st-wait', info: 'st-info' }[(map[s] || [])[1]] || '');
+const kindName = (k) => (k === 'task' ? 'Task' : k === 'project' ? 'Managed project' : k === 'audit' ? 'Task audit' : 'Pilot');
+const dayText = (d) => (d ? fmtDate(d + 'T12:00:00') : '');
+function workStepper(o) {
+  const at = { draft: 0, returned: 0, requested: 1, quoted: 2, awaiting_payment: 3, active: 4, accepted: 6 }[o.status];
+  if (at === undefined) return '';
+  return '<ol class="pfbar">' + ['Draft', 'Cupel review', 'Quote', 'Payment', 'In progress', 'Complete'].map((x, i) => '<li class="' + (i < at ? 'done' : i === at ? 'cur' : '') + '"><span>' + (i + 1) + '</span>' + esc(x) + '</li>').join('') + '</ol>';
+}
+function openClaim(o) { return o.invoice && (o.invoice.claims || []).find((c) => c.status === 'open'); }
+// what happens next, who acts and by when
+function workNext(o, owner) {
+  const q = o.quote; const inv = o.invoice;
+  switch (o.status) {
+    case 'draft': return 'Finish the request and send it to Cupel. Nothing reaches experts until you have accepted a quote and paid.';
+    case 'returned': return 'Cupel asked for changes (below). Edit the request and send it again.';
+    case 'requested': return 'Cupel is checking the request against the written standard and pricing it. Cupel replies within one working day' + (o.submitted_at ? ' (sent ' + fmtTime(o.submitted_at) + ').' : '.');
+    case 'quoted': return q && q.expired ? 'The quote expired on ' + dayText(q.valid_until) + '. Decline it with a note and Cupel will send a new one.'
+      : (owner ? 'Accept the fixed price to receive the invoice, or decline it with a reason.' : 'An owner of the business accepts or declines the quote.') + (q ? ' Valid until ' + dayText(q.valid_until) + '.' : '');
+    case 'awaiting_payment': return openClaim(o) ? 'You reported the payment (' + esc(openClaim(o).reference) + '). Cupel checks it with PayPal, and the work starts as soon as it is confirmed.'
+      : 'Pay invoice ' + esc(inv ? inv.number : '') + ' to start. The work goes to verified experts the moment the payment is confirmed.';
+    case 'active': { const d = o.items.filter((i) => i.state === 'delivered').length;
+      return d ? d + (d === 1 ? ' delivery is' : ' deliveries are') + ' waiting for your review. Accept, or ask for a revision against the requirements, within 7 days; after that a delivery is accepted automatically.'
+        : 'Verified experts are working on it. Every piece passes Cupel QA before you see it.'; }
+    case 'accepted': return 'Complete. Download the deliveries within 90 days; the record stays.';
+    case 'closed': return esc(o.closed_reason || 'Closed.');
+  }
+  return '';
+}
+function needsYou(o, owner) {
+  if (o.status === 'returned' || o.status === 'draft') return true;
+  if (owner && o.status === 'quoted' && o.quote && !o.quote.expired) return true;
+  if (owner && o.status === 'awaiting_payment' && !openClaim(o)) return true;
+  return o.status === 'active' && o.items.some((i) => i.state === 'delivered');
+}
+// tells Cupel by email (Netlify form "work-order"); best effort, never blocks the person
+function notifyCupel(event, org, o) {
+  try {
+    const body = new URLSearchParams({ 'form-name': 'work-order', event, business: org || '', title: (o && o.title) || '', order: o && o.id ? String(o.id).slice(0, 8) : '', link: location.origin + '/app#admin/work' });
+    fetch('/', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString(), keepalive: true }).catch(() => {});
+  } catch (e) { /* the request is recorded either way; the email is a courtesy */ }
+}
+
+function businessWelcome() {
+  return '<div class="wrap"><div class="hero"><div><p class="eyebrow">Cupel for businesses</p><h1>Expert work, delivered to a written standard.</h1>' +
+    '<p>Describe the outcome. Cupel checks the request, prices it, and verified experts do the work. Every piece passes Cupel QA before you see it, and you accept it against the requirements you wrote. You pay Cupel once, up front; nothing is billed by the hour.</p></div>' +
+    '<ol class="howsteps"><li><b>Write it</b>A task in benchmark form, or a project brief.</li><li><b>Cupel review</b>Checked against the standard, priced within a working day.</li><li><b>Pay once</b>A fixed quote: expert pay plus Cupel\'s fee, shown line by line.</li><li><b>Verified experts</b>Only passport holders in the field take it on.</li><li><b>QA, then you</b>Cupel reviews it; you accept or ask for a revision.</li></ol></div>' +
+    '<div class="slip st-info" style="max-width:760px"><h2 style="margin-top:0">Open a business account</h2><form data-form="createBusiness"><div class="grid">' +
+    '<label class="fld">Business name<input type="text" name="name" required maxlength="200"></label><label class="fld">Website<input type="text" name="website" maxlength="300" placeholder="example.com"></label>' +
+    '<label class="fld">Country<input type="text" name="country" required maxlength="60"></label><label class="fld">Email for invoices<input type="email" name="billing_email" required maxlength="200"></label>' +
+    '<label class="fld wide">What you do, in a line or two (optional)<textarea name="about" maxlength="1000"></textarea></label></div>' +
+    '<p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit">Open the account</button><span class="muted" style="font-size:14px">You become its owner and can add colleagues.</span></div></form></div></div>';
+}
+FORMS.createBusiness = async (f, v) => {
+  const r = await api('POST', '/business', { name: v.name, website: v.website || null, country: v.country, billing_email: v.billing_email, about: v.about || null });
+  notifyCupel('New business account', v.name, null);
+  location.hash = '#client/' + r.org_id; await after('Business account opened. Post your first piece of work.');
+};
+FORMS.businessProfile = async (f, v) => { await api('PUT', '/business/' + f.dataset.org + '/profile', { website: v.website || null, country: v.country, billing_email: v.billing_email, about: v.about || null }); await after('Business details saved.'); };
+
+// the request form: a task in benchmark form, or a project brief
+function workForm(kind, o, doms) {
+  const s = (o && o.spec) || {}; const x = o || { confidential: true };
+  const part = (n, title, hint) => '<h3 class="fpart"><span>' + n + '</span>' + esc(title) + (hint ? ' <small>' + esc(hint) + '</small>' : '') + '</h3>';
+  const common = '<div class="grid"><label class="fld wide">Title<input type="text" name="title" required minlength="5" maxlength="160" value="' + esc(x.title || '') + '" placeholder="' + (kind === 'task' ? 'For example: Fix ISO date parsing in our ingest script' : 'For example: Build 50 SQL evaluation tasks') + '"></label>' +
+    '<label class="fld wide">One-line summary<input type="text" name="summary" required minlength="10" maxlength="400" value="' + esc(s.summary || '') + '"></label>' +
+    '<label class="fld">Field<select name="domain_id">' + doms.map((d) => opt(d.id, d.name, d.id === x.domain_id)).join('') + '</select></label>' +
+    '<label class="fld">Wanted by (optional)<input type="date" name="wanted_by" value="' + esc(x.wanted_by || '') + '"></label>' +
+    '<label class="fld">Budget in dollars (optional)<input type="text" name="budget" value="' + (x.budget_cents ? x.budget_cents / 100 : '') + '" placeholder="Helps Cupel size it"></label>' +
+    '<label class="check wide"><input type="checkbox" name="confidential"' + (x.confidential !== false ? ' checked' : '') + '> Confidential: experts confirm confidentiality before starting and never see your business name</label></div>';
+  const body = kind === 'task'
+    ? part(1, 'Basics') + common +
+      part(2, 'Problem statement', 'what to build or solve') + '<label class="fld"><textarea class="tall" name="instructions" required minlength="20" aria-label="Problem statement">' + esc(s.instructions || '') + '</textarea></label>' +
+      part(3, 'Context', 'optional background') + '<label class="fld"><textarea name="context" aria-label="Context">' + esc(s.context || '') + '</textarea></label>' +
+      part(4, 'Requirements', 'one per line; numbered R1, R2 and checked before anything is submitted') + '<label class="fld"><textarea class="tall" name="requirements" required aria-label="Requirements" placeholder="parse() returns timezone-aware datetimes for +HH:MM and Z&#10;test_ingest.py covers at least five formats and passes">' + esc((s.requirements || []).map((r) => r.text || r).join('\n')) + '</textarea></label>' +
+      part(5, 'Examples and test cases', 'optional: inputs and expected outputs') + '<label class="fld"><textarea name="examples" aria-label="Examples" style="font-family:var(--mono,monospace)">' + esc(s.examples || '') + '</textarea></label>' +
+      part(6, 'Constraints', 'optional: versions, libraries, limits') + '<label class="fld"><textarea name="constraints" aria-label="Constraints">' + esc(s.constraints || '') + '</textarea></label>' +
+      part(7, 'What to hand in') + '<div class="grid"><label class="fld wide">Deliverable<textarea name="deliverable" required minlength="10">' + esc(s.deliverable || '') + '</textarea></label>' +
+      '<label class="fld">Files it must contain, one per line<textarea name="files" placeholder="ingest.py&#10;test_ingest.py">' + esc((s.required_files || []).join('\n')) + '</textarea></label></div>' +
+      part(8, 'Acceptance criteria', 'one per line, with a weight: criterion | 40') + '<label class="fld"><textarea name="criteria" required aria-label="Acceptance criteria" placeholder="All formats parse correctly | 70&#10;Readable tests | 30">' + esc((s.criteria || []).map((c) => c.criterion + (c.weight ? ' | ' + c.weight : '')).join('\n')) + '</textarea></label>'
+    : part(1, 'Basics') + common +
+      part(2, 'The outcome', 'what you need when it is done') + '<label class="fld"><textarea class="tall" name="outcome" required minlength="30" aria-label="Outcome">' + esc(s.outcome || '') + '</textarea></label>' +
+      part(3, 'Scope and volume', 'how much, which kinds, what is out of scope') + '<label class="fld"><textarea name="scope" required minlength="20" aria-label="Scope and volume">' + esc(s.scope || '') + '</textarea></label>' +
+      part(4, 'How you will judge it', 'one acceptance criterion per line') + '<label class="fld"><textarea name="acceptance" required minlength="20" aria-label="Acceptance">' + esc(s.acceptance || '') + '</textarea></label>' +
+      part(5, 'Milestones', 'optional') + '<label class="fld"><textarea name="milestones" aria-label="Milestones">' + esc(s.milestones || '') + '</textarea></label>' +
+      part(6, 'Context', 'optional background') + '<label class="fld"><textarea name="context" aria-label="Context">' + esc(s.context || '') + '</textarea></label>';
+  return '<form data-form="workOrder" data-kind="' + kind + '"' + (o ? ' data-id="' + esc(o.id) + '"' : '') + ' data-org="' + esc(o ? o.org_id : '') + '">' + body +
+    '<h3 class="fpart"><span>+</span>Input file <small>optional, up to 4 MB: data, a repository snapshot, examples</small></h3><label class="fld"><input type="file" name="attachment">' +
+    (o && o.attachment ? '<small>Now: ' + esc(o.attachment.name) + ' (' + kbytes(o.attachment.size) + ') <label class="check" style="display:inline-flex"><input type="checkbox" name="noattachment"> remove</label></small>' : '<small>Do not upload personal data you are not allowed to share.</small>') + '</label>' +
+    '<p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit" value="send">Save and send to Cupel</button><button class="btn" type="submit" value="draft">Save as draft</button></div></form>';
+}
+FORMS.workOrder = async (f, v, intent) => {
+  const kind = f.dataset.kind; const org = f.dataset.org || (S.bizOrg || '');
+  const spec = kind === 'task' ? { summary: v.summary, instructions: v.instructions, context: v.context, requirements: lines(v.requirements), examples: v.examples, constraints: v.constraints,
+    deliverable: v.deliverable, required_files: lines(v.files), criteria: lines(v.criteria) }
+    : { summary: v.summary, outcome: v.outcome, scope: v.scope, acceptance: v.acceptance, milestones: v.milestones, context: v.context };
+  const body = { kind, title: v.title, domain_id: v.domain_id, wanted_by: v.wanted_by || null, budget_cents: v.budget ? dollarsToCents(v.budget) : null, confidential: v.confidential === 'on', spec };
+  const file = f.querySelector('input[name=attachment]').files[0];
+  if (file && file.size > 4 * 1048576) throw new Error('The file is ' + kbytes(file.size) + '. The limit is 4 MB.');
+  const id = f.dataset.id ? (await api('PUT', '/business/orders/' + f.dataset.id, body)).id : (await api('POST', '/business/' + org + '/orders', body)).id;
+  if (file) await api('POST', '/business/orders/' + id + '/attachment', { file_name: file.name, data_b64: await readFileB64(file) });
+  else if (v.noattachment === 'on') await api('POST', '/business/orders/' + id + '/attachment', { remove: true });
+  if (intent === 'send') { await api('POST', '/business/orders/' + id + '/submit'); notifyCupel('Work sent for review', S.bizName || '', { id, title: v.title }); }
+  location.hash = '#order/' + id;
+  await after(intent === 'send' ? 'Sent to Cupel. Cupel replies within one working day.' : 'Draft saved.');
+};
+
+function orderCard(o, owner) {
+  const items = o.items || []; const doneN = items.filter((i) => i.state === 'accepted').length; const live = items.filter((i) => i.state !== 'cancelled').length;
+  return '<div class="slip ' + wCls(W_STATE, o.status) + '"><div class="slip-h"><div><h3><a href="#order/' + esc(o.id) + '">' + esc(o.title) + '</a></h3><p>' + esc(kindName(o.kind)) + ' · ' + esc(o.domain || '') + ' · started ' + fmtDate(o.created_at) +
+    (live ? ' · ' + doneN + ' of ' + live + ' item' + (live === 1 ? '' : 's') + ' accepted' : '') + (o.quote && o.status !== 'draft' ? ' · ' + money(o.quote.amount_cents, o.quote.currency) : '') + '</p></div>' + wStamp(W_STATE, o.status) + '</div>' +
+    '<p style="margin:4px 0 10px">' + workNext(o, owner) + '</p><a class="btn sm' + (needsYou(o, owner) ? ' seal' : '') + '" href="#order/' + esc(o.id) + '">' + (needsYou(o, owner) ? 'Open and act' : 'Open') + '</a></div>';
+}
+
+VIEWS.client = async (sub) => {
+  const [orgs, cat] = await Promise.all([api('GET', '/client'), catalog()]);
+  if (!orgs.length) return main(businessWelcome());
+  const org = orgs.find((o) => o.id === sub) || orgs[0]; const owner = org.my_role === 'owner'; const w = org.work || { orders: [] };
+  S.bizOrg = org.id; S.bizName = org.name;
+  const doms = (cat.domains || []).filter((d) => d.readiness !== 'configured');
+  const nav = orgs.length > 1 ? '<div class="subnav">' + orgs.map((o) => '<a href="#client/' + esc(o.id) + '" aria-current="' + (o.id === org.id) + '">' + esc(o.name) + '</a>').join('') + '</div>' : '';
+  const prof = w.profile;
+  const needs = w.orders.filter((o) => needsYou(o, owner));
+  const running = w.orders.filter((o) => !needs.includes(o) && ['requested', 'quoted', 'awaiting_payment', 'active'].includes(o.status));
+  const past = w.orders.filter((o) => ['accepted', 'closed'].includes(o.status));
+  const post = !prof ? '<div class="notice" style="margin-bottom:14px"><b>Add your business details to post work.</b> They go on your invoices.</div>' + profileForm(org, prof) :
+    '<h2>Post work</h2><div class="two-cta"><details' + (w.orders.length ? '' : ' open') + '><summary><b>A task</b>: one well-defined piece of work for one verified expert, written like a benchmark task</summary><div class="slip st-info">' + workForm('task', null, doms).replace('data-org=""', 'data-org="' + esc(org.id) + '"') + '</div></details>' +
+      '<details><summary><b>A managed project</b>: a larger outcome Cupel breaks into tasks and delivers end to end</summary><div class="slip st-info">' + workForm('project', null, doms).replace('data-org=""', 'data-org="' + esc(org.id) + '"') + '</div></details></div>';
+  const legacy = org.projects.length ? '<h2>Task audits and pilots</h2>' + org.projects.map((p) => projectSlip(p, owner, false)).join('') : '';
+  main('<div class="wrap">' + nav + '<div class="head"><div><h1>' + esc(org.name) + '</h1><p>' + stamp(org.my_role) + ' ' + org.members.length + ' member(s)' + (prof ? ' · ' + esc(prof.country) + (prof.website ? ' · ' + esc(prof.website.replace(/^https?:\/\//, '')) : '') : '') + '</p></div></div>' +
+    (needs.length ? '<h2>Needs you</h2>' + needs.map((o) => orderCard(o, owner)).join('') : '') +
+    (running.length ? '<h2>In progress</h2>' + running.map((o) => orderCard(o, owner)).join('') : '') +
+    (!w.orders.length ? '<div class="notice" style="margin-bottom:14px">How it works: you write the work, Cupel checks and prices it within a working day, you pay the fixed quote, verified experts do it, Cupel QA reviews every piece, and you accept it against your requirements (or ask for up to two revisions). Price = expert pay + Cupel\'s ' + esc(w.fee_pct) + '% fee, shown line by line.</div>' : '') +
+    post +
+    (past.length ? '<details><summary>Complete and closed (' + past.length + ')</summary>' + past.map((o) => orderCard(o, owner)).join('') + '</details>' : '') +
+    legacy + invoicesTable(org) + teamHtml(org, owner) + (owner && prof ? '<details><summary>Business details</summary>' + profileForm(org, prof) + '</details>' : '') +
+    '<details><summary>Request a task audit or a two-week pilot instead</summary><div class="slip st-info"><form data-form="requestProject" data-org="' + esc(org.id) + '"><div class="grid">' +
+    '<label class="fld">Title<input type="text" name="title" maxlength="200" required></label><label class="fld">Kind<select name="kind">' + opt('audit', 'Task audit') + opt('pilot', 'Two-week pilot') + '</select></label>' +
+    '<label class="fld wide">Brief<textarea name="brief" required minlength="30"></textarea></label></div><p class="err" role="alert"></p><div class="actions"><button class="btn" type="submit">Send request</button></div></form></div></details></div>');
+};
+function profileForm(org, p) {
+  p = p || {};
+  return '<div class="slip st-info" style="max-width:760px"><form data-form="businessProfile" data-org="' + esc(org.id) + '"><div class="grid"><label class="fld">Website<input type="text" name="website" value="' + esc(p.website || '') + '" maxlength="300"></label>' +
+    '<label class="fld">Country<input type="text" name="country" required value="' + esc(p.country || '') + '" maxlength="60"></label><label class="fld">Email for invoices<input type="email" name="billing_email" required value="' + esc(p.billing_email || '') + '"></label>' +
+    '<label class="fld wide">About<textarea name="about" maxlength="1000">' + esc(p.about || '') + '</textarea></label></div><p class="err" role="alert"></p><div class="actions"><button class="btn" type="submit">Save details</button></div></form></div>';
+}
+function invoicesTable(org) {
+  const titles = Object.fromEntries(org.projects.map((p) => [p.id, p.title]).concat(((org.work && org.work.orders) || []).map((o) => [o.id, o.title])));
+  if (!org.invoices.length) return '';
+  return '<h2>Invoices</h2><div class="tblwrap"><table class="tbl stack"><thead><tr><th>Invoice</th><th>For</th><th>Amount</th><th>Status</th><th>Issued</th><th></th></tr></thead><tbody>' +
+    org.invoices.map((i) => '<tr><td class="code" data-label="Invoice">' + esc(i.number) + '</td><td data-label="For">' + (titles[i.project_id] ? '<a href="#order/' + esc(i.project_id) + '">' + esc(titles[i.project_id]) + '</a>' : 'General') + '</td><td class="num" data-label="Amount">' + money(i.amount_cents, i.currency) + '</td><td data-label="Status">' + stamp(i.status) +
+      (i.payments.length ? '<div class="muted" style="font-size:13px">PayPal ' + esc(i.payments[0].provider_ref) + '</div>' : '') + claimLine(i) + '</td><td data-label="Issued">' + fmtDate(i.created_at) + '</td><td>' +
+      (i.status === 'issued' && !(i.claims || []).some((c) => c.status === 'open') ? payButton(i.number, i.currency, i.amount_cents, 'inv') : '') + '</td></tr>').join('') + '</tbody></table></div>' +
+    '<p class="muted" style="font-size:14.5px">An invoice shows as paid once Cupel has matched your payment with PayPal\'s records.</p>';
+}
+function payButton(number, currency, amount, where) {
+  return '<button class="btn sm seal" data-act="pay" data-box="pp-' + where + '-' + esc(number) + '" data-number="' + esc(number) + '" data-currency="' + esc(currency) + '" data-amount="' + esc(amount) + '">Pay</button><div id="pp-' + where + '-' + esc(number) + '" style="min-width:220px;margin-top:8px"></div>';
+}
+function teamHtml(org, owner) {
+  return '<h2>Team</h2><div class="tblwrap"><table class="tbl stack"><thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead><tbody>' + org.members.map((m) => '<tr><td data-label="Name">' + esc(m.full_name) + '</td><td data-label="Email">' + esc(m.email) + '</td><td data-label="Role">' + stamp(m.role) + '</td></tr>').join('') + '</tbody></table></div>' +
+    (owner ? '<form data-form="addMember" data-org="' + esc(org.id) + '" class="inline" style="max-width:720px"><label class="fld">Colleague\'s email<input type="email" name="email" required></label><label class="fld" style="flex:0 0 150px">Role<select name="role">' + opt('member', 'Member') + opt('owner', 'Owner') + '</select></label><button class="btn" type="submit">Add</button><p class="err" role="alert" style="flex-basis:100%"></p></form><p class="muted" style="font-size:14px">Members post work, follow it and accept deliveries. Owners also accept quotes, pay and cancel. A colleague needs a Cupel account first.</p>' : '');
+}
+
+// the spec as written by the business
+function specHtml(o) {
+  const s = o.spec || {}; const para = (t) => '<p style="white-space:pre-wrap">' + esc(t) + '</p>'; const sec = (t, b) => '<div class="tb-sec"><h4>' + esc(t) + '</h4>' + b + '</div>';
+  if (o.kind === 'task') {
+    const total = (s.criteria || []).reduce((n, c) => n + (Number(c.weight) || 0), 0) || 1;
+    return '<div class="brief">' + sec('Problem statement', para(s.instructions || '')) + (s.context ? sec('Context', para(s.context)) : '') +
+      sec('Requirements', '<ol class="reqs">' + (s.requirements || []).map((r) => '<li><span class="rid">' + esc(r.id) + '</span>' + esc(r.text) + '</li>').join('') + '</ol>') +
+      (s.examples ? sec('Examples and test cases', '<pre class="mat" tabindex="0">' + esc(s.examples) + '</pre>') : '') + (s.constraints ? sec('Constraints', para(s.constraints)) : '') +
+      sec('What to hand in', para(s.deliverable || '') + ((s.required_files || []).length ? '<p class="muted" style="font-size:14.5px">Files: ' + s.required_files.map((f) => '<span class="code">' + esc(f) + '</span>').join(', ') + '</p>' : '')) +
+      sec('Acceptance criteria', '<table class="tbl"><tbody>' + (s.criteria || []).map((c) => '<tr><td>' + esc(c.criterion) + '</td><td class="num">' + Math.round((Number(c.weight) || 0) * 100 / total) + '%</td></tr>').join('') + '</tbody></table>') + '</div>';
+  }
+  return '<div class="brief">' + sec('The outcome', para(s.outcome || '')) + sec('Scope and volume', para(s.scope || '')) + sec('How it will be judged', para(s.acceptance || '')) +
+    (s.milestones ? sec('Milestones', para(s.milestones)) : '') + (s.context ? sec('Context', para(s.context)) : '') + '</div>';
+}
+function quoteHtml(o, owner, forAdmin) {
+  const q = o.quote; if (!q) return '';
+  const feeLabel = 'Cupel QA and management (' + q.fee_pct + '%)';
+  const rows = (q.lines || []).map((l) => '<tr><td data-label="Item">' + esc(l.title) + ' <span class="muted code" style="font-size:13px">' + esc(l.code) + '</span></td><td class="num" data-label="Expert pay">' + money(l.pay_cents, q.currency) + '</td><td class="num" data-label="' + esc(feeLabel) + '">' + money(l.fee_cents, q.currency) + '</td><td class="num" data-label="Total"><b>' + money(l.pay_cents + l.fee_cents, q.currency) + '</b></td></tr>').join('');
+  const actions = !forAdmin && q.status === 'proposed' && o.status === 'quoted' ? (owner ?
+    '<div class="actions">' + (q.expired ? '' : '<button class="btn seal" data-act="workQuote" data-id="' + esc(q.id) + '" data-confirm="Accept this quote of ' + money(q.amount_cents, q.currency) + '? Cupel issues the invoice; the work starts when it is paid.">Accept and get the invoice</button>') + '</div>' +
+    '<form data-form="workQuoteDecline" data-id="' + esc(q.id) + '" class="inline" style="margin-top:8px"><label class="fld">Or decline, telling Cupel why<input type="text" name="reason" required minlength="5" maxlength="1000" placeholder="For example: we need it within a week"></label><button class="btn" type="submit">Decline</button><p class="err" role="alert" style="flex-basis:100%"></p></form>'
+    : '<p class="muted">An owner of the business accepts or declines the quote.</p>') : '';
+  return '<section><h3>Quote ' + stamp(q.status === 'proposed' ? (q.expired ? 'expired' : 'proposed') : q.status) + '</h3><p style="white-space:pre-wrap">' + esc(q.message) + '</p>' +
+    '<div class="tblwrap"><table class="tbl stack"><thead><tr><th>Item</th><th class="num">Expert pay</th><th class="num">' + esc(feeLabel) + '</th><th class="num">Total</th></tr></thead><tbody>' + rows +
+    '<tr><td data-label="Item"><b>Fixed price</b></td><td class="num" data-label="Expert pay">' + money(q.expert_cents, q.currency) + '</td><td class="num" data-label="' + esc(feeLabel) + '">' + money(q.fee_cents, q.currency) + '</td><td class="num" data-label="Total"><b>' + money(q.amount_cents, q.currency) + '</b></td></tr></tbody></table></div>' +
+    '<p class="muted" style="font-size:14px">Valid until ' + dayText(q.valid_until) + '. Includes Cupel QA on every piece and up to two revision rounds per item within the written requirements. Paid once, before work starts.</p>' + actions + '</section>';
+}
+const ITEM_STEPS = ['Published', 'Expert working', 'Cupel QA', 'Delivered', 'Accepted'];
+function itemTimeline(i) {
+  const at = { priced: -1, open: 0, in_progress: 1, in_qa: 2, delivered: 3, revision: 3, accepted: 5, cancelled: -1 }[i.state];
+  if (at < 0) return '';
+  return '<ol class="pfbar">' + ITEM_STEPS.map((x, n) => '<li class="' + (n < at ? 'done' : n === at ? 'cur' : '') + '"><span>' + (n + 1) + '</span>' + esc(x) + '</li>').join('') + '</ol>';
+}
+function itemCard(i, o, forAdmin) {
+  const d = (i.deliveries || [])[0]; const left = 2 - (i.rounds_used || 0);
+  let body = itemTimeline(i);
+  if (i.state === 'open') body += '<p class="muted">Published ' + fmtTime(i.published_at) + '. Only passport holders in this field can take it; one expert at a time.</p>';
+  if (i.state === 'in_progress') body += '<p>A verified expert' + (i.passport ? ' (passport ' + verifyLink(i.passport) + ')' : '') + ' is ' + (i.revising ? 'revising it' : 'working on it') + (i.due_at ? '; due ' + fmtTime(i.due_at) : '') + '.</p>';
+  if (i.state === 'in_qa') body += '<p>Handed in' + (i.passport ? ' by ' + verifyLink(i.passport) : '') + '. Cupel QA is reviewing it against every requirement before you see it.</p>';
+  if (i.state === 'cancelled') body += '<p>' + esc(i.cancel_reason || 'Cancelled') + '. Its price (' + money(i.line_cents, 'USD') + ') is refunded.</p>';
+  if (d) {
+    body += '<section><h3>' + (d.round ? 'Delivery after revision ' + esc(d.round) : 'Delivery') + ' <span class="muted" style="font-size:14px;font-weight:500">' + fmtTime(d.delivered_at) + (i.passport ? ' · by ' + verifyLink(i.passport) : '') + '</span></h3>' +
+      '<div class="notice"><b>Cupel QA:</b> ' + esc(d.qa_note) + '</div>' +
+      (d.file_available ? '<p><button class="btn sm" data-act="workDownload" data-kind="delivery" data-id="' + esc(d.id) + '">Download ' + esc(d.file_name) + '</button> <span class="muted" style="font-size:14px">' + kbytes(d.size_bytes) + '</span></p>' : '<p class="muted">The file was deleted 90 days after the work was decided.</p>') +
+      (d.status === 'accepted' ? '<p>' + (d.auto ? 'Accepted automatically when the 7-day review window ended (' + fmtDate(d.decided_at) + ').' : d.ruling ? '<b>Cupel\'s ruling on the revision request:</b> ' + esc(d.ruling) : 'Accepted ' + fmtDate(d.decided_at) + '.') + '</p>' : '') +
+      (d.status === 'revision_requested' ? '<p>You asked for a revision on ' + esc((d.revision_requirements || []).join(', ')) + ': "' + esc(d.revision_reason) + '". Cupel decides within one working day whether it goes back to the expert (72 hours) or is outside the written requirements.</p>' : '') +
+      (!forAdmin && d.status === 'delivered' ? '<p>Review it by <b>' + fmtTime(d.respond_by) + '</b>; after that it is accepted automatically.</p>' +
+        '<div class="actions"><button class="btn seal" data-act="workAccept" data-id="' + esc(d.id) + '" data-confirm="Accept this delivery? The expert is paid and the item is closed.">Accept the delivery</button></div>' +
+        (left > 0 ? '<details><summary>Ask for a revision (' + left + ' of 2 left)</summary><form data-form="workRevision" data-id="' + esc(d.id) + '"><p class="muted" style="font-size:14.5px">A revision is about the written requirements. Choose the ones the work does not meet and say exactly what fails; anything new is a new order.</p>' +
+          '<fieldset class="reqpick">' + (i.requirements || []).map((r) => '<label class="check"><input type="checkbox" name="r:' + esc(r.id) + '"> <b>' + esc(r.id) + '</b> ' + esc(r.text) + '</label>').join('') + '</fieldset>' +
+          '<label class="fld">What fails, and how you checked<textarea name="reason" required minlength="30" maxlength="4000"></textarea></label><p class="err" role="alert"></p><div class="actions"><button class="btn" type="submit" data-confirm="Send this revision request to Cupel?">Request a revision</button></div></form></details>'
+          : '<p class="muted">Both revision rounds are used. Accept it, or write to Cupel.</p>') : '') + '</section>';
+    if ((i.deliveries || []).length > 1) body += '<details><summary>Earlier deliveries (' + (i.deliveries.length - 1) + ')</summary>' + i.deliveries.slice(1).map((x) => '<p>' + fmtTime(x.delivered_at) + ': ' + esc(x.qa_note) + (x.revision_reason ? '<br><span class="muted">Revision asked on ' + esc((x.revision_requirements || []).join(', ')) + ': ' + esc(x.revision_reason) + '</span>' : '') + (x.file_available ? ' <button class="linkish" data-act="workDownload" data-kind="delivery" data-id="' + esc(x.id) + '">download</button>' : '') + '</p>').join('') + '</details>';
+  }
+  return '<div class="slip ' + wCls(I_STATE, i.state) + '"><div class="slip-h"><div><h3>' + esc(i.title) + ' <span class="muted code" style="font-size:14px">' + esc(i.code) + '</span></h3><p>' + money(i.line_cents, 'USD') + ' · ' + esc(i.hours_allowed) + ' hours for the expert' + (i.rounds_used ? ' · ' + i.rounds_used + ' revision(s) used' : '') + '</p></div>' + wStamp(I_STATE, i.state) + '</div>' + body + (forAdmin ? forAdmin(i) : '') + '</div>';
+}
+function eventsHtml(o, forAdmin) {
+  if (!(o.events || []).length) return '';
+  return '<details' + (forAdmin ? '' : ' open') + '><summary>What happened (' + o.events.length + ')</summary><ol class="evlog">' + o.events.map((e) => '<li><time>' + fmtTime(e.at) + '</time><b>' + esc(ACTOR[e.actor] || e.actor) + (e.task ? ' · ' + esc(e.task) : '') + '</b><span>' + esc(e.note) + '</span></li>').join('') + '</ol></details>';
+}
+
+VIEWS.order = async (id) => {
+  const [orgs, cat] = await Promise.all([api('GET', '/client'), catalog()]);
+  let org = null; let o = null;
+  for (const g of orgs) { const x = ((g.work && g.work.orders) || []).find((y) => y.id === id); if (x) { org = g; o = x; break; } }
+  if (!o) return main('<div class="wrap">' + empty('That work order was not found. <a href="#client">Back to Business</a>') + '</div>');
+  const owner = org.my_role === 'owner'; S.bizOrg = org.id; S.bizName = org.name;
+  const doms = (cat.domains || []).filter((d) => d.readiness !== 'configured');
+  let html = '<p><a href="#client/' + esc(org.id) + '">' + esc(org.name) + '</a></p><div class="head"><div><h1>' + esc(o.title) + '</h1><p>' + esc(kindName(o.kind)) + ' · ' + esc(o.domain || '') + (o.confidential ? ' · confidential' : '') +
+    (o.wanted_by ? ' · wanted by ' + dayText(o.wanted_by) : '') + (o.budget_cents ? ' · budget ' + money(o.budget_cents, 'USD') : '') + '</p></div>' + wStamp(W_STATE, o.status) + '</div>' + workStepper(o) +
+    '<div class="notice next" style="margin:10px 0 16px"><b>Next:</b> ' + workNext(o, owner) + '</div>';
+  if (o.status === 'returned' && o.cupel_note) html += '<div class="slip st-act"><h3 style="margin-top:0">Cupel asked for changes</h3><p style="white-space:pre-wrap">' + esc(o.cupel_note) + '</p></div>';
+  if (o.last_decline && o.status === 'requested') html += '<p class="muted">You declined the last quote: "' + esc(o.last_decline.reason) + '". Cupel is preparing a new one.</p>';
+  if (o.status === 'draft' || o.status === 'returned') {
+    html += '<div class="actions" style="margin-bottom:10px"><button class="btn seal" data-act="workSubmit" data-id="' + esc(o.id) + '">Send to Cupel</button></div>' +
+      '<details open><summary>Edit the request</summary><div class="slip st-info">' + workForm(o.kind, o, doms) + '</div></details>';
+  }
+  if (o.status === 'requested') html += '<div class="actions"><button class="btn quiet" data-act="workWithdraw" data-id="' + esc(o.id) + '" data-confirm="Take this back to edit it? Cupel stops reviewing it until you send it again.">Withdraw to edit</button></div>';
+  if (o.quote && ['quoted', 'awaiting_payment', 'active', 'accepted'].includes(o.status)) html += '<div class="slip">' + quoteHtml(o, owner, false) + '</div>';
+  if (o.invoice && o.status === 'awaiting_payment') {
+    const inv = o.invoice; const c = openClaim(o);
+    html += '<div class="slip st-act"><div class="slip-h"><div><h3>Invoice <span class="code">' + esc(inv.number) + '</span></h3><p>' + money(inv.amount_cents, inv.currency) + ', issued ' + fmtDate(inv.created_at) + '. Pay it by PayPal or card.</p></div>' + stamp(inv.status) + '</div>' +
+      (c ? '<p class="muted">Payment reported (' + esc(c.reference) + '): Cupel is checking it with PayPal.</p>' : owner ? payButton(inv.number, inv.currency, inv.amount_cents, 'order') : '<p class="muted">An owner of the business pays the invoice.</p>') +
+      ((inv.claims || []).find((x) => x.status === 'rejected') && !c ? '<p class="err">' + esc(inv.claims.find((x) => x.status === 'rejected').note.replace(/^.*Rejected: /, 'Not found: ')) + '</p>' : '') + '</div>';
+  }
+  if (o.invoice && o.invoice.status === 'paid' && o.status !== 'awaiting_payment') html += '<p class="muted">Invoice ' + esc(o.invoice.number) + ' paid' + (o.invoice.paid_ref ? ' (PayPal ' + esc(o.invoice.paid_ref) + ')' : '') + (o.activated_at ? '; work started ' + fmtTime(o.activated_at) : '') + '.</p>';
+  if ((o.items || []).length && o.status !== 'draft' && o.status !== 'returned') html += '<h2>Items</h2>' + o.items.map((i) => itemCard(i, o, null)).join('');
+  if (o.refund_owed_cents || (o.refunds || []).length) html += '<div class="notice">' + (o.refund_owed_cents ? money(o.refund_owed_cents, 'USD') + ' is owed back to you for cancelled items; Cupel refunds it through PayPal. ' : '') + (o.refunds || []).map((r) => money(r.amount_cents, 'USD') + ' refunded ' + fmtDate(r.recorded_at) + ' (' + esc(r.reference) + ')').join('; ') + '</div>';
+  if (o.status !== 'draft' && o.status !== 'returned') html += '<details><summary>The request as written</summary>' + specHtml(o) + '</details>';
+  if (o.attachment) html += '<p><button class="btn sm" data-act="workDownload" data-kind="brief" data-id="' + esc(o.id) + '">Download ' + esc(o.attachment.name) + '</button> <span class="muted" style="font-size:14px">the input file you attached</span></p>';
+  html += eventsHtml(o, false);
+  if (owner && ['draft', 'requested', 'returned', 'quoted', 'awaiting_payment'].includes(o.status)) html += '<details><summary>Cancel this work</summary><form data-form="workCancel" data-id="' + esc(o.id) + '" class="inline"><label class="fld">Reason<input type="text" name="reason" required minlength="5" maxlength="300"></label><button class="btn" type="submit" data-confirm="Cancel this work? Any unpaid invoice is voided.">Cancel the work</button><p class="err" role="alert" style="flex-basis:100%"></p></form></details>';
+  main('<div class="wrap">' + html + '</div>');
+};
+ACTS.workSubmit = async (d) => { await api('POST', '/business/orders/' + d.id + '/submit'); notifyCupel('Work sent for review', S.bizName, { id: d.id, title: document.querySelector('h1') ? document.querySelector('h1').textContent : '' }); await after('Sent to Cupel. Cupel replies within one working day.'); };
+ACTS.workWithdraw = async (d) => { await api('POST', '/business/orders/' + d.id + '/withdraw'); await after('Taken back. Edit it and send it again.'); };
+ACTS.workQuote = async (d) => { const r = await api('POST', '/business/quotes/' + d.id + '/decision', { accept: true }); notifyCupel('Quote accepted, invoice ' + r.invoice, S.bizName, null); await after('Quote accepted. Invoice ' + r.invoice + ' is ready to pay.'); };
+FORMS.workQuoteDecline = async (f, v) => { await api('POST', '/business/quotes/' + f.dataset.id + '/decision', { accept: false, reason: v.reason }); notifyCupel('Quote declined: ' + v.reason, S.bizName, null); await after('Declined. Cupel will reply.'); };
+FORMS.workCancel = async (f, v) => { await api('POST', '/business/orders/' + f.dataset.id + '/cancel', { reason: v.reason }); notifyCupel('Work cancelled: ' + v.reason, S.bizName, null); await after('Cancelled.'); };
+ACTS.workAccept = async (d) => { await api('POST', '/business/deliveries/' + d.id + '/decision', { accept: true }); await after('Delivery accepted. Thank you.'); };
+FORMS.workRevision = async (f, v) => {
+  const reqs = Object.keys(v).filter((k) => k.startsWith('r:')).map((k) => k.slice(2));
+  if (!reqs.length) throw new Error('Choose the requirement(s) the work does not meet.');
+  await api('POST', '/business/deliveries/' + f.dataset.id + '/decision', { accept: false, reason: v.reason, requirements: reqs });
+  notifyCupel('Revision requested on ' + reqs.join(', '), S.bizName, null);
+  await after('Revision requested. Cupel replies within one working day.');
+};
+ACTS.workDownload = async (d) => {
+  const f = await api('GET', '/business/files/' + d.kind + '/' + d.id);
+  const bin = atob(f.b64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: /\.zip$/i.test(f.file_name) ? 'application/zip' : 'application/octet-stream' }));
+  const a = document.createElement('a'); a.href = url; a.download = f.file_name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+};
+
+// ---------- the owner: business work ----------
+ADMIN.work = async () => {
+  const [w, b, cat] = await Promise.all([api('GET', '/admin/work'), api('GET', '/admin/tasks'), catalog()]);
+  const doms = (cat.domains || []).filter((d) => d.readiness !== 'configured'); const projects = b.projects || [];
+  const byId = Object.fromEntries(b.tasks.map((t) => [t.id, t])); const c = w.counts || {};
+  const facts = '<dl class="facts"><div><dt>Requests to review</dt><dd class="num">' + esc(c.to_review || 0) + '</dd></div><div><dt>Revision requests</dt><dd class="num">' + esc(c.revisions || 0) + '</dd></div>' +
+    '<div><dt>Awaiting payment</dt><dd class="num">' + esc(c.awaiting_payment || 0) + '</dd></div><div><dt>Payments reported</dt><dd class="num">' + (c.payments_reported ? '<a href="#admin/payments">' + esc(c.payments_reported) + '</a>' : '0') + '</dd></div>' +
+    '<div><dt>Unclaimed over 7 days</dt><dd class="num">' + esc(c.unclaimed_7d || 0) + '</dd></div><div><dt>Refunds owed</dt><dd class="num">' + esc(c.refunds_owed || 0) + '</dd></div></dl>' +
+    '<details><summary>Fee: ' + esc(w.fee_pct) + '% of expert pay</summary><form data-form="workFee" class="inline"><label class="fld">Cupel fee, percent of expert pay<input type="number" name="pct" min="0" max="100" value="' + esc(w.fee_pct) + '" required></label><button class="btn" type="submit">Save</button><p class="err" role="alert" style="flex-basis:100%"></p></form><p class="muted" style="font-size:14px">Applies to quotes sent from now on.</p></details>';
+  const head = (o) => '<div class="slip-h"><div><h3>' + esc(o.title) + ' <span class="muted" style="font-size:14px;font-weight:500">' + esc(kindName(o.kind)) + '</span></h3><p>' + esc(o.org) + (o.business ? ' (' + esc(o.business.country) + (o.business.website ? ', ' + esc(o.business.website.replace(/^https?:\/\//, '')) : '') + ', invoices to ' + esc(o.business.billing_email) + ')' : '') +
+    ' · ' + esc(o.domain || '') + (o.confidential ? ' · confidential' : '') + (o.wanted_by ? ' · wanted by ' + dayText(o.wanted_by) : '') + (o.budget_cents ? ' · budget ' + money(o.budget_cents, 'USD') : '') + (o.submitted_at ? ' · sent ' + fmtTime(o.submitted_at) : '') + '</p></div>' + wStamp(W_STATE, o.status) + '</div>';
+  const draftTask = (i) => { const t = byId[i.task_id]; return '<div class="slip"><div class="slip-h"><div><h3>' + esc(i.title) + ' <span class="muted code" style="font-size:14px">' + esc(i.code) + '</span></h3><p>Expert pay ' + money(i.pay_cents, 'USD') + ' + fee = ' + money(Math.round(i.pay_cents * (1 + w.fee_pct / 100)), 'USD') + ' · ' + esc(i.hours_allowed) + ' hours</p></div>' + tStamp('draft') + '</div>' +
+    (t ? '<details><summary>Edit the task the expert will see</summary>' + taskForm(t, doms, projects) + '</details>' : '') + '</div>'; };
+  const review = (o) => {
+    const drafts = (o.items || []).filter((i) => i.state === 'priced');
+    const total = drafts.reduce((n, i) => n + Math.round(i.pay_cents * (1 + w.fee_pct / 100)), 0);
+    return '<div class="slip st-wait">' + head(o) + '<details open><summary>The request as written</summary>' + specHtml(o) + '</details>' +
+      (o.attachment ? '<p><button class="btn sm" data-act="workDownload" data-kind="brief" data-id="' + esc(o.id) + '">Download ' + esc(o.attachment.name) + '</button></p>' : '') +
+      (o.last_decline ? '<div class="notice">The business declined the last quote: "' + esc(o.last_decline.reason) + '"</div>' : '') +
+      '<h3>1. Turn it into tasks</h3>' + drafts.map(draftTask).join('') + '<div class="actions"><button class="btn" data-act="workTask" data-id="' + esc(o.id) + '">' + (drafts.length ? 'Add another task from the request' : 'Create a draft task from the request') + '</button></div>' +
+      (drafts.length ? '<h3>2. Send the fixed quote</h3><form data-form="workQuoteSend" data-id="' + esc(o.id) + '"><p>' + drafts.length + ' item(s): expert pay ' + money(drafts.reduce((n, i) => n + i.pay_cents, 0), 'USD') + ' + ' + esc(w.fee_pct) + '% = <b>' + money(total, 'USD') + '</b></p>' +
+        '<div class="grid"><label class="fld wide">Message to the business<textarea name="message" required minlength="20" placeholder="What is included, how many experts, timing once paid, what is out of scope"></textarea></label><label class="fld">Valid for (days)<input type="number" name="days" min="1" max="60" value="14"></label></div>' +
+        '<p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit" data-confirm="Send a fixed quote of ' + money(total, 'USD') + '?">Send the quote</button></div></form>' : '') +
+      '<h3>Or</h3><form data-form="workReturn" data-id="' + esc(o.id) + '"><label class="fld">Return it with a question or the changes needed<textarea name="note" required minlength="10"></textarea></label><p class="err" role="alert"></p><div class="actions"><button class="btn" type="submit">Return to the business</button></div></form>' +
+      '<form data-form="workDecline" data-id="' + esc(o.id) + '" style="margin-top:8px"><label class="fld">Decline it, with the reason they will read<textarea name="reason" required minlength="10"></textarea></label><p class="err" role="alert"></p><div class="actions"><button class="btn quiet" type="submit" data-confirm="Decline this work? It closes.">Decline</button></div></form>' +
+      eventsHtml(o, true) + '</div>';
+  };
+  const adminItem = (o) => (i) => {
+    const d = (i.deliveries || [])[0]; const a = [];
+    if (i.holder) a.push('<p class="muted" style="font-size:14px">Held by <b>' + esc(i.holder.name) + '</b> (' + esc(TASK_STATE[i.holder.status] ? TASK_STATE[i.holder.status][0] : i.holder.status) + ').</p>');
+    if (d && d.status === 'revision_requested') a.push('<div class="slip st-act" style="margin-top:8px"><h3 style="margin-top:0">Revision request on ' + esc((d.revision_requirements || []).join(', ')) + '</h3><p>"' + esc(d.revision_reason) + '"</p>' +
+      '<form data-form="workRevisionHandle" data-id="' + esc(d.id) + '"><label class="fld">Note (to the expert if sent back; to the business if you rule on it)<textarea name="note"></textarea></label><p class="err" role="alert"></p>' +
+      '<div class="actions"><button class="btn seal" type="submit" value="send_back" data-confirm="Send this back to the same expert with 72 hours?">Send back to the expert (72 hours)</button><button class="btn" type="submit" value="rule" data-confirm="Rule that this asks for more than the written requirements? The delivery stands as accepted.">Outside the requirements: rule on it</button></div></form></div>');
+    if (o.status === 'active' && ['open', 'priced'].includes(i.state)) a.push('<details><summary>Cancel this item</summary><form data-form="workItemCancel" data-id="' + esc(i.task_id) + '" class="inline"><label class="fld">Reason the business will read<input type="text" name="reason" required minlength="10"></label><button class="btn quiet" type="submit" data-confirm="Cancel this item? Its price is owed back to the business.">Cancel item</button><p class="err" role="alert" style="flex-basis:100%"></p></form></details>');
+    return a.join('');
+  };
+  const running = (o) => '<div class="slip ' + wCls(W_STATE, o.status) + '">' + head(o) +
+    (o.status === 'quoted' ? quoteHtml(o, false, true) + '<div class="actions"><button class="btn quiet" data-act="workWithdrawQuote" data-id="' + esc(o.id) + '" data-confirm="Withdraw this quote to change it?">Withdraw the quote</button></div>' : '') +
+    (o.status === 'awaiting_payment' && o.invoice ? '<p>Invoice <b class="code">' + esc(o.invoice.number) + '</b> ' + money(o.invoice.amount_cents, 'USD') + ', issued ' + fmtDate(o.invoice.created_at) + (o.invoice.overdue ? ' <b class="err">unpaid for over 30 days</b>: void it under Payments to close the work' : '') + '. ' +
+      ((o.invoice.claims || []).some((x) => x.status === 'open') ? '<a href="#admin/payments">A payment is reported: check it in PayPal and confirm it under Payments.</a>' : 'No payment reported yet.') + '</p>' : '') +
+    (o.status === 'active' || o.status === 'accepted' ? (o.items || []).map((i) => itemCard(i, o, adminItem(o))).join('') : '') +
+    (o.refund_owed_cents ? '<form data-form="workRefund" data-id="' + esc(o.id) + '" class="inline"><label class="fld">Refund owed: ' + money(o.refund_owed_cents, 'USD') + '. Amount refunded in PayPal<input type="text" name="amount" value="' + (o.refund_owed_cents / 100) + '" required></label><label class="fld">PayPal refund ID<input type="text" name="reference" required minlength="4"></label><button class="btn seal" type="submit">Record the refund</button><p class="err" role="alert" style="flex-basis:100%"></p></form>' : '') +
+    '<details><summary>The request as written</summary>' + specHtml(o) + '</details>' + eventsHtml(o, true) + '</div>';
+  const by = (st) => w.orders.filter((o) => st.includes(o.status));
+  const revisionOrders = w.orders.filter((o) => (o.items || []).some((i) => i.state === 'revision'));
+  return '<div class="head"><div><h1>Business work</h1><p>Every request is checked against the written standard and turned into tasks before it is quoted. Nothing reaches experts until the business has paid; every piece passes your QA before the business sees it.</p></div></div>' + facts +
+    '<h2>Requests to review</h2>' + (by(['requested']).length ? by(['requested']).map(review).join('') : empty('No requests waiting.')) +
+    (revisionOrders.length ? '<h2>Revision requests</h2>' + revisionOrders.map(running).join('') : '') +
+    '<h2>In progress</h2>' + (by(['active']).filter((o) => !revisionOrders.includes(o)).length ? by(['active']).filter((o) => !revisionOrders.includes(o)).map(running).join('') : empty('Nothing in progress.')) +
+    '<h2>With the business</h2>' + (by(['quoted', 'awaiting_payment', 'returned']).length ? by(['quoted', 'awaiting_payment', 'returned']).map(running).join('') : empty('Nothing waiting on a business.')) +
+    (by(['accepted', 'closed']).length ? '<details><summary>Complete and closed (' + by(['accepted', 'closed']).length + ')</summary>' + by(['accepted', 'closed']).map(running).join('') + '</details>' : '');
+};
+ACTS.workTask = async (d) => { await api('POST', '/admin/work/' + d.id + '/task'); await after('Draft task created from the request. Edit it below, then send the quote.'); };
+FORMS.workQuoteSend = async (f, v) => { await api('POST', '/admin/work/' + f.dataset.id + '/quote', { message: v.message, valid_days: Number(v.days) || 14 }); await after('Quote sent to the business.'); };
+FORMS.workReturn = async (f, v) => { await api('POST', '/admin/work/' + f.dataset.id + '/return', { note: v.note }); await after('Returned to the business.'); };
+FORMS.workDecline = async (f, v) => { await api('POST', '/admin/work/' + f.dataset.id + '/decline', { reason: v.reason }); await after('Declined.'); };
+ACTS.workWithdrawQuote = async (d) => { await api('POST', '/admin/work/' + d.id + '/withdraw-quote'); await after('Quote withdrawn. Change the tasks and quote again.'); };
+FORMS.workItemCancel = async (f, v) => { await api('POST', '/admin/work/items/' + f.dataset.id + '/cancel', { reason: v.reason }); await after('Item cancelled; the refund is owed.'); };
+FORMS.workRefund = async (f, v) => { await api('POST', '/admin/work/' + f.dataset.id + '/refunds', { amount_cents: dollarsToCents(v.amount), reference: v.reference }); await after('Refund recorded.'); };
+FORMS.workRevisionHandle = async (f, v, intent) => { await api('POST', '/admin/work/deliveries/' + f.dataset.id + '/revision', { action: intent, note: v.note || '' }); await after(intent === 'rule' ? 'Ruling recorded; the delivery stands.' : 'Sent back to the expert.'); };
+FORMS.workFee = async (f, v) => { await api('POST', '/admin/work/settings', { fee_pct: Number(v.pct) }); await after('Fee saved.'); };
+
 async function boot() {
   $('#logoMark').innerHTML = CupelKit.hallmarks([{ shape: 'shield', text: 'C', label: 'Cupel' }], 30);
   S.session = store.get('cupel.session');

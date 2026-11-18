@@ -219,3 +219,15 @@ main#main{overflow-x:clip}
 @media (max-width:600px){.hero{padding:18px}.hero h1{font-size:24px}}
 [hidden]{display:none !important}
 .tag{display:inline-block;background:var(--seal);color:#fff;border-radius:4px;padding:0 7px;font:600 12px/1.8 var(--f);letter-spacing:.02em;margin-right:4px}
+
+/* 2.3 business work */
+.two-cta details{margin:0 0 10px}
+.two-cta summary{padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--sheet)}
+.two-cta details[open] summary{border-bottom-left-radius:0;border-bottom-right-radius:0}
+.evlog{list-style:none;padding:0;margin:8px 0;border-left:2px solid var(--line)}
+.evlog li{display:grid;grid-template-columns:180px 210px 1fr;gap:10px;padding:6px 0 6px 12px;font-size:14.5px;border-bottom:1px dashed var(--line)}
+.evlog time{color:var(--muted);font-variant-numeric:tabular-nums}
+.reqpick{border:0;padding:0;margin:6px 0 10px;display:grid;gap:6px}
+.notice.next{border-left-color:var(--seal)}
+@media (max-width:720px){.evlog li{grid-template-columns:1fr}}
+.slip > section:first-child{border-top:0;margin-top:0;padding-top:0}
