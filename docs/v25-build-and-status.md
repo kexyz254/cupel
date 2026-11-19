@@ -391,3 +391,20 @@ where they want to be paid (a PayPal link or an M-PESA number for now; Paystack 
   server/netlify-app.mjs (DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, CUPEL_FRONTIER_SECOND_MODEL), app/portal.js, app/common.js, build.py.
 - Tests: test/v292_test.mjs (38), test/v292_e2e.py (11); every earlier suite passes (the 2.9 browser test's review cost is now $0.52 with
   the stand-in DeepSeek call).
+
+## 2.9.3: every task is global (19 Nov 2026)
+
+- Six tasks with a local setting are replaced by global versions with the same traps and difficulty, every answer recomputed and
+  checked: S-0010 -> S-0022 (SLA deadlines under a contract at UTC+05:30, with a Sunday holiday followed by a listed Monday),
+  S-0013 -> S-0023 (bank transfers matched by payer IBAN, in euros), S-0016 -> S-0024 (a credit-union loan in dollars),
+  S-0017 -> S-0025 (a product description priced at $24.50), C-0002 -> C-0005 (international customers: phone numbers in E.164 from
+  national numbers and the record's country, creation times compared as moments), C-0003 -> C-0006 (a delivery courier in dollars).
+  tools/gen_v293_tasks.py and tools/v293/ (each module checks its answers by a second method or by hand); seed 0037.
+- Migration 0038 retires the six originals and links each to its replacement (paid_tasks.replaced_by). As in 2.5, nobody new can take
+  a retired task and work already started can finish. A replaced task still counts toward a starter passport, and a task and its
+  replacement are one family, counted once with the better score (app.starter_qualifying; starter_progress and the passport trigger).
+- finance-reasoning 2.1: case 10 converts euros to yen instead of shillings (seed 0039, tools/gen_v293_seed.mjs); work begun on 2.0
+  keeps 2.0. The generator refuses to write anything that is not global.
+- Tests: db/test/run_v293_tests.sql (5 checks, including a scan of every live task, hidden solution, assessment and brief); older suites
+  now use the replacements.
+- The only local references left on the site are who operates Cupel and M-PESA as a payout option for experts; neither is a task.
