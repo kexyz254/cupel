@@ -41,6 +41,14 @@ let sent = null;
 const real = makeAi({ apiKey: 'k', testModel: 'strong-m', fetchImpl: async (u, o) => { sent = JSON.parse(o.body); return { ok: true, status: 200, json: async () => ({ model: 'strong-m', content: [{ type: 'tool_use', name: 'record_check', input: tool }], usage: { input_tokens: 1, output_tokens: 2 } }) }; } });
 const rr = await real.checkTask({ kind: 'coding', statement: 'Implement median(nums) for a list of integers.', tests: 'assert median([1]) == 1' });
 check('the check uses the strong model with the forced record_check tool', sent.model === 'strong-m' && sent.tool_choice.name === 'record_check' && rr.verdict === 'fix_first' && rr.model === 'strong-m' && rr.usage.output_tokens === 2);
+// a model that refuses a forced tool choice (as the live strong model does): the call goes again with tool_choice auto, and is remembered
+const seen = [];
+const picky = makeAi({ apiKey: 'k', testModel: 'thinker', fetchImpl: async (u, o) => { const b = JSON.parse(o.body); seen.push(b.tool_choice.type);
+  if (b.tool_choice.type === 'tool') return { ok: false, status: 400, json: async () => ({ type: 'error', error: { type: 'invalid_request_error', message: 'tool_choice: type "tool" and "any" are not supported for this model.' } }) };
+  return { ok: true, status: 200, json: async () => ({ model: 'thinker', content: [{ type: 'thinking', thinking: '...' }, { type: 'tool_use', name: 'record_check', input: tool }] }) }; } });
+const r1 = await picky.checkTask({ kind: 'eval', statement: 'What is 2 + 2? The expected answer is 4.' });
+const r2 = await picky.gradeAssessment({ template: { title: 'T', code: 'x', version: '2.0', brief: { parts: [] }, rubric: [] }, key: { defects: [] }, answers: {} }).catch((e) => e);
+check('a model that refuses a forced tool call is asked again with tool_choice auto, and remembered for every later call', r1.verdict === 'fix_first' && seen[0] === 'tool' && seen[1] === 'auto' && seen.length >= 3 && seen.filter((x) => x === 'tool').length === 1, seen);
 
 // ---- through the API ----
 let calls = 0; let failNext = 0;
