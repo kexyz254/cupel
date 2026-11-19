@@ -94,14 +94,14 @@
       let r;
       try { r = await api('GET', '/check/' + id); } catch (e) { if (e.status === 404) return showError(e.message); poll = setTimeout(go, 6000); return; }
       if (r.state === 'done' && r.result) return showReport(r, o.example);
-      if (r.state === 'failed') return showError('The check could not be finished this time (the checking service was busy). What you pasted has been deleted. Try again in a few minutes.');
+      if (r.state === 'failed') return showError('The check could not be finished this time. What you pasted has been deleted; try again in a few minutes.', r.error);
       if (Date.now() - started > 9 * 60_000) return showError('This is taking longer than it should. Leave the page open, or come back to this link within 24 hours: ' + location.origin + '/check#r=' + id);
       const w = $('[data-wait]'); if (w && r.ahead) w.textContent = r.ahead + ' check' + (r.ahead === 1 ? ' is' : 's are') + ' ahead of yours. A careful check takes one to three minutes each.';
       poll = setTimeout(go, 4000);
     };
     go();
   }
-  function showError(m) { stopPolling(); $('#ckOut').innerHTML = '<div class="ck-msg"><p>' + esc(m) + '</p><button class="btn" type="button" data-act="again">Check an item</button></div>'; }
+  function showError(m, why) { stopPolling(); $('#ckOut').innerHTML = '<div class="ck-msg"><p>' + esc(m) + '</p>' + (why ? '<p class="muted small">Reason: ' + esc(why) + '</p>' : '') + '<button class="btn" type="button" data-act="again">Check an item</button></div>'; }
 
   // ----- the report -----
   function showReport(r, ex) {
