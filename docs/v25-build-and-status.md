@@ -250,4 +250,12 @@ and ends every report with the audit offer.
 - **Where it is linked.** The site header ("Free task check") and the audit section; reports end with the audit offer and a link to
   open a business account. CSP on /check allows only this site.
 
-Tests: DB 2.7 (3, new); Task Check API (32, new); browser 2.7 (17, new); every earlier suite green.
+- **Fix found while testing on the preview (affects 2.5.3 and 2.6 too).** The strong model (`claude-opus-5-5`) refuses a forced tool
+  call: the API answers 400 "tool_choice: type tool and any are not supported for this model". So every strong reading (2.5.3) and every
+  assessment grading (2.6) on the live site failed. All model calls now go through `toolCall`: on that 400 the same request goes again
+  with `tool_choice: auto` (the prompts already say to answer by calling the tool, and a reply without the call is read from JSON in the
+  text), and the model is remembered so later calls skip the refused try. A failed check now says why (migration 0025), and the owner
+  sees the last five reasons under Admin, Task Check. After this ships, assessments whose grading failed should be queued again
+  (Admin, Assessments, Grade now).
+
+Tests: DB 2.7 (3, new); Task Check API (35, new); browser 2.7 (17, new); every earlier suite green.
