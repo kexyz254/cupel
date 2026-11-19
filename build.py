@@ -139,8 +139,84 @@ def legal_pages():
             '<p>See also the <a href="/terms/business">business terms</a> and the <a href="/disputes">disputes process</a>. Experts accept the expert work terms in their <a href="/app#tasks">workspace</a>.</p>')
     (N / 'ai-policy.html').write_text(page('AI-use policy', 'How Cupel experts may use AI (not on assessments or starter tasks; declared on paid work), how Cupel checks, and how Cupel itself uses AI.', body))
 legal_pages()
+
+# ---- 2.9: frontier tasks: the public page (for AI companies and for experts) and the bundle template experts start from ----
+def frontier_page():
+    import html as _h
+    e = lambda t: _h.escape(str(t), quote=True)
+    briefs = json.loads((A / 'frontier_briefs.json').read_text())
+    names = {'ml': 'Machine learning', 'media': 'Media and signal processing', 'science': 'Experimental science', 'scicomp': 'Scientific computing',
+             'astronomy': 'Astronomy', 'astrophysics': 'Astrophysics', 'materials': 'Materials science', 'physics': 'Physics', 'chemistry': 'Chemistry',
+             'hardware': 'Hardware', 'software': 'Software', 'security': 'Security (defensive)'}
+    order = list(names)
+    groups = ''.join('<h3>' + e(names[d]) + '</h3><ul class="briefs">' + ''.join(
+        '<li><details><summary><b>' + e(b['title']) + '</b> <span class="code">' + e(b['code']) + '</span></summary>'
+        '<p><b>The problem.</b> ' + e(b['problem']) + '</p><p><b>What the agent builds.</b> ' + e(b['shape']) + '</p>'
+        '<p><b>What the verifier decides.</b> ' + e(b['answer']) + '</p><p><b>Why agents fail.</b> ' + e(b['why_hard']) + '</p>'
+        '<p class="lim"><b>Limits.</b> ' + e(b['limits']) + '</p></details></li>' for b in briefs if b['domain'] == d) + '</ul>' for d in order)
+    js = ("(function(){fetch('/api/frontier/stats').then(function(r){return r.json();}).then(function(s){"
+          "var set=function(id,v){var el=document.getElementById(id);if(el)el.textContent=v;};"
+          "set('nAcc',s.accepted||0);set('nTr',s.in_trials||0);set('nRun',s.trials_run||0);set('nBr',s.briefs||0);set('solver',s.solver||'');set('att',s.attempts||3);"
+          "}).catch(function(){});})();")
+    body = ('<h1>Frontier agent tasks</h1><p class="lede">Hard, verifiable tasks for evaluating and training frontier AI agents, built by specialists in '
+            'twelve domains and accepted only after the strongest model fails them.</p>'
+            '<div class="stats"><div><b id="nAcc">0</b><span>in the catalog</span></div><div><b id="nTr">0</b><span>in agent trials</span></div>'
+            '<div><b id="nRun">0</b><span>agent trials run</span></div><div><b id="nBr">36</b><span>open briefs</span></div></div>'
+            '<h2>For AI companies</h2>'
+            '<p>Every task is a complete bundle in the agent-task (Harbor) layout: an instruction, a public contract with worked examples, the agent\'s '
+            'container, a separate verifier with a hidden case bank that writes a reward of 1 or 0, a reference solution, and the evidence behind it. '
+            'Each one stands for real professional work, and its README says which.</p>'
+            '<ol class="steps"><li><b>Layout and safety checks.</b>Cupel checks the bundle on upload: required files, settings, an isolated verifier with no network, '
+            'no keys, no compiled programs, and nothing hidden in the agent\'s container.</li>'
+            '<li><b>Expert review by Claude.</b>The strong model reads the whole bundle: complete specification, sound and isolated verifier, credible solution and evidence, '
+            'originality, safety, expert level and real-world value.</li>'
+            '<li><b>Agent trials.</b>Agents attempt the task in its own container. A task is accepted only if no trial passes and <span id="solver">claude-fable-5-2</span> '
+            'fails at least <span id="att">3</span> of them.</li>'
+            '<li><b>Licensing.</b>Tasks are never published. License a set non-exclusively, or a task exclusively; you receive the full bundle, its version hash and the trial record.</li></ol>'
+            '<p>To see what is in the catalog or to commission tasks in your domain, write to <a href="mailto:hello@getcupel.com">hello@getcupel.com</a>.</p>'
+            '<h2>For experts</h2>'
+            '<p>Build a task from one of the briefs below, or from your own idea, and upload it as a zip in your <a href="/app#frontier">Cupel workspace</a>. '
+            'Start from the <a href="/frontier-bundle-template.zip">bundle template</a>: a tiny complete example of the layout. '
+            'Nothing is paid up front: when Cupel sells your task, you earn 60% of every sale, paid by PayPal or M-PESA like any Cupel earning.</p>'
+            '<p>Rules: original and unpublished work, synthetic or openly licensed data, nothing confidential from an employer or client, and safe: no weapons, '
+            'no offensive cyber work, no synthesis of hazardous or controlled substances, no biology.</p>'
+            '<h2>Candidate briefs</h2><p>Three in each domain. Each names the practitioner and the problem, what the agent builds, what the verifier decides, and where strong agents fail.</p>'
+            + groups)
+    css = ('body{margin:0;background:#EEF1F4;color:#16202C;font:17px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}'
+           'header{border-bottom:1px solid #CBD3DC;background:#F9FAFB}header div,main,footer{max-width:52rem;margin:0 auto;padding:16px 22px}'
+           'header a{color:#16202C;font-weight:800;text-decoration:none;font-size:20px}h1{font-size:36px;line-height:1.2;margin:26px 0 8px}'
+           'h2{font-size:23px;margin:34px 0 8px}h3{font-size:18px;margin:22px 0 6px}p{margin:0 0 10px}.lede{font-size:19px;color:#36414F}'
+           '.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:20px 0}.stats div{background:#F9FAFB;border:1px solid #CBD3DC;border-radius:8px;padding:12px}'
+           '.stats b{display:block;font-size:28px}.stats span{color:#5B6675;font-size:14.5px}'
+           'ol.steps{list-style:none;padding:0;margin:18px 0}ol.steps li{background:#F9FAFB;border:1px solid #CBD3DC;border-left:4px solid #8E1B3A;border-radius:8px;padding:14px 16px;margin:0 0 10px}'
+           'ol.steps b{display:block;margin-bottom:4px}ul.briefs{list-style:none;padding:0;margin:0}ul.briefs li{background:#F9FAFB;border:1px solid #CBD3DC;border-radius:8px;margin:0 0 8px;padding:10px 14px}'
+           'summary{cursor:pointer}.code{font:13px ui-monospace,Menlo,monospace;color:#5B6675}details p{margin:8px 0 0;font-size:15.5px}.lim{color:#5B6675}'
+           'a{color:#8E1B3A;font-weight:600}footer{color:#5B6675;font-size:14.5px;border-top:1px solid #CBD3DC;margin-top:30px}'
+           '@media(max-width:620px){.stats{grid-template-columns:repeat(2,1fr)}h1{font-size:29px}}')
+    html = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<title>Frontier agent tasks | Cupel</title><meta name="description" content="Hard, verifiable agent tasks in twelve domains, built by specialists and accepted only after the strongest model fails them.">'
+            '<style>' + css + '</style></head><body><header><div><a href="/">Cupel</a></div></header><main>' + body + '</main>'
+            '<footer><p><a href="/frontier-bundle-template.zip">Bundle template</a> · <a href="/ai-policy">AI-use policy</a> · <a href="/app#frontier">Your workspace</a></p>'
+            '<p>Cupel is operated by Peter Ndungu, Nairobi, Kenya.</p></footer><script>' + js + '</script></body></html>')
+    for leak in ['golden.json', 'data_b64', 'reviewer_notes']:
+        assert leak not in html, 'leak: ' + leak
+    (N / 'frontier.html').write_text(html)
+    h = "'sha256-%s'" % base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()
+    fcsp = ("default-src 'none'; script-src %s; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'") % h
+    # the bundle template: a tiny complete example of the layout, zipped with one top folder
+    tpl = json.loads((A / 'frontier_template.json').read_text())   # path -> text; the same files the tests check
+    with zipfile.ZipFile(N / 'frontier-bundle-template.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+        for path in sorted(tpl):
+            info = zipfile.ZipInfo('frontier-task/' + path, date_time=(2026, 11, 19, 0, 0, 0)); info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = (0o755 if path.endswith('.sh') else 0o644) << 16
+            z.writestr(info, tpl[path])
+    return fcsp
+fcsp = frontier_page()
+blocks.append(('/frontier', ["Content-Security-Policy: " + fcsp]))
+blocks.append(('/frontier.html', ["Content-Security-Policy: " + fcsp]))
+(N / '_headers').write_text('\n'.join(p + '\n' + '\n'.join('  ' + l for l in ls) for p, ls in blocks) + '\n')
 with zipfile.ZipFile(D / 'cupel-netlify-site.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-    for name in ['index.html', 'app.html', '_headers', 'robots.txt', '404.html', 'disputes.html', 'business-terms.html', 'terms/business.html', 'ai-policy.html', 'check.html', 'unsubscribe.html']:
+    for name in ['index.html', 'app.html', '_headers', 'robots.txt', '404.html', 'disputes.html', 'business-terms.html', 'terms/business.html', 'ai-policy.html', 'check.html', 'unsubscribe.html', 'frontier.html', 'frontier-bundle-template.zip']:
         z.write(N / name, 'cupel-site/' + name)
 print('netlify package', [p.name for p in N.iterdir()], len(scripts), '+', len(app_scripts), 'inline scripts hashed')
 

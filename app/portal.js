@@ -145,7 +145,7 @@ function parseHash() { const h = location.hash.replace(/^#/, ''); if (h.includes
 const isLead = (me) => !!(me && me.roles && me.roles.includes('lead'));
 function tabsFor(me) {
   const r = me.roles, admin = r.includes('admin'), rev = r.includes('reviewer');
-  const t = [['overview', 'Overview'], ['expert', 'Assessments'], ['tasks', 'Expert work', me.tasks && me.tasks.live ? me.tasks.live : 0]];
+  const t = [['overview', 'Overview'], ['expert', 'Assessments'], ['tasks', 'Expert work', me.tasks && me.tasks.live ? me.tasks.live : 0], ['frontier', 'Frontier tasks']];
   if (me.pods > 0) t.push(['projects', 'Projects']);
   if (rev || admin) t.push(['review', 'Reviews', me.reviews_pending]);
   t.push(['client', 'Business', me.business_actions || 0]);
@@ -823,7 +823,7 @@ FORMS.agentApprove = async (f, v) => { const r = await api('POST', '/admin/versi
 FORMS.agentOwnership = async (f, v) => { await api('POST', '/admin/agents/' + f.dataset.id + '/ownership', { evidence: v.evidence }); await after('Ownership verified.'); };
 
 // ---------- admin ----------
-const ADMIN_TABS = [['queue', 'Queue and quality'], ['people', 'People'], ['email', 'Email desk'], ['assessments', 'Assessments'], ['tasks', 'Expert work'], ['work', 'Business work'], ['clients', 'Audits and pilots'], ['checks', 'Task Check'], ['ai', 'AI'], ['payments', 'Payments'], ['audit', 'Audit log']];
+const ADMIN_TABS = [['queue', 'Queue and quality'], ['people', 'People'], ['email', 'Email desk'], ['assessments', 'Assessments'], ['tasks', 'Expert work'], ['work', 'Business work'], ['clients', 'Audits and pilots'], ['checks', 'Task Check'], ['frontier', 'Frontier tasks'], ['ai', 'AI'], ['payments', 'Payments'], ['audit', 'Audit log']];
 VIEWS.admin = async (sub) => {
   const cur = ADMIN_TABS.find((t) => t[0] === sub) ? sub : 'queue';
   const nav = '<div class="subnav">' + ADMIN_TABS.map((t) => '<a href="#admin/' + t[0] + '" aria-current="' + (t[0] === cur) + '">' + esc(t[1]) + '</a>').join('') + '</div>';
@@ -2199,6 +2199,212 @@ FORMS.workItemCancel = async (f, v) => { await api('POST', '/admin/work/items/' 
 FORMS.workRefund = async (f, v) => { await api('POST', '/admin/work/' + f.dataset.id + '/refunds', { amount_cents: dollarsToCents(v.amount), reference: v.reference }); await after('Refund recorded.'); };
 FORMS.workRevisionHandle = async (f, v, intent) => { await api('POST', '/admin/work/deliveries/' + f.dataset.id + '/revision', { action: intent, note: v.note || '' }); await after(intent === 'rule' ? 'Ruling recorded; the delivery stands.' : 'Sent back to the expert.'); };
 FORMS.workFee = async (f, v) => { await api('POST', '/admin/work/settings', { fee_pct: Number(v.pct) }); await after('Fee saved.'); };
+
+// ---------- 2.9: frontier tasks: experts build agent-task bundles; Claude reviews them; Cupel runs agent trials and sells the hard ones ----------
+const F_DOMAINS = [['ml', 'Machine learning'], ['media', 'Media and signal processing'], ['science', 'Experimental science'], ['scicomp', 'Scientific computing'],
+  ['astronomy', 'Astronomy'], ['astrophysics', 'Astrophysics'], ['materials', 'Materials science'], ['physics', 'Physics'], ['chemistry', 'Chemistry'],
+  ['hardware', 'Hardware'], ['software', 'Software'], ['security', 'Security (defensive)']];
+const fDomain = (d) => (F_DOMAINS.find((x) => x[0] === d) || [d, d])[1];
+const F_STATE = { queued: ['Waiting for Claude\'s review', 'wait'], needs_changes: ['Sent back: changes needed', 'act'], rejected: ['Not accepted', 'off'],
+  trials: ['Review passed: agent trials', 'info'], too_easy: ['Too easy: an agent passed', 'act'], hard: ['Frontier-hard: waiting for Cupel', 'ok'],
+  accepted: ['In the catalog', 'ok'], withdrawn: ['Withdrawn', 'off'], stuck: ['Waiting for Cupel', 'wait'] };
+const fStamp = (s) => { const x = F_STATE[s] || [s, 'info']; return '<span class="stamp ' + x[1] + '">' + esc(x[0]) + '</span>'; };
+const F_DECL = [['original', 'This task is my own original work, built for Cupel.'], ['unpublished', 'It has not been published or given to anyone else, and I will not publish it.'],
+  ['no_confidential', 'It holds nothing confidential from an employer, client or another platform, and only synthetic or openly licensed data.'],
+  ['rights', 'I give Cupel the exclusive right to license this task; I earn the author share of every sale, and nothing up front.'],
+  ['safe', 'It stays within the safety limits: no weapons, no offensive cyber work, no synthesis of hazardous or controlled substances, no biology.']];
+const F_CHECKS = [['spec_complete', 'Specification complete'], ['verifier_sound', 'Verifier sound'], ['isolation_ok', 'Isolation'], ['solution_credible', 'Solution credible'],
+  ['evidence_ok', 'Evidence'], ['originality_concern', 'Original', true]];
+function fReview(r, admin) {
+  if (!r) return '';
+  const ok = (k, inv) => (inv ? !r[k] : !!r[k]);
+  return '<div class="review"><h4>Claude\'s review' + (r.model ? ' <span class="muted">(' + esc(r.model) + ')</span>' : '') + '</h4>' +
+    '<p>' + (r.safety === 'unsafe' ? '<b>Outside the safety limits.</b> ' + esc(r.safety_note || '') : '') + ' Expert level ' + esc(r.expert_level) + ' of 5, real-world value ' + esc(r.real_world) + ' of 5.</p>' +
+    '<ul class="checklist">' + F_CHECKS.map(([k, t, inv]) => '<li class="' + (ok(k, inv) ? 'ck-info' : 'ck-hard') + '">' + (ok(k, inv) ? '✓ ' : '✖ ') + esc(t) + '</li>').join('') + '</ul>' +
+    (r.feedback ? '<p><b>Feedback.</b> ' + esc(r.feedback) + '</p>' : '') +
+    ((r.issues || []).length ? '<ul>' + r.issues.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
+    (r.claimed_trials ? '<p class="muted">Agent trials the bundle reports: ' + esc(r.claimed_trials) + '</p>' : '') +
+    (admin ? ['spec_note', 'verifier_note', 'isolation_note', 'solution_note', 'evidence_note', 'originality_note', 'difficulty_note'].filter((k) => r[k]).map((k) => '<p class="muted"><b>' + esc(k.replace('_note', '').replace('_', ' ')) + ':</b> ' + esc(r[k]) + '</p>').join('') +
+      (r.reviewer_notes ? '<p><b>For Cupel only:</b> ' + esc(r.reviewer_notes) + '</p>' : '') + '<p class="muted">Files read: ' + esc(r.files_read || 0) + ', not read: ' + esc(r.files_not_read || 0) + '.</p>' : '') + '</div>';
+}
+function fTrials(list, admin, version) {
+  const cur = (list || []).filter((x) => !version || x.version === version);
+  if (!cur.length) return '';
+  return '<table class="tbl"><thead><tr><th>Model</th><th>Agent</th><th>Result</th><th>By</th><th>When</th>' + (admin ? '<th class="num">Cost</th><th></th>' : '') + '</tr></thead><tbody>' +
+    cur.map((x) => '<tr><td class="code">' + esc(x.model) + '</td><td>' + esc(x.agent || '') + '</td><td>' + esc(x.outcome) + '</td><td>' + (x.source === 'author' ? 'Author' : 'Cupel') + '</td><td>' + fmtDate(x.at) + '</td>' +
+      (admin ? '<td class="num">' + money(x.cost_cents || 0) + '</td><td><button class="linkish" data-act="fTrialRemove" data-id="' + esc(x.id) + '" data-confirm="Remove this trial? The task\'s status is worked out again.">Remove</button></td>' : '') + '</tr>').join('') + '</tbody></table>';
+}
+function fVerdict(t) {
+  const v = t.verdict; if (!v) return '';
+  if (v.result === 'too_easy') return '<p><b>An agent passed</b> (' + esc(v.passed_by || 'a model') + '). Make the task harder for a real reason and upload a new version.</p>';
+  if (v.result === 'hard') return '<p><b>Frontier-hard:</b> ' + esc(v.solver) + ' failed ' + esc(v.solver_fails) + ' trial(s) and no trial passed.</p>';
+  return '<p class="muted">Trials so far: ' + esc(v.solver_fails) + ' of ' + esc(v.needed) + ' failed trials by ' + esc(v.solver) + ' needed' + (v.refused ? '; ' + esc(v.refused) + ' refused (they do not count)' : '') + '.</p>';
+}
+async function fDownload(id, version) {
+  const f = await api('GET', '/frontier/tasks/' + id + '/bundle' + (version ? '?version=' + version : ''));
+  const bin = atob(f.data_b64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+  const a = document.createElement('a'); a.href = url; a.download = f.file_name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+ACTS.fDownload = async (d) => { await fDownload(d.id, d.v ? Number(d.v) : null); };
+async function kickFrontierQueue() { try { const t = await token(); await fetch('/api-bg/frontier-queue', { method: 'POST', headers: t ? { Authorization: 'Bearer ' + t } : {} }); } catch (e) { /* the sweep runs it within 5 minutes */ } }
+function fUploadForm(briefs, opts) {
+  const o = opts || {};
+  const dom = o.domain || '';
+  return '<form class="slip" data-form="frontierUpload"' + (o.taskId ? ' data-task="' + esc(o.taskId) + '"' : '') + ' id="' + (o.taskId ? 'fUp-' + esc(o.taskId) : 'fUpload') + '">' +
+    '<h3 style="margin-top:0">' + (o.taskId ? 'Upload a new version' : 'Upload a bundle') + '</h3>' +
+    '<p class="muted">One .zip (up to 4 MB) in the agent-task layout: instruction.md, task.toml, environment/, tests/ (a separate verifier that writes /logs/verifier/reward.txt), solution/, README.md and authoring/ evidence. ' +
+    'Start from the <a href="/frontier-bundle-template.zip">bundle template</a>; the <a href="/frontier" target="_blank" rel="noopener">guide</a> lists every rule.</p>' +
+    '<label class="fld">Bundle (.zip)<input type="file" name="zip" accept=".zip,application/zip" required></label>' +
+    '<div class="grid"><label class="fld">Domain<select name="domain" required data-fdom>' + '<option value="">Choose</option>' + F_DOMAINS.map(([k, n]) => '<option value="' + k + '"' + (k === dom ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></label>' +
+    '<label class="fld">Brief<select name="brief_id" data-fbrief><option value="">My own idea</option>' + briefs.map((b) => '<option value="' + esc(b.id) + '" data-d="' + esc(b.domain) + '"' + (b.id === o.briefId ? ' selected' : '') + (dom && b.domain !== dom ? ' hidden' : '') + '>' + esc(b.code + ': ' + b.title) + '</option>').join('') + '</select></label></div>' +
+    '<label class="fld">Title (optional; otherwise the name in task.toml)<input type="text" name="title" maxlength="200" value="' + esc(o.title || '') + '"></label>' +
+    '<fieldset class="tools"><legend>Declarations</legend>' + F_DECL.map(([k, t]) => '<label class="check"><input type="checkbox" name="d_' + k + '" required> ' + esc(t) + '</label>').join('') + '</fieldset>' +
+    '<fieldset class="tools"><legend>Did you use AI tools to build the bundle?</legend><label class="check"><input type="radio" name="ai_used" value="no" required> No</label>' +
+    '<label class="check"><input type="radio" name="ai_used" value="yes"> Yes, for</label><input type="text" name="ai_tools" maxlength="300" placeholder="which tools, and for what (for example checking a derivation)"></fieldset>' +
+    '<p class="err" role="alert"></p><div class="actions"><button class="btn">' + (o.taskId ? 'Upload this version' : 'Upload for review') + '</button></div></form>';
+}
+document.addEventListener('change', (e) => {
+  const s = e.target.closest('select[data-fdom]'); if (!s) return;
+  const f = s.closest('form'); const b = f && f.querySelector('select[data-fbrief]'); if (!b) return;
+  for (const o of b.options) if (o.dataset.d) o.hidden = s.value !== '' && o.dataset.d !== s.value;
+  if (b.selectedOptions[0] && b.selectedOptions[0].hidden) b.value = '';
+});
+FORMS.frontierUpload = async (f, v) => {
+  const file = f.querySelector('input[name=zip]').files[0];
+  if (!file) throw new Error('Choose the .zip file.');
+  if (file.size > 4 * 1024 * 1024) throw new Error('The bundle is larger than 4 MB. Keep large data out of the bundle, or generate it in the Dockerfile.');
+  const declarations = Object.fromEntries(F_DECL.map(([k]) => [k, v['d_' + k] === 'on']));
+  declarations.ai_used = v.ai_used === 'yes'; declarations.ai_tools = v.ai_tools || '';
+  const body = { file_name: file.name, data_b64: await readFileB64(file), domain: v.domain, brief_id: v.brief_id || null, title: v.title || '', declarations, task_id: f.dataset.task || null };
+  let r;
+  try { r = await api('POST', '/frontier/bundles', body); }
+  catch (e) {
+    if (e.checks) { const err = f.querySelector('.err'); err.innerHTML = esc(e.message.split(':')[0]) + ':<ul>' + e.checks.hard.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' + ((e.checks.flags || []).length ? '<p>Also worth fixing:</p><ul>' + e.checks.flags.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : ''); return; }
+    throw e;
+  }
+  kickFrontierQueue();
+  await after(r.code + ' uploaded. Claude reviews it next; the result appears here.' + ((r.flags || []).length ? ' The layout check left ' + r.flags.length + ' note(s) to read.' : ''));
+};
+ACTS.fWithdraw = async (d) => { await api('POST', '/frontier/tasks/' + d.id + '/withdraw'); await after('Withdrawn.'); };
+ACTS.fBuild = async (d) => {
+  const f = $('#fUpload'); if (!f) return;
+  f.querySelector('select[name=domain]').value = d.domain; f.querySelector('select[name=domain]').dispatchEvent(new Event('change', { bubbles: true }));
+  f.querySelector('select[name=brief_id]').value = d.id; f.scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+ACTS.fShowUpload = async (d) => { const el = $('#fv-' + d.id); if (el) el.hidden = !el.hidden; };
+function fBrief(b) {
+  return '<details class="slip"><summary><b>' + esc(b.title) + '</b> <span class="code muted">' + esc(b.code) + '</span>' + (b.accepted ? ' <span class="stamp ok">' + esc(b.accepted) + ' in the catalog</span>' : '') + '</summary>' +
+    '<p><b>The problem.</b> ' + esc(b.problem) + '</p><p><b>What the agent builds.</b> ' + esc(b.shape) + '</p><p><b>What the verifier decides.</b> ' + esc(b.answer) + '</p>' +
+    '<p><b>Why agents fail.</b> ' + esc(b.why_hard) + '</p><p class="muted"><b>Limits.</b> ' + esc(b.limits) + '</p>' +
+    '<div class="actions"><button class="btn sm" data-act="fBuild" data-id="' + esc(b.id) + '" data-domain="' + esc(b.domain) + '">Build this</button></div></details>';
+}
+function fMeta(m) {
+  if (!m || !m.name) return '';
+  return '<p class="muted">task.toml: <span class="code">' + esc(m.name) + '</span>' + (m.expert_hours ? ', about ' + esc(m.expert_hours) + ' expert hours' : '') +
+    (m.agent_timeout_sec ? ', agent ' + esc(Math.round(m.agent_timeout_sec / 60)) + ' min' : '') + (m.verifier_timeout_sec ? ', verifier ' + esc(Math.round(m.verifier_timeout_sec / 60)) + ' min' : '') +
+    (m.verifier_separate ? ', separate verifier' : '') + (m.verifier_network ? ' (' + esc(m.verifier_network) + ')' : '') + '.</p>';
+}
+VIEWS.frontier = async (sub) => {
+  const [mine, br] = await Promise.all([api('GET', '/frontier/mine'), api('GET', '/frontier/briefs')]);
+  const set = mine.settings || {}; const briefs = br.briefs || []; const tasks = mine.tasks || [];
+  const domFilter = sub && F_DOMAINS.some((x) => x[0] === sub) ? sub : '';
+  const taskHtml = tasks.map((t) => '<div class="slip"><div class="slip-h"><div><h3>' + esc(t.code) + ': ' + esc(t.title) + '</h3><p>' + esc(fDomain(t.domain)) +
+      (t.brief ? ', from ' + esc(t.brief.code) : ', your own idea') + '. Version ' + esc(t.version) + (t.bundle ? ', ' + esc(t.bundle.file_name) + ' (' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files)' : '') + '.</p></div>' + fStamp(t.status) + '</div>' +
+    fMeta(t.meta) +
+    ((t.checks || []).length ? '<p class="muted">Layout notes: ' + t.checks.map(esc).join(' ') + '</p>' : '') +
+    (t.admin_note ? '<p><b>From Cupel:</b> ' + esc(t.admin_note) + '</p>' : '') +
+    fReview(t.review, false) + fVerdict(t) + fTrials(t.trials, false, t.version) +
+    (t.sales ? '<p><b>Sold ' + esc(t.sales) + ' time(s).</b> You earned ' + money(t.earned_cents) + ' (see Expert work for payouts).</p>' : '') +
+    '<div class="actions"><button class="btn sm quiet" data-act="fDownload" data-id="' + esc(t.id) + '">Download your bundle</button>' +
+    (['needs_changes', 'too_easy'].includes(t.status) ? '<button class="btn sm" data-act="fShowUpload" data-id="' + esc(t.id) + '">Upload a new version</button>' : '') +
+    (!['accepted', 'withdrawn'].includes(t.status) ? '<button class="linkish" data-act="fWithdraw" data-id="' + esc(t.id) + '" data-confirm="Withdraw ' + esc(t.code) + '? Cupel stops reviewing it.">Withdraw</button>' : '') + '</div>' +
+    (['needs_changes', 'too_easy'].includes(t.status) ? '<div id="fv-' + esc(t.id) + '" hidden>' + fUploadForm(briefs, { taskId: t.id, domain: t.domain, briefId: t.brief && t.brief.id, title: t.title }) + '</div>' : '') +
+    '</div>').join('');
+  const shown = briefs.filter((b) => !domFilter || b.domain === domFilter);
+  return main('<div class="wrap"><div class="head"><div><h1>Frontier tasks</h1><p>Build hard, real-world agent tasks in twelve domains. Claude reviews each bundle, then Cupel runs agent trials: a task is accepted only if ' +
+    esc(set.solver || 'the strongest model') + ' fails at least ' + esc(set.attempts || 3) + ' trials and no trial passes. Nothing is paid up front; you earn ' + esc(set.author_pct || 60) + '% of every sale.</p></div></div>' +
+    (set.reviews_paused ? '<div class="notice">Reviews are paused until next month: Cupel\'s testing budget for this month is spent. You can still upload; your bundle keeps its place in line.</div>' : '') +
+    (tasks.length ? '<h2>Your tasks</h2>' + taskHtml : '') +
+    fUploadForm(briefs, {}) +
+    '<h2>Candidate briefs</h2><p>Three in each domain. Each names the practitioner and the problem, what the agent builds, what the verifier decides, and where strong agents fail. You may also build your own idea.</p>' +
+    '<div class="subnav"><a href="#frontier" aria-current="' + !domFilter + '">All</a>' + F_DOMAINS.map(([k, n]) => '<a href="#frontier/' + k + '" aria-current="' + (k === domFilter) + '">' + esc(n) + '</a>').join('') + '</div>' +
+    shown.map(fBrief).join('') + '</div>');
+};
+
+// Admin: the queue, Claude's reviews, agent trials, decisions, settings and sales
+ADMIN.frontier = async () => {
+  const x = await api('GET', '/admin/frontier');
+  const s = x.settings || {}; const c = x.counts || {};
+  const head = '<div class="head"><div><h1>Frontier tasks</h1><p>Experts upload agent-task bundles. Claude (' + esc(x.review_model || 'the strong model') + ') reviews each one; then run agent trials (Harbor or any runner with Docker) and record them here. ' +
+    'A task becomes frontier-hard when ' + esc(s.solver) + ' fails ' + esc(s.attempts) + ' trials and no trial passes. Accept it, then record sales: the author\'s ' + esc(s.author_pct) + '% becomes an earning at once.</p></div></div>' +
+    (x.configured ? '' : '<div class="notice urgent">ANTHROPIC_API_KEY is not set, so bundles are not reviewed.</div>') +
+    '<p>This month: ' + money(x.spent_cents) + ' of ' + money(s.test_cap_cents) + ' spent on reviews and Cupel\'s trials' + (x.spent_cents >= s.test_cap_cents ? ' <b>(cap reached: reviews wait for next month)</b>' : '') + '. ' +
+    Object.entries(c).map(([k, n]) => esc((F_STATE[k] || [k])[0]) + ': ' + esc(n)).join(' · ') + '. Open briefs: ' + esc(x.briefs) + '.</p>';
+  const settings = '<form class="slip" data-form="fSettings"><h3 style="margin-top:0">Settings</h3><div class="grid">' +
+    '<label class="fld">Reviews<select name="on"><option value="1"' + (s.on ? ' selected' : '') + '>On</option><option value="0"' + (s.on ? '' : ' selected') + '>Off</option></select></label>' +
+    '<label class="fld">Monthly testing cap (USD)<input type="number" name="cap" min="0" step="1" value="' + esc(Math.round(s.test_cap_cents / 100)) + '"></label>' +
+    '<label class="fld">Author share of a sale (%)<input type="number" name="pct" min="0" max="100" value="' + esc(s.author_pct) + '"></label>' +
+    '<label class="fld">Failed trials needed<input type="number" name="attempts" min="1" max="10" value="' + esc(s.attempts) + '"></label>' +
+    '<label class="fld">Solver model<input type="text" name="solver" value="' + esc(s.solver) + '"></label>' +
+    '<label class="fld">Bundles waiting per author<input type="number" name="waiting" min="1" max="20" value="' + esc(s.waiting_max) + '"></label></div>' +
+    '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">Save</button><button type="button" class="btn sm quiet" data-act="fPing">Test the models</button><span class="muted" id="fPingOut" style="font-size:14px"></span></div></form>';
+  const tasks = (x.tasks || []).map((t) => '<div class="slip"><div class="slip-h"><div><h3>' + esc(t.code) + ': ' + esc(t.title) + '</h3><p>' + esc(fDomain(t.domain)) + ' · ' +
+      esc(t.author ? t.author.name + ' <' + t.author.email + '>' : '') + ' · version ' + esc(t.version) + (t.bundle ? ' · ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files, sha256 ' + esc(String(t.bundle.sha256).slice(0, 12)) : '') +
+      (t.brief ? ' · ' + esc(t.brief.code) : '') + ' · review ' + money(t.review_cost_cents || 0) + (t.errors ? ' · ' + esc(t.errors) + ' failed review(s)' : '') + '</p></div>' + fStamp(t.status) + '</div>' +
+    fMeta(t.meta) + ((t.checks || []).length ? '<p class="muted">Layout notes: ' + t.checks.map(esc).join(' ') + '</p>' : '') +
+    '<p class="muted">Declared AI use: ' + (t.declarations && t.declarations.ai_used ? 'yes, ' + esc(t.declarations.ai_tools || '') : 'no') + '.</p>' +
+    fReview(t.review, true) + fVerdict(t) + fTrials(t.trials, true, null) +
+    '<div class="actions"><button class="btn sm quiet" data-act="fDownload" data-id="' + esc(t.id) + '">Download bundle</button>' +
+    (t.status === 'hard' ? '<button class="btn sm" data-act="fDecide" data-id="' + esc(t.id) + '" data-d="accept" data-confirm="Accept ' + esc(t.code) + ' into the catalog?">Accept into the catalog</button>' : '') +
+    (['stuck', 'needs_changes', 'rejected', 'trials'].includes(t.status) ? '<button class="btn sm quiet" data-act="fDecide" data-id="' + esc(t.id) + '" data-d="review" data-confirm="Send ' + esc(t.code) + ' to Claude for a fresh review?">Review again</button>' : '') + '</div>' +
+    (['trials', 'too_easy', 'hard'].includes(t.status) ? '<form class="inline-form" data-form="fTrials" data-id="' + esc(t.id) + '"><b>Record trials on version ' + esc(t.version) + '</b><div class="grid">' +
+      '<label class="fld">Model<input type="text" name="model" value="' + esc(s.solver) + '" required></label><label class="fld">Agent<input type="text" name="agent" placeholder="for example terminus-2 or claude-code"></label>' +
+      '<label class="fld">Passed<input type="number" name="pass" min="0" max="50" value="0"></label><label class="fld">Failed<input type="number" name="fail" min="0" max="50" value="0"></label>' +
+      '<label class="fld">Refused<input type="number" name="refused" min="0" max="50" value="0"></label><label class="fld">Errors (did not run)<input type="number" name="error" min="0" max="50" value="0"></label>' +
+      '<label class="fld">API cost of these trials (USD)<input type="number" name="cost" min="0" step="0.01" value="0"></label><label class="fld">Minutes per trial<input type="number" name="minutes" min="0"></label>' +
+      '<label class="fld">Evidence link (https)<input type="url" name="evidence_url"></label><label class="fld">Run by<select name="source"><option value="cupel">Cupel</option><option value="author">The author (shown, does not decide)</option></select></label></div>' +
+      '<label class="fld">Note<input type="text" name="note" maxlength="1000"></label><p class="err" role="alert"></p><div class="actions"><button class="btn sm">Record trials</button></div></form>' : '') +
+    (!['accepted', 'withdrawn', 'rejected'].includes(t.status) ? '<form class="inline-form" data-form="fDecideNote" data-id="' + esc(t.id) + '"><label class="fld">Note to the author<input type="text" name="note" maxlength="2000" placeholder="what to change, or why not"></label>' +
+      '<p class="err" role="alert"></p><div class="actions"><button class="btn sm quiet" name="d" value="return">Return for changes</button><button class="btn sm quiet" name="d" value="reject" data-confirm="Reject ' + esc(t.code) + '?">Reject</button></div></form>' : '') +
+    '</div>').join('');
+  const accepted = (x.tasks || []).filter((t) => t.status === 'accepted');
+  const sales = '<h2>Sales</h2>' + ((x.sales || []).length ? '<table class="tbl"><thead><tr><th>When</th><th>Buyer</th><th>Tasks</th><th class="num">Total</th></tr></thead><tbody>' +
+      x.sales.map((y) => '<tr><td>' + fmtDate(y.at) + '</td><td>' + esc(y.buyer) + (y.reference ? ' <span class="muted">' + esc(y.reference) + '</span>' : '') + '</td><td>' + (y.items || []).map((i) => esc(i.code) + (i.exclusive ? ' (exclusive)' : '') + ' ' + money(i.price_cents)).join(', ') + '</td><td class="num">' + money(y.total_cents) + '</td></tr>').join('') + '</tbody></table>' : '<p>No sales yet.</p>') +
+    (accepted.length ? '<form class="slip" data-form="fSale"><h3 style="margin-top:0">Record a sale (after the buyer has paid)</h3><label class="fld">Buyer<input type="text" name="buyer" required maxlength="200"></label>' +
+      '<label class="fld">Payment reference<input type="text" name="reference" maxlength="200"></label>' +
+      '<label class="fld">Tasks sold, one per line: code, price in USD, and "exclusive" if so<textarea name="items" rows="4" placeholder="FT-0001 1500\nFT-0004 2400 exclusive" required></textarea></label>' +
+      '<p class="muted">In the catalog: ' + accepted.map((t) => esc(t.code) + (t.exclusive_sold ? ' (sold exclusively)' : '')).join(', ') + '.</p>' +
+      '<label class="fld">Note<input type="text" name="note" maxlength="2000"></label><p class="err" role="alert"></p><div class="actions"><button class="btn sm" data-confirm="Record this sale? Each author\'s share becomes an earning at once.">Record the sale</button></div></form>' : '');
+  return head + settings + '<h2>Tasks</h2>' + (tasks || '<p>No bundles yet.</p>') + sales;
+};
+FORMS.fSettings = async (f, v) => {
+  await api('PATCH', '/admin/frontier/settings', { on: v.on === '1', test_cap_cents: Math.round(Number(v.cap) * 100), author_pct: Number(v.pct), attempts: Number(v.attempts), solver: v.solver.trim(), waiting_max: Number(v.waiting) });
+  await after('Settings saved.');
+};
+ACTS.fPing = async () => {
+  const el = $('#fPingOut'); if (el) el.textContent = 'Testing...';
+  const r = await api('POST', '/admin/frontier/ping');
+  const one = (y, name) => !y ? '' : name + ' (' + y.model + ') ' + (y.ok ? 'answered in ' + (y.ms / 1000).toFixed(1) + ' s' : 'failed: ' + y.error);
+  if (el) el.textContent = r.error ? r.error : [one(r.review, 'Reviewer'), one(r.solver, 'solver')].join('; ') + '.';
+};
+ACTS.fDecide = async (d) => { await api('POST', '/admin/frontier/' + d.id + '/decide', { decision: d.d }); await after(d.d === 'accept' ? 'Accepted into the catalog.' : 'Sent for a fresh review.'); if (d.d === 'review') kickFrontierQueue(); };
+FORMS.fDecideNote = async (f, v, intent) => { await api('POST', '/admin/frontier/' + f.dataset.id + '/decide', { decision: intent, note: v.note }); await after(intent === 'return' ? 'Returned to the author.' : 'Rejected.'); };
+FORMS.fTrials = async (f, v) => {
+  await api('POST', '/admin/frontier/' + f.dataset.id + '/trials', { model: v.model.trim(), agent: v.agent, pass: Number(v.pass || 0), fail: Number(v.fail || 0), refused: Number(v.refused || 0), error: Number(v.error || 0),
+    cost_cents: Math.round(Number(v.cost || 0) * 100), minutes: v.minutes === '' ? '' : Number(v.minutes), evidence_url: v.evidence_url || '', note: v.note || '', source: v.source });
+  await after('Trials recorded.');
+};
+ACTS.fTrialRemove = async (d) => { await api('POST', '/admin/frontier/trials/' + d.id + '/remove'); await after('Trial removed.'); };
+FORMS.fSale = async (f, v) => {
+  const items = String(v.items).split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    const m = l.match(/^(FT-\d{4,})[\s,]+\$?([\d,]+(?:\.\d{1,2})?)\s*(exclusive)?$/i);
+    if (!m) throw new Error('Could not read the line "' + l + '". Write: FT-0001 1500, and "exclusive" if so.');
+    return { task: m[1].toUpperCase(), price_cents: Math.round(Number(m[2].replace(/,/g, '')) * 100), exclusive: Boolean(m[3]) };
+  });
+  const r = await api('POST', '/admin/frontier/sales', { buyer: v.buyer, reference: v.reference || '', note: v.note || '', items });
+  await after('Sale recorded: ' + r.tasks + ' task(s), ' + money(r.total_cents) + '.');
+};
 
 async function boot() {
   $('#logoMark').innerHTML = CupelKit.hallmarks([{ shape: 'shield', text: 'C', label: 'Cupel' }], 30);

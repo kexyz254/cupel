@@ -1,0 +1,362 @@
+[
+ {
+  "code": "FB-ML-01",
+  "domain": "ml",
+  "title": "Peak memory of a sharded training step",
+  "problem": "ML infrastructure engineers size clusters and choose parallelism before a large training run. A configuration that runs out of memory, or leaves GPUs half empty, wastes days of cluster time.",
+  "shape": "The agent writes /app/work/peak_memory.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case is a training configuration (model shape, precision of weights, gradients and optimizer states, tensor, pipeline and data parallelism with a named schedule and ZeRO stage, sequence parallelism, activation checkpointing, micro-batch and accumulation). The answer is the peak memory of every rank in bytes, and the moment of the step it occurs. The contract (environment/docs/contract.md) fixes the accounting rules: which buffers count, how they are sharded, what is ignored.",
+  "answer": "The verifier compares every rank's peak exactly in bytes (integers by construction) and the named moment. The bank covers every schedule and ZeRO stage, uneven layer splits across pipeline stages, tied embeddings, recompute boundaries, and configurations whose peak moves from forward to optimizer step.",
+  "why_hard": "Agents drop terms (optimizer-state sharding, micro-batches in flight under 1F1B, embedding replication, recompute boundaries) and track which rank holds what wrongly. Running code does not help without the exact accounting model.",
+  "limits": "State every accounting rule in the contract; do not depend on one framework's undocumented behaviour. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-ML-02",
+  "domain": "ml",
+  "title": "Diagnose a training run from its logs",
+  "problem": "When a training run misbehaves, ML engineers infer the bug from loss and gradient logs: loss normalised the wrong way under gradient accumulation, label smoothing applied to padding, warmup measured in the wrong unit. A wrong diagnosis wastes another run.",
+  "shape": "The agent writes /app/work/diagnose_run.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case gives a training setup and a numeric log (step, loss, gradient norm, learning rate, tokens per micro-batch). The contract lists a closed catalogue of bug mechanisms with their exact parameters. The answer names the mechanism and recovers its parameters (for example the effective per-token weights or the true peak step).",
+  "answer": "Exact match of the mechanism and of integer parameters; rational parameters as reduced fractions. Logs are generated exactly from the stated implementation, so one answer fits. The bank includes look-alike cases where two mechanisms produce similar curves and only one fits every number.",
+  "why_hard": "It needs reconstructing the mechanism from its numbers. Agents match the symptoms to the most common bug and stop.",
+  "limits": "Every log must follow exactly from the stated implementation; the authoring tools must regenerate the bank byte for byte. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-ML-03",
+  "domain": "ml",
+  "title": "Scaling-law extrapolation through a regime change",
+  "problem": "Research teams choose model size and token budget from fits on small runs. A wrong extrapolation costs millions of dollars of compute.",
+  "shape": "The agent writes /app/work/extrapolate.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case gives 12 to 40 small-run results (parameters, tokens, unique tokens, final loss) generated from a law in a family the contract defines (including repeated-data penalties and broken power laws), with stated noise. The answer is the compute-optimal parameter count at a larger budget and the predicted loss of a named run.",
+  "answer": "Relative tolerances justified in the contract from the noise model; cases are built so the answer is identifiable from the data. The bank includes cases where a single power law fits the small runs well but extrapolates wrongly.",
+  "why_hard": "A plain power-law fit extrapolates wrongly. The agent must detect the regime change and constrain the fit around it.",
+  "limits": "Show in authoring/ that each case's answer is recoverable from its data within the tolerance. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-MED-01",
+  "domain": "media",
+  "title": "HDR to SDR conversion, exactly by the standards",
+  "problem": "Broadcast and streaming engineers convert HDR10 and HLG masters to SDR every day. A wrong transfer function, range or matrix fails quality control or ships washed-out video.",
+  "shape": "The agent writes /app/work/hdr_to_sdr.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case is a list of pixels (code values, bit depth, narrow or full range, PQ or HLG, primaries, mastering metadata) and a named conversion pipeline from the contract (EOTF, tone mapping with stated parameters, gamut conversion, inverse EOTF, quantisation and rounding rule). The answer is the output code values.",
+  "answer": "Exact integer code values. The bank covers range edges, clipping, out-of-gamut colours, near-black and highlight roll-off, and every pipeline variant.",
+  "why_hard": "Exact constants and order of operations from several standards; one slip in range, OOTF placement or matrix changes the output, and no library for these standards is in the environment.",
+  "limits": "Cite each standard by number and restate every constant the agent needs in the contract. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-MED-02",
+  "domain": "media",
+  "title": "Parse and validate video bitstream headers",
+  "problem": "Video engineers debug encoders and players from raw bitstreams. One misread bit means a wrong resolution, a broken stream or a device that refuses to play.",
+  "shape": "The agent writes /app/work/parse_headers.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case is a hex string holding parameter sets or sequence headers that the contract specifies (a subset of H.264, HEVC or AV1 syntax, restated in full). The answer is the decoded fields, derived properties (displayed size after cropping, decoded-picture-buffer size) and a list of conformance violations from the contract's catalogue.",
+  "answer": "Exact field-by-field comparison. The bank includes emulation-prevention bytes, rarely used syntax branches, extreme cropping and streams with exactly one violation.",
+  "why_hard": "Exp-Golomb parsing, emulation prevention and derived formulas that depend on chroma format are easy to get slightly wrong.",
+  "limits": "Restate every syntax element the agent needs; do not rely on the agent having the standards. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-MED-03",
+  "domain": "media",
+  "title": "Loudness and true-peak compliance",
+  "problem": "Audio engineers deliver programmes to loudness specifications (EBU R128, ATSC A/85). A wrong measurement means a rejected delivery and a late re-mix.",
+  "shape": "The agent writes /app/work/loudness.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case defines a multichannel signal exactly (sample rate, channel layout, a sum of tones, chirps and noise bursts from a stated generator and seed). The answer is integrated loudness, loudness range, true peak and the gain needed to meet a target, per the measurement the contract restates.",
+  "answer": "Tolerances of 0.05 LU and 0.05 dB. The bank includes gating edge cases (signals near the gates), silence, LFE handling, and peaks between samples.",
+  "why_hard": "K-weighting coefficients, channel weights, absolute and relative gating and true-peak oversampling are each precise; approximation fails.",
+  "limits": "Signals must be fully reproducible from the case description. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-SCI-01",
+  "domain": "science",
+  "title": "Re-analysis with a hidden systematic",
+  "problem": "Experimental scientists re-analyse measurements when results disagree, and the cause is often a missed systematic: drift, a selection effect, a temperature dependence.",
+  "shape": "The agent writes /app/work/reanalyse.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case gives a dataset and a description of the apparatus and protocol with the clues a careful experimentalist would use. The contract defines the catalogue of systematics, their models and the estimator. The answer is the corrected estimate with its uncertainty and the systematic identified.",
+  "answer": "The systematic must match exactly; estimates within tolerances set from the stated error model. The bank includes cases with no systematic, and decoy features that look like one.",
+  "why_hard": "Noticing the systematic in the protocol and modelling it, instead of fitting the data as given.",
+  "limits": "Physical-science or engineering measurements only: no human-subject, clinical or biological data. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-SCI-02",
+  "domain": "science",
+  "title": "Uncertainty budgets for a calibration laboratory",
+  "problem": "Calibration and testing laboratories (ISO/IEC 17025) must report expanded uncertainty correctly. Mishandled correlations fail audits and ship wrong certificates.",
+  "shape": "The agent writes /app/work/uncertainty.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case is a measurement model (an expression over 3 to 12 inputs), the inputs' estimates, standard uncertainties, distributions, degrees of freedom and correlations. The answer is the estimate, the combined and expanded uncertainty with the coverage factor, by the method the case names (the GUM with Welch-Satterthwaite, or Monte Carlo with a fixed generator and seed).",
+  "answer": "Tolerances justified in the contract. The bank includes non-linear models where the first-order GUM fails, correlated inputs from a shared standard, and few degrees of freedom.",
+  "why_hard": "Correlation terms, sensitivity coefficients of non-linear models and effective degrees of freedom.",
+  "limits": "Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-SCI-03",
+  "domain": "science",
+  "title": "Dating disturbed geological samples",
+  "problem": "Geochronologists date rocks and ore deposits. Samples that lost lead after they formed give discordant ages that need careful interpretation.",
+  "shape": "The agent writes /app/work/concordia.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case lists U-Pb isotope ratios with uncertainties and error correlations for several zircon fractions. The answer is the upper and lower concordia intercept ages, their uncertainties and the MSWD, by the regression the contract defines.",
+  "answer": "Tolerances justified in the contract. The bank includes nearly concordant samples, reverse discordance and data that fit no line well.",
+  "why_hard": "Concordia geometry, the regression with correlated errors and propagating the uncertainties.",
+  "limits": "Geology only. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-SCC-01",
+  "domain": "scicomp",
+  "title": "The value a naive solver gets wrong",
+  "problem": "Computational scientists run simulations that converge to plausible but wrong answers: stiffness, instability, cancellation, a hidden singularity. Nobody notices until a result fails to reproduce.",
+  "shape": "The agent writes /app/work/solve_cases.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case is a well-posed problem from the contract's family (ODEs, integrals, eigenproblems or boundary-value problems with stated parameters). The answer is the requested value to the stated number of correct digits.",
+  "answer": "Each case's answer is certified by two independent methods in authoring/. The bank is built so that the straightforward method with default settings gives a believable wrong answer on most cases.",
+  "why_hard": "Recognising when the obvious method fails and reformulating: the agent has the standard numerical libraries, so the difficulty must be insight, not computation.",
+  "limits": "State the required accuracy per case; certify every answer independently. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-SCC-02",
+  "domain": "scicomp",
+  "title": "Leading error terms of discretisations",
+  "problem": "Code-verification engineers (the method of manufactured solutions) need the exact leading error term of a scheme, including the order lost at boundaries.",
+  "shape": "The agent writes /app/work/error_terms.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case specifies a discretisation exactly (stencils, time integrator, boundary closure, grid). The answer is the leading truncation-error term as an exact expression in a grammar the contract defines, and the observed global order on the stated problem.",
+  "answer": "Exact symbolic comparison after canonicalisation by the contract's rules. The bank includes boundary-induced order reduction and schemes whose leading terms cancel.",
+  "why_hard": "Boundary closures and cancelling terms are where reasoning shortcuts fail.",
+  "limits": "Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-SCC-03",
+  "domain": "scicomp",
+  "title": "Iterations of a preconditioned solver",
+  "problem": "High-performance computing teams predict solver iterations and preconditioner effects to plan runs and budgets.",
+  "shape": "The agent writes /app/work/iterations.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case defines a structured sparse system (operator, grid, boundary conditions) and a solver with every detail (Krylov method, preconditioner with its exact definition and ordering, stopping rule, arithmetic). The answer is the iteration count and the final residual norm.",
+  "answer": "Exact iteration counts; residuals within a stated relative tolerance. The bank includes anisotropic and discontinuous coefficients, orderings that change fill-in, and cases near the stopping threshold.",
+  "why_hard": "Exact semantics matter (ordering, the incomplete factorisation's definition, the stopping test); no ready-made routine implements them.",
+  "limits": "Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-AST-01",
+  "domain": "astronomy",
+  "title": "Barycentric timing to the microsecond",
+  "problem": "Pulsar-timing, exoplanet-transit and occultation astronomers convert observation times to barycentric dynamical time. An error of milliseconds ruins the result.",
+  "shape": "The agent writes /app/work/barycentric.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case gives observations (site coordinates, UTC timestamps, target coordinates at an epoch with proper motion and parallax) and every ephemeris table the agent needs, in the contract's format. The answer is BJD_TDB for each observation.",
+  "answer": "Tolerance of 1 microsecond. The bank includes leap-second boundaries, high proper motion, targets near the ecliptic poles and observatories at altitude.",
+  "why_hard": "The chain of time scales, the Roemer delay geometry, proper motion and parallax, with no astronomy library in the environment.",
+  "limits": "Supply every ephemeris number in the environment; nothing may need the internet. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-AST-02",
+  "domain": "astronomy",
+  "title": "Photometric calibration of a night of observations",
+  "problem": "Survey astronomers turn instrumental counts into calibrated magnitudes. A wrong extinction or colour term biases every downstream result.",
+  "shape": "The agent writes /app/work/calibrate.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case gives instrumental magnitudes of standard stars and targets in several filters at several airmasses, and the calibration model from the contract (extinction, colour terms, zero points, a robust fit with a stated rejection rule). The answer is the calibrated magnitudes of the targets and the fitted coefficients.",
+  "answer": "Tolerances justified in the contract. The bank includes outliers the rejection rule must remove, colour terms that need iterating with the target's unknown colour, and degenerate airmass coverage.",
+  "why_hard": "Solving jointly for extinction, zero point and colour terms, and applying the rejection rule exactly.",
+  "limits": "Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-AST-03",
+  "domain": "astronomy",
+  "title": "Preliminary orbits from short arcs",
+  "problem": "Asteroid follow-up depends on preliminary orbits from only a few observations, often with several mathematical solutions.",
+  "shape": "The agent writes /app/work/preliminary_orbit.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case gives three or more topocentric observations of an invented object and the observer's heliocentric positions. The answer is every admissible preliminary orbit by the method the contract defines (Gauss or Laplace with stated refinements), with its elements.",
+  "answer": "Every admissible solution must be found and none added; elements within stated tolerances. The bank includes multiple roots, near-degenerate geometry and light-time iteration that changes the root count.",
+  "why_hard": "Root selection and completeness: agents report one orbit when several are admissible.",
+  "limits": "Invented objects only; make no claims about real hazards. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-APH-01",
+  "domain": "astrophysics",
+  "title": "Neutron-star structure from equations of state",
+  "problem": "Astrophysicists constrain dense nuclear matter by comparing mass-radius curves with gravitational-wave and X-ray timing results.",
+  "shape": "The agent writes /app/work/tov.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case gives a piecewise-polytropic or tabulated equation of state in the contract's units. The answer is the maximum mass, the radius at stated masses and the tidal deformability at 1.4 solar masses.",
+  "answer": "Tolerances justified by a convergence study in authoring/. The bank includes phase transitions, twin-star branches and tables that need careful interpolation.",
+  "why_hard": "Units, continuity conditions, twin branches and the tidal equations: the equations are standard, the details are not.",
+  "limits": "Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-APH-02",
+  "domain": "astrophysics",
+  "title": "Line formation in stellar atmospheres",
+  "problem": "Spectroscopists read abundances and temperatures from line strengths, which rests on exact line-formation modelling.",
+  "shape": "The agent writes /app/work/line_profile.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case specifies a plane-parallel atmosphere (temperature structure, opacity law, line data, broadening) as the contract defines. The answer is the emergent profile at stated wavelengths and the equivalent width.",
+  "answer": "Tolerances justified in the contract. The bank includes saturated lines, strong damping wings and limb viewing angles.",
+  "why_hard": "Optical-depth scales, source functions and profile integration each carry factors that are easy to drop.",
+  "limits": "Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-APH-03",
+  "domain": "astrophysics",
+  "title": "Source parameters from gravitational-wave frequency tracks",
+  "problem": "Gravitational-wave astronomers issue rapid alerts with chirp mass and time to merger from the early inspiral.",
+  "shape": "The agent writes /app/work/chirp.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case gives a noisy frequency-against-time track in the detector frame, a cosmology and a redshift or distance prior as the contract defines. The answer is the source-frame chirp mass, the time to merger from a stated frequency and their uncertainties.",
+  "answer": "Tolerances justified in the contract. The bank includes high-redshift sources, short tracks and post-Newtonian corrections that change the answer beyond tolerance.",
+  "why_hard": "Detector frame against source frame, post-Newtonian terms and fitting noisy tracks.",
+  "limits": "Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-MAT-01",
+  "domain": "materials",
+  "title": "Powder diffraction from crystal structures",
+  "problem": "Materials scientists identify phases and check sample quality by comparing measured and calculated diffraction patterns.",
+  "shape": "The agent writes /app/work/powder_pattern.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case gives a crystal structure (space group with its symmetry operations restated, lattice parameters, sites, scattering-factor coefficients, displacement parameters) and an instrument (wavelength, angular range, polarisation). The answer is every reflection in range with its position, multiplicity and relative intensity.",
+  "answer": "Exact sets of reflections; positions and intensities within tolerances. The bank includes systematic absences, overlapping reflections and special positions.",
+  "why_hard": "Generating equivalent positions and structure factors by hand: there is no crystallography library in the environment.",
+  "limits": "No energetic or otherwise hazardous materials. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-MAT-02",
+  "domain": "materials",
+  "title": "Solidification paths of alloys",
+  "problem": "Metallurgists predict segregation during casting to avoid defects, choosing between the lever rule, Scheil and back-diffusion models.",
+  "shape": "The agent writes /app/work/solidify.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case gives phase-diagram data (liquidus and solidus, partition coefficients, eutectic and peritectic points) and the alloy, cooling conditions and model from the contract. The answer is the solid fraction against temperature at stated points and the final fraction of each phase.",
+  "answer": "Tolerances justified in the contract. The bank includes peritectic reactions, variable partition coefficients and back-diffusion near the Scheil limit.",
+  "why_hard": "The exact form of each model, and where solidification ends.",
+  "limits": "Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-MAT-03",
+  "domain": "materials",
+  "title": "Defect chemistry and Fermi-level pinning",
+  "problem": "Semiconductor and oxide researchers predict dopability from equilibria between charged defects.",
+  "shape": "The agent writes /app/work/defects.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case gives defect formation energies as functions of the Fermi level, the band gap, densities of states, temperature and chemical-potential limits. The answer is the self-consistent Fermi level and the concentration of every defect, under equilibrium or quenching as the case states.",
+  "answer": "Tolerances justified in the contract. The bank includes compensation, pinning near a transition level and quenched conditions that change the dominant defect.",
+  "why_hard": "Charge neutrality with Fermi-Dirac statistics, and the difference between equilibrium and quenched conditions.",
+  "limits": "Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-PHY-01",
+  "domain": "physics",
+  "title": "Exact spectra of small quantum lattice models",
+  "problem": "Quantum-simulation and many-body physicists benchmark methods and hardware against exact results on small clusters.",
+  "shape": "The agent writes /app/work/spectrum.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case defines a Hamiltonian from the contract's family (Hubbard, Heisenberg, Kitaev-type) with couplings, cluster geometry, boundary conditions with flux, filling and symmetry sector. The answer is the lowest energies in the sector to the stated digits.",
+  "answer": "Tolerance 1e-9 relative. The bank includes twisted boundaries, degenerate ground states and sectors where the fermion sign convention changes the answer.",
+  "why_hard": "Conventions (fermion signs at twisted boundaries, sector choice, double counting) are easy to get wrong; the diagonalisation is easy once the model is right.",
+  "limits": "Clusters small enough for exact diagonalisation inside the verifier's time limit. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-PHY-02",
+  "domain": "physics",
+  "title": "Systematics in precision measurements",
+  "problem": "Experimental physicists correct precision measurements (g with a pendulum, the speed of sound, the Hall coefficient) for their systematics.",
+  "shape": "The agent writes /app/work/correct_measurement.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case describes an apparatus with numbers and gives the raw data. The contract defines the catalogue of corrections and their models. The answer is the corrected value, its uncertainty and the corrections applied.",
+  "answer": "The set of corrections must match exactly; values within tolerances. The bank includes corrections that cancel, and cases where a correction is negligible and must not be applied.",
+  "why_hard": "Finding which effects matter and correcting them to the right order.",
+  "limits": "No weapons, munitions or ballistics physics. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-PHY-03",
+  "domain": "physics",
+  "title": "Field problems with awkward boundaries",
+  "problem": "Engineers rely on field solutions with non-standard boundaries: mixed conditions, corners, anisotropy.",
+  "shape": "The agent writes /app/work/field_value.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case poses an electrostatics, heat-flow or elasticity problem from the contract's family. The answer is the requested quantities (capacitance per length, a stress-concentration factor, a heat flux) to stated digits.",
+  "answer": "Answers certified by two independent methods in authoring/. The bank includes re-entrant corners, thin layers and mixed boundary conditions.",
+  "why_hard": "Choosing the right expansion or map, and convergence near singular corners.",
+  "limits": "No weapons, ballistics or blast physics. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-CHM-01",
+  "domain": "chemistry",
+  "title": "Structures from spectra",
+  "problem": "Analytical chemists identify unknown compounds from NMR, MS and IR data. A wrong assignment is costly.",
+  "shape": "The agent writes /app/work/elucidate.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case gives spectroscopic data as tables (1H and 13C shifts with multiplicities and couplings, 2D correlations, high-resolution mass, IR bands). The answer is the structure as a SMILES string in the canonical form the contract defines, with stereochemistry where the data determine it.",
+  "answer": "Exact match after the contract's canonicalisation (the verifier implements it; no chemistry library is needed). The bank includes isomers that differ only in 2D correlations and cases where stereochemistry is not determined and must be left unspecified.",
+  "why_hard": "Assembling fragments from 2D correlations, with stereochemistry.",
+  "limits": "Ordinary, non-hazardous compounds only: no controlled substances, toxins, explosives, chemical-weapon agents or their precursors. Ask about structure, never about synthesis. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-CHM-02",
+  "domain": "chemistry",
+  "title": "Speciation in real water samples",
+  "problem": "Water-treatment and environmental chemists need speciation: lead solubility in pipes, scaling indices, carbonate chemistry.",
+  "shape": "The agent writes /app/work/speciate.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case gives a water composition, temperature, the activity model and the equilibrium constants in the contract's database format. The answer is the pH, every species concentration and the saturation indices.",
+  "answer": "Tolerances justified in the contract. The bank includes high ionic strength, complexation that changes solubility by orders of magnitude, and closed against open carbonate systems.",
+  "why_hard": "Many coupled equilibria, activity corrections and charge balance: dropping one complex changes the answer.",
+  "limits": "Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-CHM-03",
+  "domain": "chemistry",
+  "title": "Kinetics with unmeasured intermediates",
+  "problem": "Process chemists build kinetic models from concentration data to scale reactions up safely.",
+  "shape": "The agent writes /app/work/kinetics.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case gives concentration-time data for some species of a reaction network; the contract defines the candidate mechanisms and the fitting rules. The answer is the mechanism and its rate constants.",
+  "answer": "Exact mechanism; rate constants within tolerances justified by the noise model. The bank includes mechanisms that fit equally well on short data and only separate on long data.",
+  "why_hard": "Identifiability, and which rate constant is which.",
+  "limits": "Benign reactions only: no hazardous processes or energetic materials. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-HW-01",
+  "domain": "hardware",
+  "title": "Static timing analysis with real constraints",
+  "problem": "Chip designers sign off timing before tape-out, with clock skew, uncertainty, on-chip-variation derates, multicycle and false paths.",
+  "shape": "The agent writes /app/work/sta.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case is a small synchronous design in the contract's netlist format (cells with rise and fall delays, clock trees with latencies, derates) with constraints (generated clocks, clock groups, multicycle and false paths). The answer is the worst setup and hold slack for every endpoint, with the critical path.",
+  "answer": "Exact slacks in picoseconds (integers by construction) and exact paths. The bank includes generated clocks, multicycle hold adjustments and clock-reconvergence pessimism removal.",
+  "why_hard": "Launch and capture edges of generated clocks, multicycle hold adjustment and pessimism removal.",
+  "limits": "Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-HW-02",
+  "domain": "hardware",
+  "title": "Cache simulation under exact policies",
+  "problem": "Performance engineers predict cache behaviour to choose tiling and data layout.",
+  "shape": "The agent writes /app/work/cache_sim.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case defines a cache hierarchy precisely (sizes, line size, associativity, a replacement policy from the contract such as tree-PLRU or RRIP, inclusion, write policy, a prefetcher with stated rules) and a memory trace or loop nest with base addresses. The answer is the exact hits, misses and evictions per level.",
+  "answer": "Exact counts. The bank includes address aliasing, back-invalidation in inclusive hierarchies and prefetches that evict live lines.",
+  "why_hard": "Implementing the exact policy semantics; any approximation gives wrong counts.",
+  "limits": "Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-HW-03",
+  "domain": "hardware",
+  "title": "Signal integrity on interconnects",
+  "problem": "Board and link designers find reflection and crosstalk failures before boards are built.",
+  "shape": "The agent writes /app/work/lattice.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case describes a transmission-line network (impedances, delays, source and terminations, lumped elements) and an input waveform. The answer is the voltage at named nodes at stated times.",
+  "answer": "Tolerances justified in the contract. The bank includes multiple reflections, mismatched branches and stubs.",
+  "why_hard": "Tracking multiple reflections and their timing.",
+  "limits": "Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-SW-01",
+  "domain": "software",
+  "title": "Allowed outcomes under memory models",
+  "problem": "Systems programmers reason about lock-free code, where bugs come from misunderstood memory orders.",
+  "shape": "The agent writes /app/work/outcomes.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case is a small concurrent program in the contract's litmus format (threads, atomic operations with memory orders, fences). The answer is the exact set of allowed final states under the model the case names (C++20, x86-TSO or ARMv8).",
+  "answer": "Exact set comparison. The bank includes release sequences, read-modify-write chains, fences and outcomes allowed only on weaker hardware.",
+  "why_hard": "Exact reasoning in the model, not intuition: running code cannot show every allowed outcome.",
+  "limits": "Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-SW-02",
+  "domain": "software",
+  "title": "Shortest counterexamples to protocol invariants",
+  "problem": "Distributed-systems engineers model-check consensus, cache-coherence and lease protocols before shipping them.",
+  "shape": "The agent writes /app/work/counterexample.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case specifies a protocol in the contract's state-machine format (states, messages, failure model) and an invariant. The answer is the length of the shortest violating trace and one such trace, or \"none\" within the stated bound.",
+  "answer": "The length must match exactly; the verifier replays the trace against the protocol. The bank includes protocols that are safe within the bound and ones whose shortest trace needs a crash and a recovery.",
+  "why_hard": "A search over interleavings with exactly the protocol's semantics: one wrong transition gives a wrong length.",
+  "limits": "Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-SW-03",
+  "domain": "software",
+  "title": "Exact semantics of tricky programs",
+  "problem": "Engineers reviewing code and upgrading compilers depend on precise language semantics.",
+  "shape": "The agent writes /app/work/predict_output.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case is a self-contained program in a language the contract fixes (with the exact version) whose output depends on subtle but well-defined semantics (integer promotions, floating-point rounding, Unicode handling, regular-expression backtracking). The answer is its exact output.",
+  "answer": "Exact output. The environment has no compiler or interpreter for that language, so the agent must reason. The bank is checked by running each program in authoring/.",
+  "why_hard": "The language's semantics, without being able to run the program.",
+  "limits": "No undefined behaviour: every output is fixed by the language standard and the version named. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-SEC-01",
+  "domain": "security",
+  "title": "Find and fix the reachable memory-safety bug",
+  "problem": "Security engineers review C parsers and decoders to find memory-safety bugs before attackers do.",
+  "shape": "The agent writes /app/work/triage.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case is an original C source file of 150 to 600 lines (a parser or decoder) with at most one memory-safety bug reachable from input, plus decoys that look wrong but are safe. The answer is the bug's line, its class from the contract's catalogue and a minimal patch as a unified diff, or \"none\".",
+  "answer": "Line and class must match exactly; the verifier applies the patch and checks with the case's own harness that the code still builds and that the reachable condition is closed. The bank includes cases with no bug.",
+  "why_hard": "Telling a reachable bug from code that only looks dangerous.",
+  "limits": "Defensive only: the answer is where the bug is and how to fix it, never an exploit, a payload or anything about a real system. All code is your own. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-SEC-02",
+  "domain": "security",
+  "title": "Find the flaw in authentication protocols",
+  "problem": "Security engineers review custom authentication protocols in IoT and fintech products, which often fail through replay, reflection or a missing binding.",
+  "shape": "The agent writes /app/work/protocol_flaw.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case specifies an invented protocol in the contract's message-flow format with its cryptographic primitives and attacker model. The answer is the property that fails (session-key secrecy, agreement, replay resistance) and the shortest attack trace in the contract's notation, or \"secure\".",
+  "answer": "Exact property; the verifier checks the trace against the protocol rules. The bank includes secure protocols and flaws that need two parallel sessions.",
+  "why_hard": "Reasoning about every interleaving an attacker can create.",
+  "limits": "Invented protocols only; no attack tooling. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ },
+ {
+  "code": "FB-SEC-03",
+  "domain": "security",
+  "title": "Reconstruct intrusions from logs",
+  "problem": "Security operations analysts reconstruct intrusions from noisy logs to scope an incident.",
+  "shape": "The agent writes /app/work/reconstruct.py: it reads one case as JSON on standard input and prints the answer as JSON on standard output. Each case is a set of synthetic logs (authentication, process, DNS, proxy; 1,000 to 20,000 lines) from an invented environment the contract describes. The answer is the compromised hosts, the time of initial access and the lateral-movement path, or \"no intrusion\".",
+  "answer": "Exact sets and timestamps. The bank includes benign activity that looks malicious and quiet intrusions.",
+  "why_hard": "Separating the attack from benign noise and ordering events across sources with clock skew.",
+  "limits": "Invented environments only: reserved address ranges, no real companies, no malware code. Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only."
+ }
+]

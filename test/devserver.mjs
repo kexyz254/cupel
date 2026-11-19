@@ -82,7 +82,16 @@ if (fakeAi) {
 const sentMail = [];
 const fakeMailer = process.env.CUPEL_FAKE_MAIL === '1' ? { configured: true, from: 'Cupel <hello@getcupel.com>', replyTo: 'owner@cupel.test',
   async send(m) { if (/bounce/.test(m.to)) throw new Error('the email service answered 422: the address was refused'); sentMail.push(m); return { id: 'fake-' + sentMail.length }; } } : null;
-const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, mailer: fakeMailer, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' }, siteUrl: 'http://127.0.0.1:' + PORT, mailSecret: 'test-mail-secret' }, log: { error: (...a) => console.error(...a), warn() {} } });
+// CUPEL_FAKE_FRONTIER=1 (2.9): a stand-in reviewer for frontier-task bundles; a title with "CHANGES" is sent back, "UNSAFE" is rejected
+const fakeFrontier = process.env.CUPEL_FAKE_FRONTIER === '1' ? { configured: true, reviewModel: 'stand-in-opus', async ping(model) { return { ok: true, model, ms: 3 }; },
+  async review(t) {
+    const unsafe = /UNSAFE/.test(t.title); const changes = /CHANGES/.test(t.title);
+    return { review: { verdict: unsafe ? 'reject' : changes ? 'changes' : 'ready', safety: unsafe ? 'unsafe' : 'ok', safety_note: unsafe ? 'Outside the limits.' : '', spec_complete: !changes,
+      verifier_sound: true, isolation_ok: true, solution_credible: true, evidence_ok: true, originality_concern: false, expert_level: 5, real_world: 4, issues: changes ? ['State the output format exactly.'] : [],
+      feedback: changes ? 'State the output format exactly in the contract.' : 'A careful, well-isolated bundle.', reviewer_notes: 'stand-in notes for Cupel', claimed_trials: 'none', model: 'stand-in-opus', files_read: 18, files_not_read: 0 },
+      run: { model: 'stand-in-opus', input_tokens: 1000, output_tokens: 100, cost_cents: 50, ms: 10 } };
+  } } : null;
+const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, mailer: fakeMailer, frontier: fakeFrontier, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' }, siteUrl: 'http://127.0.0.1:' + PORT, mailSecret: 'test-mail-secret' }, log: { error: (...a) => console.error(...a), warn() {} } });
 
 // headers per path, parsed the way Netlify reads _headers (exact paths and trailing /* wildcards)
 const blocks = []; let cur = null;
@@ -128,7 +137,7 @@ async function identity(req, res, path, body) {
   return send(404, { msg: 'not found' });
 }
 
-const TYPES = { html: 'text/html; charset=utf-8', txt: 'text/plain', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' };
+const TYPES = { html: 'text/html; charset=utf-8', txt: 'text/plain', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', zip: 'application/zip' };
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost'); const path = url.pathname;
   let body = ''; for await (const c of req) body += c;
@@ -139,6 +148,10 @@ http.createServer(async (req, res) => {
     if (path === '/__test/nudges') { const r = await api.runNudges({ max: 25 }); res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(r)); }
     if (path === '/api-bg/review-queue' && req.method === 'POST') {   // the review queue (2.5.3): here it runs before answering, so tests see the result at once
       if (bearer(req)) await api.runReviewQueue();
+      res.writeHead(202); return res.end();
+    }
+    if (path === '/api-bg/frontier-queue' && req.method === 'POST') {   // 2.9: the frontier review queue runs before answering, so tests see the result at once
+      if (bearer(req)) await api.runFrontierQueue();
       res.writeHead(202); return res.end();
     }
     if (path === '/api-bg/task-check' && req.method === 'POST') {   // 2.7: the Task Check worker: answer 202 at once, run afterwards (as on Netlify)
@@ -167,6 +180,7 @@ http.createServer(async (req, res) => {
     if (path === '/ai-policy') file = 'ai-policy.html';
     if (path === '/check') file = 'check.html';
     if (path === '/unsubscribe') file = 'unsubscribe.html';
+    if (path === '/frontier') file = 'frontier.html';
     if (file.includes('..') || !existsSync(STATIC + file)) { res.writeHead(404, { 'content-type': 'text/html', ...Object.fromEntries(headersFor('/404.html')) }); return res.end(readFileSync(STATIC + '404.html')); }
     const hs = Object.fromEntries(headersFor(path));
     res.writeHead(200, { 'content-type': TYPES[file.split('.').pop()] || 'application/octet-stream', ...hs }); res.end(readFileSync(STATIC + file));

@@ -10,6 +10,8 @@ import { createHash } from 'node:crypto';
 import { CHECK_VERSION, CHECK_KINDS, PROVIDER_NAMES } from './ai.mjs';
 import { unsubscribeToken, unsubscribeOk, nudgeEmail, withFooter, BEST_FIT } from './mail.mjs';
 import { CHECK_EXAMPLES } from './check-examples.mjs';
+import { DOMAINS as FRONTIER_DOMAINS } from './frontier.mjs';
+import { bundleChecks, MAX_BUNDLE_BYTES } from './bundle.mjs';
 
 // jsonb parameters are always sent as JSON text: node-postgres would turn a JS array into a Postgres array literal
 const J = (x) => JSON.stringify(x);
@@ -55,7 +57,7 @@ export const v = {
 };
 
 // ---------- the API ----------
-export function createApi({ db, paypal, ai = null, mailer = null, config = {}, log = console }) {
+export function createApi({ db, paypal, ai = null, mailer = null, frontier = null, config = {}, log = console }) {
   const adminEmails = new Set((config.adminEmails || []).map((e) => e.trim().toLowerCase()).filter(Boolean));
   // 2.6.1: the Lead of Cupel is locked on the first sign-in from this address; it never reaches the browser
   const leadEmail = String(config.leadEmail || [...adminEmails][0] || '').trim().toLowerCase();
@@ -423,6 +425,90 @@ export function createApi({ db, paypal, ai = null, mailer = null, config = {}, l
     const template = v.uuid(ctx.body.template_id, 'template_id');
     const due = v.optTimestamp(ctx.body.due_at, 'due_at');
     return { assignment_id: await asUser(ctx, (tx) => tx.value('select app.assign_assessment($1::uuid, $2::uuid, $3::timestamptz)', [expert, template, due])) };
+  });
+
+  // ---------- 2.9: frontier tasks (agent-task bundles) ----------
+  // The candidate briefs and the catalog's counts are public; a bundle is read only by its author and by Cupel.
+  route('GET', '/frontier/briefs', 'public', async () => ({ briefs: await db.asAnon((tx) => tx.value('select app.frontier_briefs_list()')), domains: FRONTIER_DOMAINS }));
+  route('GET', '/frontier/stats', 'public', async () => db.asAnon((tx) => tx.value('select app.frontier_public_stats()')));
+  route('GET', '/frontier/mine', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.my_frontier_tasks()')));
+  // upload a bundle (a new task, or a new version with task_id): the layout is checked here, before anything is stored
+  route('POST', '/frontier/bundles', 'user', async (ctx) => {
+    const b = ctx.body;
+    const fileName = v.str(b.file_name, 'the file name', 1, 200);
+    if (!/\.zip$/i.test(fileName)) throw bad('upload the bundle as a .zip file');
+    const buf = fileB64(b.data_b64, 'data_b64', MAX_BUNDLE_BYTES);
+    const checks = bundleChecks(buf);
+    if (!checks.ok) { const e = new HttpError(400, 'The bundle needs fixing before Cupel can review it: ' + checks.hard[0]); e.checks = { hard: checks.hard, flags: checks.flags }; throw e; }
+    const d = b.declarations && typeof b.declarations === 'object' && !Array.isArray(b.declarations) ? b.declarations : {};
+    const p = {
+      domain: v.oneOf(b.domain, 'domain', Object.keys(FRONTIER_DOMAINS)), brief_id: b.brief_id ? v.uuid(b.brief_id, 'brief') : null,
+      title: v.optStr(b.title, 'the title', 200) || '',
+      declarations: { original: d.original === true, unpublished: d.unpublished === true, no_confidential: d.no_confidential === true, rights: d.rights === true, safe: d.safe === true,
+        ai_used: typeof d.ai_used === 'boolean' ? d.ai_used : null, ai_tools: typeof d.ai_tools === 'string' ? d.ai_tools.trim().slice(0, 300) : '' },
+    };
+    const id = b.task_id ? v.uuid(b.task_id, 'task') : null;
+    const sha = createHash('sha256').update(buf).digest('hex');
+    const out = await asUser(ctx, (tx) => tx.value('select app.submit_frontier_bundle($1::uuid, $2::jsonb, $3::text, $4::text, $5::text, $6::jsonb, $7::jsonb, $8::jsonb)',
+      [id, J(p), fileName, buf.toString('base64'), sha, J(checks.manifest.slice(0, 2000)), J(checks.meta || {}), J(checks.flags)]));
+    return { ...out, flags: checks.flags };
+  }, { maxBody: Math.ceil(MAX_BUNDLE_BYTES * 1.4) + 20_000 });
+  route('GET', '/frontier/tasks/:id/bundle', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task'); const ver = ctx.query && ctx.query.version ? v.int(ctx.query.version, 'version', 1, 10000) : null;
+    return asUser(ctx, (tx) => tx.value('select app.frontier_bundle($1::uuid, $2::int)', [id, ver]));
+  });
+  route('POST', '/frontier/tasks/:id/withdraw', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    await asUser(ctx, (tx) => tx.value('select app.withdraw_frontier_task($1::uuid)', [id])); return { ok: true };
+  });
+  route('GET', '/admin/frontier', 'user', async (ctx) => {
+    const out = await asUser(ctx, (tx) => tx.value('select app.admin_frontier()'));
+    return { ...out, configured: Boolean(frontier && frontier.configured), review_model: frontier ? frontier.reviewModel : null };
+  });
+  route('POST', '/admin/frontier/:id/decide', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    const decision = v.oneOf(ctx.body.decision, 'decision', ['accept', 'return', 'reject', 'review']);
+    return asUser(ctx, (tx) => tx.value('select app.decide_frontier_task($1::uuid, $2::text, $3::text)', [id, decision, v.optStr(ctx.body.note, 'note', 2000)]));
+  });
+  route('POST', '/admin/frontier/:id/trials', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task'); const b = ctx.body;
+    const model = v.str(b.model, 'the model', 3, 60);
+    if (!/^[a-z0-9][a-z0-9.-]{2,59}$/.test(model)) throw bad('name the model as its API id, for example claude-fable-5-2');
+    const n = (k) => v.int(b[k] === undefined || b[k] === '' ? 0 : b[k], 'the number of ' + k + ' trials', 0, 50);
+    const p = { model, agent: v.optStr(b.agent, 'the agent', 80) || '', pass: n('pass'), fail: n('fail'), refused: n('refused'), error: n('error'),
+      cost_cents: b.cost_cents === undefined || b.cost_cents === '' ? 0 : v.int(b.cost_cents, 'the cost', 0, 1000000),
+      minutes: b.minutes === undefined || b.minutes === '' ? null : v.int(b.minutes, 'the minutes', 0, 100000),
+      note: v.optStr(b.note, 'the note', 1000) || '', evidence_url: v.https(b.evidence_url, 'the evidence link') || '',
+      source: b.source === 'author' ? 'author' : 'cupel' };
+    return asUser(ctx, (tx) => tx.value('select app.record_frontier_trials($1::uuid, $2::jsonb)', [id, J(p)]));
+  });
+  route('POST', '/admin/frontier/trials/:id/remove', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'trial');
+    return asUser(ctx, (tx) => tx.value('select app.remove_frontier_trial($1::uuid)', [id]));
+  });
+  route('PATCH', '/admin/frontier/settings', 'user', async (ctx) => {
+    const b = ctx.body; const p = {};
+    if (b.on !== undefined) p.on = v.bool(b.on, 'on');
+    if (b.test_cap_cents !== undefined) p.test_cap_cents = v.int(b.test_cap_cents, 'the monthly testing cap', 0, 1000000);
+    if (b.author_pct !== undefined) p.author_pct = v.int(b.author_pct, 'the author share', 0, 100);
+    if (b.attempts !== undefined) p.attempts = v.int(b.attempts, 'the trials needed', 1, 10);
+    if (b.waiting_max !== undefined) p.waiting_max = v.int(b.waiting_max, 'bundles waiting per author', 1, 20);
+    if (b.solver !== undefined) { const m = v.str(b.solver, 'the solver model', 3, 60); if (!/^[a-z0-9][a-z0-9.-]{2,59}$/.test(m)) throw bad('a model name uses lower-case letters, digits, dots and dashes'); p.solver = m; }
+    if (!Object.keys(p).length) throw bad('nothing to change');
+    return asUser(ctx, (tx) => tx.value('select app.set_frontier_settings($1::jsonb)', [J(p)]));
+  });
+  route('POST', '/admin/frontier/sales', 'user', async (ctx) => {
+    const b = ctx.body;
+    if (!Array.isArray(b.items) || !b.items.length || b.items.length > 500) throw bad('list the tasks sold');
+    const items = b.items.map((x, i) => ({ task: v.str(x && x.task, 'task ' + (i + 1), 3, 60), price_cents: v.cents(x && x.price_cents, 'the price of task ' + (i + 1)), exclusive: (x && x.exclusive) === true }));
+    return asUser(ctx, (tx) => tx.value('select app.record_frontier_sale($1::text, $2::text, $3::text, $4::jsonb)',
+      [v.str(b.buyer, 'the buyer', 2, 200), v.optStr(b.reference, 'the reference', 200) || '', v.optStr(b.note, 'the note', 2000) || '', J(items)]));
+  });
+  route('POST', '/admin/frontier/ping', 'user', async (ctx) => {
+    const set = await asUser(ctx, async (tx) => { await requireAdmin(tx); return tx.value('select app.admin_frontier()'); });
+    if (!frontier || !frontier.configured) return { error: 'ANTHROPIC_API_KEY is not set' };
+    const [review, solver] = await Promise.all([frontier.ping(frontier.reviewModel), frontier.ping((set.settings || {}).solver)]);
+    return { review, solver };
   });
 
   // 2.8.1: remove an assessment nobody has handed in (set by mistake, or the Lead's own); handed-in work is refused
@@ -1160,6 +1246,33 @@ export function createApi({ db, paypal, ai = null, mailer = null, config = {}, l
   }
   const checkKick = (id, kick) => typeof id === 'string' && UUID.test(id) && typeof kick === 'string' && kick === kickFor(id.toLowerCase());
 
+  // 2.9: the frontier queue: one bundle review at a time by the strong model. A review starts only in the first minutes of a run, so it
+  // finishes inside the background function's 15 minutes. Agent trials are run outside Netlify and recorded in Admin.
+  async function runFrontierQueue({ max = 6, windowMs = 4 * 60_000 } = {}) {
+    const started = Date.now(); const done = [];
+    if (!frontier || !frontier.configured) return { ok: false, reason: 'frontier reviews are not configured', done };
+    while (done.length < max && Date.now() - started < windowMs) {
+      let job;
+      try { job = await svc('select app.next_frontier_job()'); } catch (e) { log.error && log.error('frontier queue:', e && e.message); break; }
+      if (!job) break;
+      if (job.wait) { done.push({ wait: job.wait }); break; }
+      const t = job.task;
+      try {
+        const { review, run } = await frontier.review(t, Buffer.from(job.bundle_b64, 'base64'));
+        const nxt = await svc('select app.record_frontier_review($1::uuid, $2::int, $3::jsonb, $4::jsonb)', [t.id, t.version, J(review), J(run)]);
+        done.push({ task: t.code, result: nxt });
+      } catch (e) {
+        const why = String((e && e.message) || 'failed').slice(0, 380);
+        log.error && log.error('frontier ' + t.code + ' review failed: ' + why);   // never the bundle's content
+        const run = { ...((e && e.run) || {}), model: (e && e.run && e.run.model) || (frontier.reviewModel || ''), error: why };
+        try { await svc('select app.frontier_job_failed($1::uuid, $2::int, $3::jsonb)', [t.id, t.version, J(run)]); } catch (e2) { log.error && log.error('frontier failure not recorded:', e2 && e2.message); }
+        done.push({ task: t.code, error: why });
+        if (/ 40[13] /.test(why)) break;   // the key is wrong or lacks access: stop; Cupel sees it in Admin
+      }
+    }
+    return { ok: true, done };
+  }
+
   async function runReviewQueue({ max = 25, budgetMs = 12 * 60_000 } = {}) {
     const started = Date.now(); const done = [];
     if (!ai || !ai.configured) return { ok: false, reason: 'the automatic reading is not switched on', done };
@@ -1673,6 +1786,7 @@ export function createApi({ db, paypal, ai = null, mailer = null, config = {}, l
   return {
     runAiTest,
     runReviewQueue,
+    runFrontierQueue,
     runNudges,
     runTaskChecks,
     checkKick,

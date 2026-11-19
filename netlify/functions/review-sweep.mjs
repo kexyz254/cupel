@@ -9,6 +9,8 @@ export default async () => {
   try { await fetch(site + '/api-bg/review-queue', { method: 'POST', headers: { 'x-cupel-sweep': t } }); } catch { /* the next sweep tries again */ }
   // 2.7: also the Task Check worker, which picks up checks a closed page never started and clears reports older than 24 hours
   try { await fetch(site + '/api-bg/task-check', { method: 'POST', headers: { 'x-cupel-sweep': t } }); } catch { /* the next sweep tries again */ }
+  // 2.9: and the frontier-task queue (bundle reviews)
+  try { await fetch(site + '/api-bg/frontier-queue', { method: 'POST', headers: { 'x-cupel-sweep': t } }); } catch { /* the next sweep tries again */ }
 };
 
 export const config = { schedule: '*/5 * * * *' };
