@@ -384,91 +384,143 @@ export function normalizeCheck(j) {
     questions: (Array.isArray(j.questions) ? j.questions : []).map((q) => cclip(q, 300)).filter(Boolean).slice(0, 4),
     confidence: ['low', 'medium', 'high'].includes(j.confidence) ? j.confidence : 'medium' };
 }
-export function makeAi({ apiKey, baseUrl, model, testModel, fetchImpl = (...a) => fetch(...a), timeoutMs = 50_000, strongTimeoutMs = 300_000, testTimeoutMs = 600_000 } = {}) {
-  const base = String(baseUrl || 'https://api.anthropic.com').replace(/\/+$/, '');
-  const useModel = model || 'claude-haiku-5-5';
-  const useTestModel = testModel || 'claude-opus-5-5';
+// Cupel 2.8: DeepSeek next to Claude. Both speak the Anthropic Messages API; DeepSeek's endpoint is https://api.deepseek.com/anthropic.
+// DeepSeek refuses a forced tool choice while it thinks (400), so its requests ask for the tool with tool_choice auto from the start.
+export const DEEPSEEK_BASE = 'https://api.deepseek.com/anthropic';
+export const PROVIDER_NAMES = { claude: "Anthropic's Claude", deepseek: 'DeepSeek' };
+const usageOf = (j) => (j.usage ? { input_tokens: j.usage.input_tokens, output_tokens: j.usage.output_tokens } : null);
+
+export function makeAi({ apiKey, baseUrl, model, testModel, deepseekKey, deepseekBaseUrl, deepseekModel, deepseekFastModel,
+  fetchImpl = (...a) => fetch(...a), timeoutMs = 50_000, strongTimeoutMs = 300_000, testTimeoutMs = 600_000 } = {}) {
+  const providers = {
+    claude: { name: 'claude', key: apiKey, base: String(baseUrl || 'https://api.anthropic.com').replace(/\/+$/, ''),
+      fast: model || 'claude-haiku-5-5', strong: testModel || 'claude-opus-5-5', autoTool: false, maxStrong: 16000 },
+    deepseek: { name: 'deepseek', key: deepseekKey, base: String(deepseekBaseUrl || DEEPSEEK_BASE).replace(/\/+$/, ''),
+      fast: deepseekFastModel || 'deepseek-flash', strong: deepseekModel || 'deepseek-v4-pro', autoTool: true, maxStrong: 32000 },
+  };
+  const has = (n) => Boolean(providers[n] && providers[n].key);
   // Some models refuse a forced tool choice ({type: 'tool'}) with a 400 that names tool_choice (for example when they always think first).
   // Then the same request goes again with tool_choice auto: the prompts all say to answer by calling the tool, and a reply without the tool
   // call is still read from JSON in the text. The model is remembered, so later calls skip the refused attempt.
   const autoOnly = new Set();
-  async function toolCall(body, what, timeout) {
+  async function toolCall(p, body, what, timeout) {
+    const send = (b) => call({ fetchImpl, base: p.base, apiKey: p.key, timeoutMs: timeout, what, body: b });
     const wanted = body.tool_choice;
-    const send = (b) => call({ fetchImpl, base, apiKey, timeoutMs: timeout, what, body: b });
-    if (wanted && wanted.type === 'tool' && autoOnly.has(body.model)) return send({ ...body, tool_choice: { type: 'auto' } });
+    const forced = wanted && wanted.type === 'tool';
+    if (forced && (p.autoTool || autoOnly.has(p.name + ':' + body.model))) return send({ ...body, tool_choice: { type: 'auto' } });
     try { return await send(body); } catch (e) {
-      if (wanted && wanted.type === 'tool' && / 400 /.test(String(e.message)) && /tool_choice/.test(String(e.message))) {
-        autoOnly.add(body.model);
+      if (forced && / 400 /.test(String(e.message)) && /tool_choice/.test(String(e.message))) {
+        autoOnly.add(p.name + ':' + body.model);
         return send({ ...body, tool_choice: { type: 'auto' } });
       }
       throw e;
     }
   }
+  // the route of one job: { use: 'claude' | 'deepseek', backup: the other one or null }. The caller decides what may go where (client
+  // work is Claude only); here, a provider without a key is skipped for the other, and any failure of the first tries the backup once.
+  // The result says which provider answered, and when it was the backup, for which one and why.
+  async function routed(route, what, fn) {
+    const r = route || {};
+    const use = providers[r.use] ? r.use : 'claude';
+    const backup = r.backup && r.backup !== use && has(r.backup) ? r.backup : null;
+    if (!has(use)) {   // the first choice has no key: the other one does the job as if it were the first
+      if (backup) return { ...(await fn(providers[backup])), provider: backup };
+      throw new Error(what + ' is not configured');
+    }
+    try { return { ...(await fn(providers[use])), provider: use }; } catch (e) {
+      if (!backup) throw e;
+      try { return { ...(await fn(providers[backup])), provider: backup, backup_for: use, backup_reason: String((e && e.message) || 'failed').slice(0, 200) }; }
+      catch (e2) { throw new Error(String((e && e.message) || 'failed') + '; the backup (' + PROVIDER_NAMES[backup] + ') also failed: ' + String((e2 && e2.message) || 'failed')); }
+    }
+  }
+  function toolResult(j, tool) {
+    const tu = (Array.isArray(j.content) ? j.content : []).find((c) => c && c.type === 'tool_use' && c.name === tool.name);
+    return tu && tu.input && typeof tu.input === 'object' && Object.keys(tu.input).length ? tu.input : readingObject(textOf(j), j.stop_reason);
+  }
   return {
-    configured: Boolean(apiKey),
-    model: useModel,
-    testModel: useTestModel,
+    configured: has('claude'),
+    deepseekConfigured: has('deepseek'),
+    model: providers.claude.fast,
+    testModel: providers.claude.strong,
+    has,
+    // what the owner sees in Admin -> AI (never a key)
+    providers() {
+      return Object.fromEntries(Object.values(providers).map((p) => [p.name, { configured: has(p.name), fast: p.fast, strong: p.strong, base: p.base }]));
+    },
+    // a tiny request to see whether a provider answers with this key and these models
+    async ping(name) {
+      const p = providers[name]; if (!p) throw new Error('unknown provider');
+      if (!has(name)) return { ok: false, error: 'no key is set' };
+      const out = {};
+      for (const which of ['fast', 'strong']) {
+        const started = Date.now();
+        try {
+          const j = await call({ fetchImpl, base: p.base, apiKey: p.key, timeoutMs: 60_000, what: PROVIDER_NAMES[name],
+            body: { model: p[which], max_tokens: 400, messages: [{ role: 'user', content: 'Reply with the single word: ready' }], ...(p.name === 'deepseek' ? { thinking: { type: 'disabled' } } : {}) } });
+          out[which] = { ok: true, model: j.model || p[which], ms: Date.now() - started, reply: textOf(j).trim().slice(0, 40) };
+        } catch (e) { out[which] = { ok: false, model: p[which], ms: Date.now() - started, error: String((e && e.message) || 'failed').slice(0, 200) }; }
+      }
+      return { ok: out.fast.ok && out.strong.ok, ...out };
+    },
     // the reading: a forced record_reading tool call, so it cannot drift into prose or be cut off before the answer.
     // strong: the second reading, by the strong model, for work the first reading could not settle or would send back.
-    async firstLook(input) {
-      if (!apiKey) throw new Error('the first look is not configured');
-      const strong = input.strong === true; const useM = strong ? useTestModel : useModel;
-      const body = { model: useM, max_tokens: strong ? 16000 : 8000, system: SYSTEM, tools: [READING_TOOL], tool_choice: { type: 'tool', name: READING_TOOL.name },
-        messages: [{ role: 'user', content: buildPrompt({ ...input, second: strong }) }] };
-      let err = null;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const j = await toolCall(body, 'the first look', strong ? strongTimeoutMs : timeoutMs);
-        try {
-          const tu = (Array.isArray(j.content) ? j.content : []).find((c) => c && c.type === 'tool_use' && c.name === READING_TOOL.name);
-          const raw = tu && tu.input && typeof tu.input === 'object' && Object.keys(tu.input).length ? tu.input : readingObject(textOf(j), j.stop_reason);
-          const out = guardLeaks(normalizeReading(raw, input.task.rubric, input.task.requirements), input.solution, input.task);
-          return { ...out, model: j.model || useM, second: strong, usage: j.usage ? { input_tokens: j.usage.input_tokens, output_tokens: j.usage.output_tokens } : null };
-        } catch (e) { err = e; }
-      }
-      throw err;
+    async firstLook(input, route) {
+      const strong = input.strong === true;
+      return routed(route, 'the first look', async (p) => {
+        const useM = strong ? p.strong : p.fast;
+        const body = { model: useM, max_tokens: strong ? p.maxStrong : 8000, system: SYSTEM, tools: [READING_TOOL], tool_choice: { type: 'tool', name: READING_TOOL.name },
+          messages: [{ role: 'user', content: buildPrompt({ ...input, second: strong }) }] };
+        let err = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const j = await toolCall(p, body, 'the first look', strong ? strongTimeoutMs : timeoutMs);
+          try {
+            const out = guardLeaks(normalizeReading(toolResult(j, READING_TOOL), input.task.rubric, input.task.requirements), input.solution, input.task);
+            return { ...out, model: j.model || useM, second: strong, usage: usageOf(j) };
+          } catch (e) { err = e; }
+        }
+        throw err;
+      });
     },
     // 2.6: grade an assessment with the strong model; the candidate's feedback is checked for key leaks before it is returned
-    async gradeAssessment({ template, key, answers, second = false }) {
-      if (!apiKey) throw new Error('grading is not configured');
-      const body = { model: useTestModel, max_tokens: 16000, system: GRADER, tools: [GRADING_TOOL], tool_choice: { type: 'tool', name: GRADING_TOOL.name },
-        messages: [{ role: 'user', content: gradingPrompt({ template, key, answers, second }) }] };
-      let err = null;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const j = await toolCall(body, 'the grading', strongTimeoutMs);
-        try {
-          const tu = (Array.isArray(j.content) ? j.content : []).find((c) => c && c.type === 'tool_use' && c.name === GRADING_TOOL.name);
-          const raw = tu && tu.input && typeof tu.input === 'object' && Object.keys(tu.input).length ? tu.input : readingObject(textOf(j), j.stop_reason);
-          const g = normalizeGrading(raw, template.rubric, (key && key.defects) || []);
-          const missed = ((key && key.defects) || []).filter((d) => !g.found.includes(d.id)).map((d) => d.text);
-          const ma = (key && key.model_answers) || {};
-          g.feedback = scrubFeedback(g.feedback, [...missed, ...((key && key.decoys) || []), ma.p1 || '', ma.p2 || '', (key && key.notes) || '']);
-          return { ...g, model: j.model || useTestModel, usage: j.usage ? { input_tokens: j.usage.input_tokens, output_tokens: j.usage.output_tokens } : null };
-        } catch (e) { err = e; }
-      }
-      throw err;
+    async gradeAssessment({ template, key, answers, second = false }, route) {
+      return routed(route, 'grading', async (p) => {
+        const body = { model: p.strong, max_tokens: p.maxStrong, system: GRADER, tools: [GRADING_TOOL], tool_choice: { type: 'tool', name: GRADING_TOOL.name },
+          messages: [{ role: 'user', content: gradingPrompt({ template, key, answers, second }) }] };
+        let err = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const j = await toolCall(p, body, 'the grading', strongTimeoutMs);
+          try {
+            const g = normalizeGrading(toolResult(j, GRADING_TOOL), template.rubric, (key && key.defects) || []);
+            const missed = ((key && key.defects) || []).filter((d) => !g.found.includes(d.id)).map((d) => d.text);
+            const ma = (key && key.model_answers) || {};
+            g.feedback = scrubFeedback(g.feedback, [...missed, ...((key && key.decoys) || []), ma.p1 || '', ma.p2 || '', (key && key.notes) || '']);
+            return { ...g, model: j.model || p.strong, usage: usageOf(j) };
+          } catch (e) { err = e; }
+        }
+        throw err;
+      });
     },
     // 2.7: the public Task Check, by the strong model; the result is checked for shape before it is shown
-    async checkTask(input) {
-      if (!apiKey) throw new Error('the task check is not configured');
-      const body = { model: useTestModel, max_tokens: 12000, system: CHECKER, tools: [CHECK_TOOL], tool_choice: { type: 'tool', name: CHECK_TOOL.name },
-        messages: [{ role: 'user', content: checkPrompt(input) }] };
-      let err = null;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const j = await toolCall(body, 'the task check', strongTimeoutMs);
-        try {
-          const tu = (Array.isArray(j.content) ? j.content : []).find((c) => c && c.type === 'tool_use' && c.name === CHECK_TOOL.name);
-          const raw = tu && tu.input && typeof tu.input === 'object' && Object.keys(tu.input).length ? tu.input : readingObject(textOf(j), j.stop_reason);
-          return { ...normalizeCheck(raw), model: j.model || useTestModel, usage: j.usage ? { input_tokens: j.usage.input_tokens, output_tokens: j.usage.output_tokens } : null };
-        } catch (e) { err = e; }
-      }
-      throw err;
+    async checkTask(input, route) {
+      return routed(route, 'the task check', async (p) => {
+        const body = { model: p.strong, max_tokens: p.name === 'claude' ? 12000 : p.maxStrong, system: CHECKER, tools: [CHECK_TOOL], tool_choice: { type: 'tool', name: CHECK_TOOL.name },
+          messages: [{ role: 'user', content: checkPrompt(input) }] };
+        let err = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const j = await toolCall(p, body, 'the task check', strongTimeoutMs);
+          try { return { ...normalizeCheck(toolResult(j, CHECK_TOOL)), model: j.model || p.strong, usage: usageOf(j) }; } catch (e) { err = e; }
+        }
+        throw err;
+      });
     },
+    // the AI test of a task before it goes live: Claude only (the owner's draft, and the frontier model Cupel tests against)
     async attempt({ task }) {
-      if (!apiKey) throw new Error('the AI test is not configured');
-      const j = await call({ fetchImpl, base, apiKey, timeoutMs: testTimeoutMs, what: 'the AI attempt',
-        body: { model: useTestModel, max_tokens: 16000, system: SOLVER, messages: [{ role: 'user', content: solverPrompt(task) }] } });
+      const p = providers.claude;
+      if (!has('claude')) throw new Error('the AI test is not configured');
+      const j = await call({ fetchImpl, base: p.base, apiKey: p.key, timeoutMs: testTimeoutMs, what: 'the AI attempt',
+        body: { model: p.strong, max_tokens: 16000, system: SOLVER, messages: [{ role: 'user', content: solverPrompt(task) }] } });
       const out = parseAttempt(textOf(j));
-      return { ...out, model: j.model || useTestModel, stop_reason: j.stop_reason || null, usage: j.usage ? { input_tokens: j.usage.input_tokens, output_tokens: j.usage.output_tokens } : null };
+      return { ...out, model: j.model || p.strong, provider: 'claude', stop_reason: j.stop_reason || null, usage: usageOf(j) };
     },
   };
 }

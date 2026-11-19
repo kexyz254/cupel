@@ -7,7 +7,8 @@ import { readCapture, toCents } from './paypal.mjs';
 import { generalChecks, keyHint } from './checks.mjs';
 import { taskChecks, textForReview, MAX_ZIP_BYTES } from './tasks.mjs';
 import { createHash } from 'node:crypto';
-import { CHECK_VERSION, CHECK_KINDS } from './ai.mjs';
+import { CHECK_VERSION, CHECK_KINDS, PROVIDER_NAMES } from './ai.mjs';
+import { unsubscribeToken, unsubscribeOk, nudgeEmail, withFooter, BEST_FIT } from './mail.mjs';
 import { CHECK_EXAMPLES } from './check-examples.mjs';
 
 // jsonb parameters are always sent as JSON text: node-postgres would turn a JS array into a Postgres array literal
@@ -54,7 +55,7 @@ export const v = {
 };
 
 // ---------- the API ----------
-export function createApi({ db, paypal, ai = null, config = {}, log = console }) {
+export function createApi({ db, paypal, ai = null, mailer = null, config = {}, log = console }) {
   const adminEmails = new Set((config.adminEmails || []).map((e) => e.trim().toLowerCase()).filter(Boolean));
   // 2.6.1: the Lead of Cupel is locked on the first sign-in from this address; it never reaches the browser
   const leadEmail = String(config.leadEmail || [...adminEmails][0] || '').trim().toLowerCase();
@@ -68,6 +69,26 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
   async function requireAdmin(tx) { if (!(await tx.value('select app.is_admin()'))) throw new HttpError(403, 'administrators only'); }
   async function refuseLead(tx) { if (await tx.value('select app.is_lead()')) throw new HttpError(409, 'The Lead of Cupel does not take assessments or need a passport.'); }
   async function requireEvaluator(tx) { if (!(await tx.value('select app.is_evaluator()'))) throw new HttpError(403, 'Cupel evaluators only'); }
+  // ---------- 2.8: DeepSeek next to Claude ----------
+  // The owner's four switches (Admin -> AI). Client (business) work is read by Claude only, whatever they say; DeepSeek reads expert
+  // work only: starter and paid calibration tasks, and assessments.
+  const AI_DEFAULTS = { backup: true, cheap_first: true, second_opinion: true, check_deepseek: false };
+  async function aiSettings() { try { return { ...AI_DEFAULTS, ...((await db.asService((tx) => tx.value('select app.ai_settings()'))) || {}) }; } catch { return { ...AI_DEFAULTS }; } }
+  const dsOn = () => Boolean(ai && ai.deepseekConfigured);
+  // job: 'first' (a quick first reading), 'strong' (the reading that decides), 'grade' (an assessment grading)
+  function routeFor(set, job, expert) {
+    if (!expert || !dsOn()) return { use: 'claude', backup: null };
+    if (job === 'first' && set.cheap_first) return { use: 'deepseek', backup: 'claude' };
+    return { use: 'claude', backup: set.backup ? 'deepseek' : null };
+  }
+  const otherOf = (p) => (p === 'deepseek' ? 'claude' : 'deepseek');
+  const canSecond = (p) => Boolean(ai && (otherOf(p) === 'deepseek' ? ai.deepseekConfigured : ai.configured));
+  // ---------- 2.8: email Cupel sends itself ----------
+  const site = String(config.siteUrl || 'https://getcupel.com').replace(/\/+$/, '');
+  const mailSecret = String(config.mailSecret || 'cupel-mail-dev');
+  const unsubQuery = (uid) => '?u=' + encodeURIComponent(String(uid).toLowerCase()) + '&t=' + unsubscribeToken(mailSecret, uid);
+  const unsubscribeUrl = (uid) => site + '/unsubscribe' + unsubQuery(uid);        // the page in the email (a button that confirms)
+  const unsubscribeApi = (uid) => site + '/api/unsubscribe' + unsubQuery(uid);    // the mail app's own one-click button (RFC 8058)
 
   async function ensureProfile(user) {
     if (ensured.get(user.sub) === user.email) return;
@@ -103,6 +124,8 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     paypal_link: config.paypalButton && config.paypalButton.id ? 'https://www.paypal.com/ncp/payment/' + encodeURIComponent(config.paypalButton.id) : null,
     contact_email: config.contactEmail || null,
     ai_first_look: Boolean(ai && ai.configured),
+    // 2.8: the Task Check page names the service that reads what is pasted
+    check_ai: ai && ai.deepseekConfigured && (await aiSettings()).check_deepseek ? 'deepseek' : 'claude',
   }));
 
   route('GET', '/catalog', 'public', async () => db.asAnon((tx) => tx.value(`select json_build_object(
@@ -306,7 +329,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     await requireAdmin(tx);
     return tx.value(`select coalesce(json_agg(x order by x.created_at desc), '[]') from (
       select p.id, p.full_name, p.email, p.created_at, p.background, app.not_started(p.id) as not_started,
-        (select max(l.at) from app.email_log l where l.user_id = p.id) as last_emailed_at,
+        (select max(l.at) from app.email_log l where l.user_id = p.id and l.status in ('drafted', 'sent')) as last_emailed_at, p.email_opt_out_at,
         (select coalesce(json_agg(role order by role), '[]') from app.platform_roles r where r.user_id = p.id) as roles,
         e.status as expert_status, e.headline, e.links, e.hours_per_week,
         (select coalesce(json_agg(json_build_object('code', pp.public_code, 'level', pp.level, 'status', pp.status, 'domain_id', pp.domain_id, 'expires_at', pp.expires_at)), '[]')
@@ -324,6 +347,49 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     const template = v.oneOf(b.template || 'custom', 'template', ['next_step', 'paid_tasks', 'custom']);
     const n = await asUser(ctx, (tx) => tx.value('select app.log_emails($1::uuid[], $2::text, $3::text)', [ids, subject, template]));
     return { recorded: n };
+  });
+  // 2.8: Cupel sends email itself (Resend, from a getcupel.com address) when RESEND_API_KEY is set
+  route('GET', '/admin/emails/status', 'user', (ctx) => asUser(ctx, async (tx) => {
+    await requireAdmin(tx);
+    return { ...(await tx.value('select app.admin_email_status()')), configured: Boolean(mailer && mailer.configured), from: mailer && mailer.configured ? mailer.from : null,
+      reply_to: Boolean(mailer && mailer.replyTo) };
+  }));
+  route('POST', '/admin/emails/auto', 'user', async (ctx) => {
+    const on = v.bool(ctx.body.on, 'on');
+    if (on && !(mailer && mailer.configured)) throw bad('automatic nudges need the email service: add RESEND_API_KEY in Netlify (Functions) and redeploy');
+    await asUser(ctx, (tx) => tx.value('select app.set_auto_nudge($1::boolean)', [on]));
+    return { ok: true, on };
+  });
+  route('POST', '/admin/emails/send', 'user', async (ctx) => {
+    const b = ctx.body;
+    if (!(mailer && mailer.configured)) throw new HttpError(503, 'sending from Cupel needs the email service: add RESEND_API_KEY in Netlify (Functions) and redeploy');
+    if (!Array.isArray(b.messages) || !b.messages.length || b.messages.length > 50) throw bad('send between 1 and 50 emails at a time');
+    const template = v.oneOf(b.template || 'custom', 'template', ['next_step', 'paid_tasks', 'custom']);
+    const msgs = b.messages.map((m) => ({ user_id: v.uuid(m && m.user_id, 'user_id'), subject: v.str(m && m.subject, 'subject', 1, 300), text: v.str(m && m.body, 'body', 10, 20000) }));
+    const me = await asUser(ctx, async (tx) => { await requireAdmin(tx); return tx.value('select app.uid()'); });
+    const who = await svc('select app.email_recipients($1::uuid[])', [msgs.map((m) => m.user_id)]);
+    const out = { sent: 0, failed: 0, skipped: 0, errors: [] };
+    for (const m of msgs) {
+      const r = who[m.user_id];
+      if (!r || !r.email || r.opted_out) { out.skipped++; continue; }
+      try {
+        const sent = await mailer.send({ to: r.email, subject: m.subject, text: withFooter(m.text, unsubscribeUrl(m.user_id)), listUnsubscribe: unsubscribeApi(m.user_id) });
+        await svc('select app.record_email($1::uuid, $2::uuid, $3::text, $4::text, false, $5::text, $6::text, null)', [m.user_id, me, m.subject, template, 'sent', sent.id]);
+        out.sent++;
+      } catch (e) {
+        const why = String((e && e.message) || 'failed').slice(0, 300);
+        await svc('select app.record_email($1::uuid, $2::uuid, $3::text, $4::text, false, $5::text, null, $6::text)', [m.user_id, me, m.subject, template, 'failed', why]);
+        out.failed++; if (out.errors.length < 3) out.errors.push((r.full_name || 'someone') + ': ' + why);
+      }
+    }
+    return out;
+  }, { maxBody: 1_200_000 });
+  // one-click unsubscribe: from the link in an email (the page posts here) or from the mail app's own button (RFC 8058)
+  route('POST', '/unsubscribe', 'public', async (ctx) => {
+    const u = String(ctx.query.u || (ctx.body && ctx.body.u) || ''); const t = String(ctx.query.t || (ctx.body && ctx.body.t) || '');
+    if (!UUID.test(u) || !unsubscribeOk(mailSecret, u, t)) throw bad('this unsubscribe link is not valid');
+    await svc('select app.email_opt_out($1::uuid)', [u.toLowerCase()]);
+    return { ok: true, message: 'You are unsubscribed. Cupel will not send you these emails again.' };
   });
 
   route('POST', '/admin/roles', 'user', async (ctx) => {
@@ -393,6 +459,24 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     const on = v.bool(ctx.body.on, 'on');
     await asUser(ctx, (tx) => tx.value('select app.set_assessment_auto($1::boolean)', [on]));
     return { ok: true, on };
+  });
+  // 2.8: Admin -> AI: the four switches, which providers have keys, a connection test, and what each provider did this week
+  route('GET', '/admin/ai', 'user', (ctx) => asUser(ctx, async (tx) => {
+    await requireAdmin(tx);
+    return { settings: await tx.value('select app.ai_settings()'), providers: ai && ai.providers ? ai.providers() : { claude: { configured: Boolean(ai && ai.configured) }, deepseek: { configured: false } },
+      usage: await tx.value('select app.ai_usage()') };
+  }));
+  route('PATCH', '/admin/ai', 'user', async (ctx) => {
+    const p = {};
+    for (const k of ['backup', 'cheap_first', 'second_opinion', 'check_deepseek']) if (ctx.body[k] !== undefined) p[k] = v.bool(ctx.body[k], k);
+    if (!Object.keys(p).length) throw bad('send the settings to change');
+    return { settings: await asUser(ctx, (tx) => tx.value('select app.set_ai_settings($1::jsonb)', [J(p)])) };
+  });
+  route('POST', '/admin/ai/ping', 'user', async (ctx) => {
+    const name = v.oneOf(ctx.body.provider, 'provider', ['claude', 'deepseek']);
+    await asUser(ctx, (tx) => requireAdmin(tx));
+    if (!ai || !ai.ping) throw new HttpError(503, 'the AI layer is not available');
+    return ai.ping(name);
   });
   route('POST', '/admin/assessments/:id/grade', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'assignment');
@@ -769,7 +853,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
       est_minutes: v.int(b.est_minutes === undefined || b.est_minutes === null ? 60 : b.est_minutes, 'est_minutes', 10, 1200),
     };
   }
-  const workerView = (r) => { if (!r) return r; const { suggested_score, reviewer_notes, model, usage, ...rest } = r; return rest; };
+  const workerView = (r) => { if (!r) return r; const { suggested_score, reviewer_notes, model, usage, backup_reason, second_opinion, first_reading, ...rest } = r; return rest; };
   async function myClaim(ctx, id) {
     const work = await asUser(ctx, (tx) => tx.value('select app.my_task_work()'));
     const c = (work.claims || []).find((x) => x.id === id);
@@ -801,6 +885,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
       input = { statement: v.str(b.statement, 'the task or question', 30, 20000), tests: opt('tests', 20000), rubric: opt('rubric', 20000), solution: opt('solution', 20000), notes: opt('notes', 4000) };
       if (Object.values(input).reduce((n, x) => n + x.length, 0) > 40000) throw bad('That is too long for one check: keep it under 40,000 characters in all.');
     }
+    if (!example && b.ai === 'deepseek' && dsOn() && (await aiSettings()).check_deepseek) input._ai = 'deepseek';   // 2.8: what the page told the visitor
     const r = await db.asService((tx) => tx.value('select app.create_task_check($1::text, $2::text, $3::jsonb, $4::text, $5::text)', [visitorOf(ctx.headers), kind, J(input), example, CHECK_VERSION]));
     return { id: r.id, cached: r.cached, left: r.left === undefined ? null : r.left, kick: kickFor(r.id) };
   }, { maxBody: 120_000 });
@@ -817,7 +902,12 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     return { ok: true };
   });
   route('GET', '/tasks', 'user', (ctx) => asUser(ctx, (tx) => tx.value('select app.task_pool()')));
-  route('GET', '/tasks/mine', 'user', (ctx) => asUser(ctx, (tx) => tx.value('select app.my_task_work()')));
+  route('GET', '/tasks/mine', 'user', async (ctx) => {
+    const w = await asUser(ctx, (tx) => tx.value('select app.my_task_work()'));
+    const ids = ((w && w.claims) || []).map((c) => c.task && c.task.id).filter(Boolean);
+    if (ids.length) { const m = await svc('select app.ai_help_map($1::uuid[])', [ids]); for (const c of w.claims) c.ai_help = Boolean(c.task && m[c.task.id]); }   // 2.8
+    return w;
+  });
   route('POST', '/tasks/terms', 'user', async (ctx) => {
     const version = v.str(ctx.body.version, 'version', 3, 40);
     await asUser(ctx, (tx) => tx.value('select app.accept_task_terms($1::text)', [version]));
@@ -825,6 +915,10 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
   });
   route('POST', '/tasks/:id/claim', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'task');
+    // 2.8: paid work needs somewhere to send the pay first (starter tasks are free)
+    if (await svc('select app.needs_payout_details($1::uuid, $2::uuid)', [id, ctx.user.sub])) {
+      throw bad('add how you want to be paid (your PayPal link or email, or your M-PESA number) under "How you get paid" before taking paid work');
+    }
     const ack = ctx.body && ctx.body.confidential_ack === true;
     const claim = await asUser(ctx, (tx) => tx.value('select app.claim_paid_task($1::uuid, $2::boolean)', [id, ack]));
     return { claim_id: claim };
@@ -863,7 +957,8 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
       else {
         let text = { files: [], skipped: [] }; try { text = textForReview(buf); } catch { /* the model sees the file list only */ }
         const solution = await db.asService((tx) => tx.value('select app.task_solution_for_review($1::uuid)', [c.task.id]));
-        try { result = await ai.firstLook({ task: c.task, files: text.files, skipped: text.skipped, manifest, note: '', solution }); status = 'done'; }
+        const route = routeFor(await aiSettings(), 'first', await svc('select app.expert_work_claim($1::uuid)', [id]));
+        try { result = await ai.firstLook({ task: c.task, files: text.files, skipped: text.skipped, manifest, note: '', solution }, route); status = 'done'; }
         catch (e) { log.warn && log.warn('full check failed:', e && e.message); status = 'failed'; result = { error: String((e && e.message) || 'failed').slice(0, 200) }; }
       }
     }
@@ -930,25 +1025,42 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     if (!(await db.asService((tx) => tx.value('select app.auto_review_on($1::text)', [kind])))) return null;
     const inp = await db.asService((tx) => tx.value('select app.task_ai_inputs($1::uuid)', [sid]));
     if (!inp) return null;
+    const set = await aiSettings();
+    const expert = await svc('select app.expert_work_submission($1::uuid)', [sid]);
     const store = (status, result) => db.asService((tx) => tx.value('select app.store_task_ai($1::uuid, $2::text, $3::jsonb)', [sid, status, result === null ? null : J(result)]));
     let text = { files: [], skipped: [] };
     try { if (inp.file_b64) text = textForReview(Buffer.from(inp.file_b64, 'base64')); } catch { /* the model sees the file list only */ }
     const solution = await db.asService((tx) => tx.value('select app.task_solution_for_submission($1::uuid)', [sid]));
-    const read = async (strong) => {
-      try { return await ai.firstLook({ task: inp.task, files: text.files, skipped: text.skipped, manifest: inp.manifest, note: inp.note, solution, overrides: inp.overrides, strong }); }
+    const read = async (strong, route) => {
+      try { return await ai.firstLook({ task: inp.task, files: text.files, skipped: text.skipped, manifest: inp.manifest, note: inp.note, solution, overrides: inp.overrides, strong }, route); }
       catch (e) { await store('failed', { error: String((e && e.message) || 'failed').slice(0, 200) }); throw e; }
     };
     let r = inp.ai_status === 'done' && inp.ai_result && !inp.ai_result.error ? inp.ai_result : null;
-    if (!r) { r = await read(false); await store('done', r); }
+    if (!r) { r = await read(false, routeFor(set, 'first', expert)); await store('done', r); }
     let d = autoDecision(r, inp.overrides, kind);
-    if (!d || d.decision !== 'accepted') {
+    // 2.8: a quick first reading by DeepSeek may settle a free starter task, but paid work is decided by the strong reading
+    if (!d || d.decision !== 'accepted' || (kind === 'practice' && r.provider === 'deepseek')) {
       const r1 = r;
-      r = await read(true);
-      r = { ...r, first_reading: { model: r1.model, suggested_score: r1.suggested_score, confidence: r1.confidence } };
+      r = await read(true, routeFor(set, 'strong', expert));
+      r = { ...r, first_reading: { model: r1.model, provider: r1.provider || 'claude', suggested_score: r1.suggested_score, confidence: r1.confidence } };
       await store('done', r);
       d = finalDecision(r, kind);
     }
     if (!d) return { decision: 'cupel' };
+    // 2.8: the second opinion on paid calibration work: the other provider reads it too; if it reaches another decision, Cupel decides
+    if (kind === 'practice' && expert && set.second_opinion && canSecond(r.provider || 'claude')) {
+      const other = otherOf(r.provider || 'claude');
+      let so;
+      try {
+        const r2 = await ai.firstLook({ task: inp.task, files: text.files, skipped: text.skipped, manifest: inp.manifest, note: inp.note, solution, overrides: inp.overrides, strong: true }, { use: other, backup: null });
+        const d2 = finalDecision(r2, kind);
+        so = { provider: other, model: r2.model, decision: d2 ? d2.decision : 'unsure', suggested_score: r2.suggested_score, confidence: r2.confidence, summary: r2.summary,
+          gaps: d2 ? d2.gaps.map((x) => x.id) : [], agrees: Boolean(d2 && d2.decision === d.decision) };
+      } catch (e) { so = { provider: other, error: String((e && e.message) || 'failed').slice(0, 200), agrees: null }; }
+      r = { ...r, second_opinion: so };
+      await store('done', r);
+      if (so.agrees === false) return { decision: 'cupel', held: 'the two readings disagree (' + PROVIDER_NAMES[r.provider || 'claude'] + ': ' + d.decision + ', ' + PROVIDER_NAMES[other] + ': ' + so.decision + ')' };
+    }
     const fn = kind === 'starter' ? 'app.auto_review_starter' : 'app.auto_review_paid';
     const out = await db.asService((tx) => tx.value('select ' + fn + '($1::uuid, $2::text, $3::int, $4::text)', [sid, d.decision, d.score, autoFeedback(d, r, kind, payCents)]));
     return ['accepted', 'changes', 'rejected'].includes(out) ? { decision: out, score: out === 'accepted' ? d.score : null, pay_cents: out === 'accepted' && kind === 'practice' ? payCents : null } : { decision: 'cupel' };
@@ -961,29 +1073,54 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     return Math.max(0, band - Math.floor(falseClaims / 2));
   }
   const weightedOf = (rubric, scores) => { let w = 0; let s = 0; for (const c of rubric) { w += Number(c.weight); s += Number(c.weight) * Number(scores[c.id]); } return w ? s / w : 0; };
+  // the outcome as app.record_assessment_grading decides it: the weighted score reaches the pass line and no objective criterion is below its floor
+  function outcomeOf(rubric, rules, scores) {
+    const w = weightedOf(rubric, scores);
+    const objMin = Math.min(4, ...rubric.filter((c) => c.objective).map((c) => Number(scores[c.id])));
+    return w >= Number(rules.verified_min) && objMin >= Number(rules.objective_min) ? 'pass' : 'fail';
+  }
   async function gradeAssessmentWork(aid) {
     if (!ai || !ai.configured || typeof ai.gradeAssessment !== 'function') return null;
     if (!(await svc('select app.assessment_auto_on()'))) return null;
     const inp = await svc('select app.assessment_grading_inputs($1::uuid)', [aid]);
     if (!inp) return null;
     if (!inp.key || !Array.isArray(inp.key.defects)) throw new Error('this assessment has no answer key to grade against');
+    const set = await aiSettings();
+    const route = routeFor(set, 'grade', true);   // an assessment is the candidate's own work: expert work
     const tpl = inp.template; const rubric = tpl.rubric || []; const rules = tpl.pass_rules || {};
     const fix = (g) => { const sc = { ...g.scores }; for (const c of rubric) if (c.objective && Array.isArray(c.bands)) sc[c.id] = objectiveScore(c, g.found.length, g.false_claims.length); return { ...g, scores: sc }; };
-    const g1 = fix(await ai.gradeAssessment({ template: tpl, key: inp.key, answers: inp.answers }));
+    const g1 = fix(await ai.gradeAssessment({ template: tpl, key: inp.key, answers: inp.answers }, route));
     const w1 = weightedOf(rubric, g1.scores);
     const near = Math.abs(w1 - Number(rules.verified_min || 2.6)) <= 0.3 || Math.abs(w1 - Number(rules.senior_min || 3.2)) <= 0.15 || g1.confidence === 'low';
-    const brief = (g) => ({ scores: g.scores, found: g.found, false_claims: g.false_claims, notes: g.notes, summary: g.summary, confidence: g.confidence, model: g.model });
+    const brief = (g) => ({ scores: g.scores, found: g.found, false_claims: g.false_claims, notes: g.notes, summary: g.summary, confidence: g.confidence, model: g.model, provider: g.provider || 'claude',
+      ...(g.backup_for ? { backup_for: g.backup_for } : {}) });
     let fin = g1; const detail = [brief(g1)];
     if (near) {   // close to the line, or unsure: an independent second grading, averaged like two reviewers
-      const g2 = fix(await ai.gradeAssessment({ template: tpl, key: inp.key, answers: inp.answers, second: true }));
+      const g2 = fix(await ai.gradeAssessment({ template: tpl, key: inp.key, answers: inp.answers, second: true }, route));
       detail.push(brief(g2));
       const scores = {}; for (const c of rubric) scores[c.id] = (g1.scores[c.id] + g2.scores[c.id]) / 2;
       const rank = { low: 0, medium: 1, high: 2 };
       fin = { ...g1, scores, found: [...new Set([...g1.found, ...g2.found])], false_claims: g1.false_claims.length >= g2.false_claims.length ? g1.false_claims : g2.false_claims,
         summary: 'First grading: ' + g1.summary + ' Second grading: ' + g2.summary, confidence: rank[g2.confidence] < rank[g1.confidence] ? g2.confidence : g1.confidence };
     }
+    // 2.8: the second opinion: the other provider grades it independently; if the outcome differs, Cupel decides (the assessment is held)
+    const decider = g1.provider || 'claude';
+    if (set.second_opinion && canSecond(decider) && rubric.length) {
+      const other = otherOf(decider);
+      const outcome = outcomeOf(rubric, rules, fin.scores);
+      try {
+        const gs = fix(await ai.gradeAssessment({ template: tpl, key: inp.key, answers: inp.answers, second: true }, { use: other, backup: null }));
+        const os = outcomeOf(rubric, rules, gs.scores);
+        detail.push({ ...brief(gs), second_opinion: true, outcome: os, agrees: os === outcome });
+        if (os !== outcome) {
+          const why = 'the two graders disagree: ' + PROVIDER_NAMES[decider] + ' ' + outcome + ' (' + weightedOf(rubric, fin.scores).toFixed(2) + '), ' + PROVIDER_NAMES[other] + ' ' + os + ' (' + weightedOf(rubric, gs.scores).toFixed(2) + ')';
+          await svc('select app.hold_assessment_grading($1::uuid, $2::jsonb)', [aid, J({ reason: why, readings: detail, at: new Date().toISOString() })]);
+          return { outcome: null, held: why };
+        }
+      } catch (e) { detail.push({ second_opinion: true, provider: other, error: String((e && e.message) || 'failed').slice(0, 200) }); }
+    }
     return svc('select app.record_assessment_grading($1::uuid, $2::jsonb, $3::text[], $4::jsonb, $5::jsonb, $6::text, $7::text, $8::text, $9::int, $10::text, $11::jsonb)',
-      [aid, J(fin.scores), fin.found, J(fin.false_claims), J(fin.notes), fin.summary, fin.feedback, fin.confidence, detail.length, g1.model || null, J(detail)]);
+      [aid, J(fin.scores), fin.found, J(fin.false_claims), J(fin.notes), fin.summary, fin.feedback, fin.confidence, Math.min(3, detail.filter((x) => x.scores).length), g1.model || null, J(detail)]);
   }
   // the queue: one item at a time until it is empty, the budget runs out or max items are done. Run by the background function
   // (started by the workspace after a hand-in, and by the sweep every 5 minutes). Never throws.
@@ -993,12 +1130,18 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     const started = Date.now(); let done = 0;
     try { await db.asService((tx) => tx.value('select app.purge_task_checks()')); } catch (e) { log.error && log.error('check purge', e && e.message); }
     if (!ai || !ai.configured || !ai.checkTask) return { done };
+    const set = await aiSettings();
     while (done < max && Date.now() - started < budgetMs) {
       const job = await db.asService((tx) => tx.value('select app.next_task_check()'));
       if (!job) break;
       try {
-        const r = await ai.checkTask({ kind: job.kind, ...(job.input || {}) });
-        const { model, usage, ...result } = r;
+        const { _ai, ...input } = job.input || {};
+        // a pasted item goes to DeepSeek only when the page said so when it was sent and the switch is still on; the built-in examples
+        // are Cupel's own text, so they may use the backup
+        const route = job.example ? { use: 'claude', backup: set.backup && dsOn() ? 'deepseek' : null }
+          : _ai === 'deepseek' && set.check_deepseek && dsOn() ? { use: 'deepseek', backup: 'claude' } : { use: 'claude', backup: null };
+        const r = await ai.checkTask({ kind: job.kind, ...input }, route);
+        const { model, usage, backup_reason, ...result } = r;
         await db.asService((tx) => tx.value('select app.finish_task_check($1::uuid, $2::jsonb, null, $3::text, $4::jsonb)', [job.id, J(result), model || null, J(usage || null)]));
       } catch (e) {
         const why = String((e && e.message) || 'the check failed').slice(0, 300);
@@ -1034,7 +1177,8 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
         const finish = (state, err) => svc('select app.finish_assessment_grading($1::uuid, $2::text, $3::text)', [item.assignment_id, state, err || null]);
         try {
           const r = await gradeAssessmentWork(item.assignment_id);
-          await finish(r && r.outcome ? 'done' : 'skipped'); done.push({ assignment: item.assignment_id, decision: r && r.outcome ? r.outcome : 'skipped', score: r && r.score, passport: r && r.passport });
+          await finish(r && r.outcome ? 'done' : r && r.held ? 'cupel' : 'skipped');
+          done.push({ assignment: item.assignment_id, decision: r && r.outcome ? r.outcome : r && r.held ? 'cupel' : 'skipped', score: r && r.score, passport: r && r.passport });
         } catch (e) {
           log.warn && log.warn('automatic grading failed (try ' + item.attempt + '):', e && e.message);
           await finish('failed', String((e && e.message) || 'failed')); done.push({ assignment: item.assignment_id, decision: 'failed' });
@@ -1053,11 +1197,22 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     const buf = fileB64(ctx.body.data_b64, 'data_b64', MAX_ZIP_BYTES + 1024 * 1024);
     const c = await myClaim(ctx, id);
     if (!['active', 'changes'].includes(c.status)) throw bad('this task is not waiting for your work');
+    // 2.8: the declaration. AI tools are allowed on paid calibration tasks, and on client work whose business allowed AI help; then the
+    // expert names them and confirms they checked, ran and rewrote the work. Starter tasks are done without AI tools.
+    const aiUsed = ctx.body.ai_used === true;
+    let tools = '';
+    if (aiUsed) {
+      const helpOk = await svc('select app.ai_help_allowed_for_task($1::uuid)', [c.task.id]);
+      if (!helpOk) throw bad(c.task.kind === 'starter' ? 'starter tasks are done without AI tools: they count towards a passport, which shows your own skill'
+        : 'the business has not allowed AI help on this work, so it is done without AI tools');
+      tools = v.str(ctx.body.tools, 'tools', 3, 500);
+      if (ctx.body.ai_checked !== true) throw bad('confirm that you checked every part, ran any code yourself and put the work in your own words');
+    }
     const { manifest, root, ...pub } = taskChecks({ buf, fileName, requiredFiles: c.task.required_files });
     if (!pub.ok) { const e = new HttpError(400, 'fix the problems the checks found before submitting'); e.checks = pub; throw e; }
     const sid = await asUser(ctx, (tx) => tx.value('select app.submit_task_work($1::uuid, $2::text, $3::text, $4::jsonb, $5::jsonb, $6::text, $7::jsonb)',
       [id, fileName, buf.toString('base64'), J(manifest), J(pub), note, J(overrides)]));
-    await db.asService((tx) => tx.value('select app.record_tools_declared($1::uuid)', [sid]));
+    await db.asService((tx) => tx.value('select app.record_tools_declared($1::uuid, $2::boolean, $3::text)', [sid, aiUsed, tools]));
     let auto = null;   // 2.5.3: queued; the workspace starts the background run and shows the result when it is recorded
     if (ai && ai.configured && c.task && (c.task.kind === 'starter' || (c.task.kind === 'practice' && !c.client_work && !c.task.project_id))) {
       const on = await db.asService((tx) => tx.value('select app.auto_review_on($1::text)', [c.task.kind]));
@@ -1085,7 +1240,8 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     try { if (inp.file_b64) text = textForReview(Buffer.from(inp.file_b64, 'base64')); } catch { /* unreadable: the model sees the file list only */ }
     try {
       const solution = await db.asService((tx) => tx.value('select app.task_solution_for_submission($1::uuid)', [id]));
-      const r = await ai.firstLook({ task: inp.task, files: text.files, skipped: text.skipped, manifest: inp.manifest, note: inp.note, solution });
+      const route = routeFor(await aiSettings(), 'first', await svc('select app.expert_work_submission($1::uuid)', [id]));
+      const r = await ai.firstLook({ task: inp.task, files: text.files, skipped: text.skipped, manifest: inp.manifest, note: inp.note, solution }, route);
       await store('done', r);
       return { ai_status: 'done', ai: view(r) };
     } catch (e) {
@@ -1106,9 +1262,16 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     const id = v.uuid(ctx.params.id, 'file');
     return asUser(ctx, (tx) => tx.value('select app.task_file($1::text, $2::uuid)', [kind, id]));
   });
+  // 2.8: how the expert wants to be paid, saved once (a PayPal link or email, and/or an M-PESA number, one as the default)
+  route('GET', '/me/payout', 'user', (ctx) => asUser(ctx, (tx) => tx.value('select app.my_payout_details()')));
+  route('PUT', '/me/payout', 'user', async (ctx) => {
+    const paypal = v.optStr(ctx.body.paypal, 'paypal', 120) || null; const mpesa = v.optStr(ctx.body.mpesa, 'mpesa', 30) || null;
+    const preferred = ctx.body.preferred === undefined || ctx.body.preferred === null || ctx.body.preferred === '' ? null : v.oneOf(ctx.body.preferred, 'preferred', ['paypal', 'mpesa']);
+    return asUser(ctx, (tx) => tx.value('select app.set_payout_details($1::text, $2::text, $3::text)', [paypal, mpesa, preferred]));
+  });
   route('POST', '/tasks/payouts', 'user', async (ctx) => {
-    const method = v.oneOf(ctx.body.method, 'method', ['paypal', 'mpesa']);
-    const dest = v.str(ctx.body.destination, 'destination', 5, 120);
+    const method = ctx.body.method === undefined || ctx.body.method === null || ctx.body.method === '' ? null : v.oneOf(ctx.body.method, 'method', ['paypal', 'mpesa']);
+    const dest = v.optStr(ctx.body.destination, 'destination', 120) || '';   // empty: the saved details
     const id = await asUser(ctx, (tx) => tx.value('select app.request_task_payout($1::text, $2::text)', [method, dest]));
     return { payout_id: id };
   });
@@ -1117,10 +1280,13 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
   route('GET', '/admin/tasks', 'user', (ctx) => asUser(ctx, async (tx) => {
     await requireAdmin(tx);
     await tx.value('select app.purge_old_task_files()');
-    return { ...(await tx.value('select app.admin_task_board()')), projects: await tx.value('select app.task_project_choices()'), ai_first_look: Boolean(ai && ai.configured),
+    const board = await tx.value('select app.admin_task_board()');
+    const sids = (board.reviews || []).map((r) => r.submission_id);   // 2.8: each hand-in's declaration of AI tools
+    if (sids.length) { const m = await svc('select app.submission_tools($1::uuid[])', [sids]); for (const r of board.reviews) r.tools = m[r.submission_id] || null; }
+    return { ...board, projects: await tx.value('select app.task_project_choices()'), ai_first_look: Boolean(ai && ai.configured),
       auto_reviews: await tx.value('select app.admin_auto_reviews(40)'), starter_auto_review: await tx.value("select app.auto_review_on('starter')"), paid_auto_review: await tx.value("select app.auto_review_on('practice')"),
       extras: await tx.value('select app.admin_task_extras()'), ai_test_model: ai && ai.configured ? ai.testModel || null : null,
-      auto_queue: await tx.value('select app.admin_auto_queue()') };
+      auto_queue: await tx.value('select app.admin_auto_queue()'), ai_settings: await tx.value('select app.ai_settings()') };
   }));
   // Cupel 2.5: the hidden solution (administrators only) and the Test with AI runs
   route('GET', '/admin/tasks/:id/solution', 'user', async (ctx) => {
@@ -1290,6 +1456,11 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
   route('POST', '/business/orders/:id/ai-checks', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'work'); const on = v.bool(ctx.body.on, 'on');
     await asUser(ctx, (tx) => tx.value('select app.set_work_ai_checks($1::uuid, $2::boolean)', [id, on]));
+    return { ok: true, on };
+  });
+  route('POST', '/business/orders/:id/ai-help', 'user', async (ctx) => {   // 2.8: experts may use AI tools on this order (declared on each delivery)
+    const id = v.uuid(ctx.params.id, 'work'); const on = v.bool(ctx.body.on, 'on');
+    await asUser(ctx, (tx) => tx.value('select app.set_work_ai_help($1::uuid, $2::boolean)', [id, on]));
     return { ok: true, on };
   });
   route('POST', '/business/:id/terms', 'user', async (ctx) => {
@@ -1466,9 +1637,37 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     }
   }
 
+  // 2.8: automatic nudges, run by the 5-minute sweep: the "next step" email to people who signed up and have not started (see
+  // app.nudges_due). On only when the owner switched them on and the email service is configured. Never throws.
+  async function runNudges({ max = 20 } = {}) {
+    if (!mailer || !mailer.configured) return { sent: 0, reason: 'email is not configured' };
+    try {
+      if (!(await svc('select app.auto_nudge_on()'))) return { sent: 0, reason: 'off' };
+      const due = (await svc('select app.nudges_due($1::int)', [max])) || [];
+      const codes = [...new Set(due.map((p) => BEST_FIT[p.background]).filter(Boolean))];
+      const tpls = codes.length ? (await db.asAnon((tx) => tx.value(`select coalesce(json_object_agg(code, json_build_object('code', code, 'title', title, 'minutes', brief ->> 'minutes')), '{}')
+        from app.assessment_templates where active and code = any($1::text[])`, [codes]))) || {} : {};
+      let sent = 0; let failed = 0;
+      for (const p of due) {
+        if (adminEmails.has(String(p.email || '').toLowerCase())) continue;
+        const url = unsubscribeUrl(p.user_id);
+        const m = nudgeEmail({ person: p, template: tpls[BEST_FIT[p.background]] || null, round: p.round, site, signature: config.mailSignature || 'Peter\nCupel', unsubscribeUrl: url });
+        try {
+          const r = await mailer.send({ to: p.email, subject: m.subject, text: m.text, listUnsubscribe: unsubscribeApi(p.user_id) });
+          await svc('select app.record_email($1::uuid, null, $2::text, $3::text, true, $4::text, $5::text, null)', [p.user_id, m.subject, 'next_step', 'sent', r.id]); sent++;
+        } catch (e) {
+          await svc('select app.record_email($1::uuid, null, $2::text, $3::text, true, $4::text, null, $5::text)', [p.user_id, m.subject, 'next_step', 'failed', String((e && e.message) || 'failed').slice(0, 300)]); failed++;
+          if (/ 40[13] /.test(String(e && e.message))) break;   // the key is wrong: stop, the owner sees the failure on the desk
+        }
+      }
+      return { sent, failed };
+    } catch (e) { log.error && log.error('nudges stopped:', e && e.message); return { sent: 0, reason: String((e && e.message) || 'failed') }; }
+  }
+
   return {
     runAiTest,
     runReviewQueue,
+    runNudges,
     runTaskChecks,
     checkKick,
     routes: () => routes.map((r) => `${r.method} ${r.re.source}`),
@@ -1493,7 +1692,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
         if (who) await ensureProfile(who);
 
         let body = {};
-        if (method !== 'GET' && rawBody && match.r.method !== 'GET' && p !== '/paypal/webhook') {
+        if (method !== 'GET' && rawBody && match.r.method !== 'GET' && p !== '/paypal/webhook' && !(p === '/unsubscribe' && !/^\s*\{/.test(rawBody))) {
           try { body = JSON.parse(rawBody); } catch { return { status: 400, body: { error: 'the request body must be JSON' } }; }
           if (!body || typeof body !== 'object' || Array.isArray(body)) return { status: 400, body: { error: 'the request body must be a JSON object' } };
         }
