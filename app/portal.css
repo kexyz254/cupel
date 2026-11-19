@@ -267,3 +267,9 @@ form[data-form="submitTask"] .fld .code{font-weight:700}
 .rolepick .muted{font-size:14.5px}
 @media (max-width:820px){.gsteps{grid-template-columns:1fr 1fr}}
 @media (max-width:520px){.gsteps{grid-template-columns:1fr}.guide{padding:16px}}
+
+/* 2.8: held items, the declaration of AI tools at hand-in */
+.notice.urgent{border-left-color:var(--seal);background:#FFF7F8}
+fieldset.tools{border:1px solid var(--line, #CBD3DC);border-radius:6px;padding:10px 14px;margin:10px 0}
+fieldset.tools legend{font-weight:620;padding:0 6px}
+fieldset.tools .check{display:flex;gap:8px;align-items:flex-start;margin:4px 0}

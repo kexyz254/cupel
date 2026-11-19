@@ -22,6 +22,13 @@
 
   try { $('#logoMark').innerHTML = CupelKit.hallmarks([{ shape: 'shield', text: 'C', label: 'Cupel' }], 32); } catch (e) { /* the logo is decoration */ }
   $('#dimList').innerHTML = DIMS.map(([, t, d]) => '<div class="dim"><b>' + esc(t) + '</b><span>' + esc(d) + '</span></div>').join('');
+  // 2.8: the service that reads what is pasted: Claude, or DeepSeek when Cupel switches it on (the page says so before anything is sent)
+  const WHO = { claude: ["Claude (Anthropic's API)", 'Claude'], deepseek: ["DeepSeek's API (servers in China), or Claude (Anthropic's API) if DeepSeek is unavailable", 'DeepSeek'] };
+  let checkAi = 'claude';
+  fetch('/api/config').then((r) => r.json()).then((c) => {
+    if (c && c.check_ai === 'deepseek') { checkAi = 'deepseek'; $('#ckWho').textContent = WHO.deepseek[0]; $('#ckWho2').textContent = WHO.deepseek[1]; }
+  }).catch(() => { /* the page keeps naming Claude, which is always allowed */ });
+  const byWho = (x) => (x && x.provider === 'deepseek' ? 'DeepSeek' : 'Claude');
 
   async function api(method, path, body) {
     const res = await fetch('/api' + path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -65,7 +72,7 @@
     if (st.length < 30) return fail('Paste the task or question (at least 30 characters).');
     if (total() > 40000) return fail('That is too long for one check: keep it under 40,000 characters in all.');
     if (!form.consent.checked) return fail('Tick the box to confirm you may share this item with the checker.');
-    const body = { kind: form.kind.value, statement: st, tests: form.tests.value, rubric: form.rubric.value, solution: form.solution.value, notes: form.notes.value, consent: true, website: form.website.value };
+    const body = { kind: form.kind.value, statement: st, tests: form.tests.value, rubric: form.rubric.value, solution: form.solution.value, notes: form.notes.value, consent: true, website: form.website.value, ai: checkAi };
     $('#ckGo').disabled = true;
     try {
       const r = await api('POST', '/check', body);
@@ -118,7 +125,7 @@
       ((x.findings || []).length ? '<h3>Findings</h3><ol class="findings">' + x.findings.map((f) => '<li class="s-' + esc(f.severity) + '"><p class="ft"><span class="sev">' + esc(f.severity) + '</span><b>' + esc(f.title) + '</b><span class="dimname">' + esc(DNAME[f.dimension] || '') + '</span></p>' +
         (f.evidence ? '<blockquote>' + esc(f.evidence) + '</blockquote>' : '') + '<p><b>Why it matters.</b> ' + esc(f.why) + '</p><p><b>Fix.</b> ' + esc(f.fix) + '</p></li>').join('') + '</ol>' : '<p class="muted">No findings: nothing worth changing was found.</p>') +
       ((x.questions || []).length ? '<h3>Questions a reviewer would ask you</h3><ul class="qs">' + x.questions.map((q) => '<li>' + esc(q) + '</li>').join('') + '</ul>' : '') +
-      '<p class="muted small">Confidence: ' + esc(x.confidence) + '. An automated check by Claude: it reasons about the item and does not run code, so treat each finding as a lead to confirm. ' + (c ? '' : 'This report is kept for 24 hours; what you pasted has already been deleted.') + '</p>' +
+      '<p class="muted small">Confidence: ' + esc(x.confidence) + '. An automated check by ' + byWho(x) + ': it reasons about the item and does not run code, so treat each finding as a lead to confirm. ' + (c ? '' : 'This report is kept for 24 hours; what you pasted has already been deleted.') + '</p>' +
       '<div class="ck-actions"><button class="btn" type="button" data-act="copy">Copy the report</button>' + (c ? '' : '<button class="btn" type="button" data-act="link">Copy a link to it</button>') + '<button class="btn" type="button" data-act="again">Check ' + (c ? 'your own item' : 'another item') + '</button></div>' +
       '<aside class="cta"><div><h3>Want twenty of these checked by people who run the code?</h3><p>A Cupel task audit: experts run every test, try to break every grader, work every answer through and confirm each finding by hand, with a report in five working days. $750 founding price for the first three clients (then $1,500). If the report gives you nothing to act on, you do not pay.</p></div>' +
       '<div class="cta-b"><a class="btn seal" href="/#pilot" data-offer="A task quality audit">Request an audit</a><a class="btn" href="/app#business">Post work from a business account</a></div></aside>' +
@@ -131,7 +138,7 @@
       ...(x.breaker ? ['', '## A wrong answer that would still pass', x.breaker.idea, ...(x.breaker.sketch ? ['', '```', x.breaker.sketch, '```'] : [])] : []),
       ...((x.findings || []).length ? ['', '## Findings', ...x.findings.flatMap((f, i) => [(i + 1) + '. [' + f.severity + '] ' + f.title + ' (' + (DNAME[f.dimension] || f.dimension) + ')', f.evidence ? '   > ' + f.evidence : '', '   Why: ' + f.why, '   Fix: ' + f.fix].filter(Boolean))] : []),
       ...((x.questions || []).length ? ['', '## Questions', ...x.questions.map((q) => '- ' + q)] : []),
-      '', 'Automated check by Claude via Cupel Task Check (getcupel.com/check). Confidence: ' + x.confidence + '.'].join('\n');
+      '', 'Automated check by ' + byWho(x) + ' via Cupel Task Check (getcupel.com/check). Confidence: ' + x.confidence + '.'].join('\n');
     (navigator.clipboard ? navigator.clipboard.writeText(md) : Promise.reject()).then(() => { btn.textContent = 'Copied as Markdown'; }, () => { prompt('Copy the report', md); });
   }
 
