@@ -1,0 +1,32 @@
+# Frontier tasks (Cupel 2.9): how they work and how Cupel runs them
+
+## What experts upload
+One zip (up to 4 MB) in the agent-task (Harbor) layout: `instruction.md`, `task.toml`, `environment/` (Dockerfile, contract, examples),
+`tests/` (a separate verifier with no network that writes `/logs/verifier/reward.txt`, 1 or 0), `solution/`, `README.md`, `authoring/`
+(validation evidence and the tools that built the hidden bank). The template is served at `/frontier-bundle-template.zip`
+(source: `app/frontier_template.json`); the public guide and the 36 briefs are at `/frontier` (briefs: `tools/gen_frontier_briefs.py`).
+
+## The pipeline
+1. **Layout check** on upload (`server/bundle.mjs`): required files, `task.toml` fields and explanations, the verifier writes the reward,
+   no keys or secrets files, no compiled programs, no unsafe paths, the agent's Dockerfile does not copy `tests/` or `solution/`.
+   Refusals stop the upload; notes are shown to the author and to Cupel.
+2. **Review by Claude** (`server/frontier.mjs`, background function `/api-bg/frontier-queue`, started on upload and by the 5-minute sweep):
+   the strong model reads the important files and records safety, specification, verifier soundness, isolation, solution and evidence,
+   originality, expert level and real-world value. The rules decide "ready". Reviews stop for the month at the testing cap (Admin).
+3. **Agent trials** (outside Netlify, on a machine with Docker): run the bundle with an agent harness that supports the layout (for
+   example Harbor), with the solver model (default `claude-fable-5-2`), at least the number of attempts in Admin (default 3). Record each
+   batch in Admin -> Frontier tasks -> Record trials: model, agent, passed / failed / refused / errors, cost, minutes, evidence link.
+   Any pass on the current version: too easy (the author can upload a harder version). The solver failing the required number with no
+   pass: frontier-hard. Refusals and errors do not count. The author's own reported trials are shown but never decide.
+4. **Accept** a frontier-hard task into the catalog.
+5. **Sell**: after the buyer pays, record the sale (buyer, reference, one line per task: `FT-0001 1500` or `FT-0001 4000 exclusive`).
+   The author's share (60% by default) becomes an available earning at once and is paid through the normal payout requests.
+
+## Costs
+A review by `claude-opus-5-5` reads up to about 260,000 characters: roughly USD 0.30 to 1.00 per bundle. An agent trial by
+`claude-fable-5-2` (USD 8 / 40 per million input / output tokens) on a large task can cost USD 10 to 40. Reviews and Cupel's recorded
+trials both count toward the monthly cap (USD 100 by default).
+
+## Settings (Admin -> Frontier tasks)
+Reviews on or off, the monthly cap, the author share, the failed trials needed, the solver model, bundles waiting per author.
+`CUPEL_FRONTIER_REVIEW_MODEL` (optional, Functions scope) changes the reviewing model; it defaults to `claude-opus-5-5`.

@@ -335,3 +335,17 @@ where they want to be paid (a PayPal link or an M-PESA number for now; Paystack 
 - Admin, Assessments: an assessment still "To do" (not handed in) has a Remove assessment button. It deletes the assignment and any saved draft answers; the audit log records who removed what (`assessment.remove`). A submission, review, grading, decision or passport blocks it (migration 0030, `app.remove_assessment`, `POST /api/admin/assignments/:id/remove`).
 - Email desk and role finder: a field inside a sentence lower-cases only its first letter, so "Cybersecurity or IT" reads "cybersecurity or IT" and "AI or machine learning" stays as it is.
 - Tests: db/test/run_v281_tests.sql (3), four more checks in test/v28_test.mjs (85).
+
+## 2.9: frontier agent tasks (19 Nov 2026)
+
+- Experts build hard, real-world agent tasks in twelve domains (machine learning, media, experimental science, scientific computing,
+  astronomy, astrophysics, materials science, physics, chemistry, hardware, software, defensive security) from 36 candidate briefs or
+  their own idea, and upload each as a zip in the agent-task (Harbor) layout. Cupel checks the layout on upload; Claude reviews the
+  bundle; Cupel runs agent trials and records them; a task is accepted only if the solver model (claude-fable-5-2) fails at least three
+  trials and no trial passes. Authors are paid 60% of every sale, nothing up front. See docs/frontier-tasks.md.
+- Migration 0031 (frontier_briefs, frontier_tasks, frontier_bundles, frontier_runs, frontier_trials, frontier_sales, frontier_sale_items;
+  task_earnings.claim_id nullable with frontier_item_id; settings: on, cap USD 100, author 60%, 3 trials, solver, 2 waiting per author),
+  seed 0032 (36 briefs). server/bundle.mjs (zip layout checks, a TOML reader), server/frontier.mjs (the review), API /frontier/* and
+  /admin/frontier/*, background function frontier-queue, the sweep starts it. Portal: Frontier tasks tab and Admin -> Frontier tasks.
+  Public page /frontier and /frontier-bundle-template.zip (build.py).
+- Tests: test/v29_test.mjs (85), test/v29_e2e.py (20); every earlier suite passes.
