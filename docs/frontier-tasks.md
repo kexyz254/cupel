@@ -30,3 +30,10 @@ trials both count toward the monthly cap (USD 100 by default).
 ## Settings (Admin -> Frontier tasks)
 Reviews on or off, the monthly cap, the author share, the failed trials needed, the solver model, bundles waiting per author.
 `CUPEL_FRONTIER_REVIEW_MODEL` (optional, Functions scope) changes the reviewing model; it defaults to `claude-opus-5-5`.
+
+## Posting and editing briefs (2.9.1)
+Administrators post and edit briefs in Admin -> Frontier tasks. An expert who leads a client project sees "Post a brief" on the Frontier
+tasks tab and can edit, close and reopen the briefs they posted. A new brief gets the next code in its domain and is public at once; a
+closed brief leaves the public list and keeps the tasks built from it. Write briefs at the level of the published ones: the practitioner
+and the problem, what the agent builds (path, input, output, the public contract), what the hidden bank and the verifier decide, and why
+strong agents fail. The safety limits apply: no weapons, offensive security, hazardous or controlled substances, or pathogens.

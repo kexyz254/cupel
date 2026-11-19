@@ -349,3 +349,28 @@ where they want to be paid (a PayPal link or an M-PESA number for now; Paystack 
   /admin/frontier/*, background function frontier-queue, the sweep starts it. Portal: Frontier tasks tab and Admin -> Frontier tasks.
   Public page /frontier and /frontier-bundle-template.zip (build.py).
 - Tests: test/v29_test.mjs (85), test/v29_e2e.py (20); every earlier suite passes.
+
+## 2.9.1: post and edit frontier briefs; harder starter tasks and assessments of the same kind (19 Nov 2026)
+
+- Briefs: an administrator, or an expert who leads a client project (project_members.role = 'lead' on a project that has gone ahead),
+  posts a new brief at the level of the published 36 (minimum lengths for the problem, what the agent builds, what the verifier decides
+  and why agents fail). The code continues the domain's numbering (FB-HW-04 and so on) and the brief is on the public list at once; the
+  /frontier page fetches the live list. A project lead edits, closes and reopens only the briefs they posted; an administrator any brief.
+  A brief with tasks keeps its domain. Admin -> Frontier tasks also corrects an uploaded task's title, domain or brief (the bundle changes
+  only when its author uploads a new version). Every step is in the audit log, which records whether an administrator or a project lead
+  posted. Migration 0033; /me now says project_lead; routes /admin/frontier/briefs (GET, POST, PUT :id, POST :id/open) and PATCH
+  /admin/frontier/:id, with the database deciding who may do what.
+- Assessments: three new 2.0-standard assessments of frontier-task authoring, all global: frontier-sw (a flawed settlement-
+  reconciliation bundle), frontier-sci (transient heat conduction in a layered wall), frontier-ml (ranking evaluation with graded
+  relevance). Each plants 11 defects with 3 decoys, Part 1 75 minutes and Part 2 150 minutes, the shared six-criterion rubric.
+  app/bank_v291.js, seed 0034 (tools/gen_v291_seed.mjs). Specialisations: frontier-agent-tasks-software, -science, -ml.
+- Starter tasks: three free, expert-level starter tasks that attach a real agent-task bundle with planted defects; the candidate hands
+  back the corrected bundle with FIXES.md. S-0019 (software: a gameable verifier, leaked answers, a shared verifier, unstated interval
+  rules), S-0020 (scientific computing: decay-chain answers from forward Euler, a null case, mixed units, a tolerance that passes anything),
+  S-0021 (machine learning: unstated NDCG conventions, a wrong example, leaked judgements, a rounded-mean check). tools/gen_v291_starters.py
+  certifies every answer by two methods, runs the fixed verifiers (reference 1, empty 0, a plausible wrong program 0), runs Cupel's own
+  bundle and submission checks, and writes seed 0035 plus the fixed reference bundles in tools/v291/ for reviewers.
+- The automatic reviewer now reads files named Dockerfile (server/tasks.mjs), so it can judge pinned images and what the agent sees.
+- Starter progress says when a field has fewer starter tasks than a passport needs, and points to an assessment.
+- Tests: db/test/run_v291_tests.sql (13), test/v291_test.mjs (39), test/v291_e2e.py (15); counts in older suites updated for
+  15 assessments and 12 starter tasks.
