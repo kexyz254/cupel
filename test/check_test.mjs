@@ -79,6 +79,14 @@ check('a failed call is tried again', r.body.state === 'queued' && q(`select att
 await api.runTaskChecks();
 r = await call('GET', '/check/' + id2);
 check('and then succeeds', r.body.state === 'done', r.body);
+failNext = 3;
+r = await call('POST', '/check', item, null, '198.51.100.77');
+const id3 = r.body.id;
+await api.runTaskChecks();
+r = await call('GET', '/check/' + id3);
+check('after three failed tries the check is failed, says why (never the item) and its input is deleted', r.body.state === 'failed' && /529/.test(r.body.error) && !/median/.test(r.body.error) && q(`select coalesce(input::text, 'gone') from app.task_checks where id = '${id3}'`) === 'gone', r.body);
+r = await call('GET', '/admin/check-stats', null, admin);
+check('the owner sees the recent reasons checks failed', r.status === 200 && r.body.errors.length >= 1 && /529/.test(r.body.errors[0].error), r.body.errors);
 r = await call('POST', '/check', item);
 check('the third check leaves none for today', r.status === 200 && r.body.left === 0, r.body);
 r = await call('POST', '/check', item);
@@ -106,7 +114,7 @@ check('reports are gone after 24 hours; examples stay', r.status === 404 && q(`s
 r = await call('GET', '/admin/check-stats', null, someone);
 check('only administrators see Task Check counts', r.status === 403, r.body);
 r = await call('GET', '/admin/check-stats', null, admin);
-check('the owner sees counts (never content) and the limits', r.status === 200 && r.body.today === 3 && r.body.examples_today === 1 && r.body.daily_cap === 60 && r.body.visitor_cap === 3 && r.body.verdicts.fix_first >= 2 && JSON.stringify(r.body).indexOf('median') === -1, r.body);
+check('the owner sees counts (never content) and the limits', r.status === 200 && r.body.today === 4 && r.body.examples_today === 1 && r.body.daily_cap === 60 && r.body.visitor_cap === 3 && r.body.verdicts.fix_first >= 2 && JSON.stringify(r.body).indexOf('median') === -1, r.body);
 r = await call('POST', '/admin/check-caps', { daily: 5, visitor: 1 }, admin);
 check('the owner sets the limits', r.status === 200 && q('select check_daily_cap || \'/\' || check_visitor_cap from app.task_settings') === '5/1');
 r = await call('POST', '/check', item, null, '192.0.2.50');
