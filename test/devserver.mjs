@@ -41,6 +41,19 @@ const fakeAi = process.env.CUPEL_FAKE_AI === '1' ? { configured: true, model: 's
     return { found: (key.defects || []).slice(0, 9).map((d) => d.id), false_claims: [], scores: Object.fromEntries((template.rubric || []).map((c) => [c.id, 3])),
       notes: Object.fromEntries((template.rubric || []).map((c) => [c.id, 'Meets the anchor for 3.'])), summary: 'Solid on the defects; Part 2 is sound with small gaps.',
       feedback: 'Your defect list is specific and each fix is workable. In Part 2, state every tested behaviour in the instruction.', confidence: 'high', model: 'stand-in-strong' };
+  },
+  async checkTask(input) {   // 2.7: a stand-in Task Check: quotes the first line back; "BREAKME" in the item fails the check once
+    await new Promise((r) => setTimeout(r, 400));
+    if (/BREAKME/.test(input.statement) && !globalThis.__broke) { globalThis.__broke = true; throw new Error('the task check service answered 529 (overloaded_error)'); }
+    const first = String(input.statement).split('\n')[0].slice(0, 120);
+    const weak = !input.tests || /assert/.test(input.tests);
+    return { version: 'check-1', verdict: weak ? 'fix_first' : 'ship', headline: weak ? 'The tests let a wrong answer pass.' : 'Sound as written.',
+      summary: 'Stand-in check of a ' + input.kind + ' item. <script>alert(1)</script> stays text.',
+      dimensions: ['clarity', 'solvability', 'grader', 'shortcuts', 'rubric', 'difficulty', 'environment'].map((id, i) => ({ id, rating: i === 2 && weak ? 'fail' : i === 4 ? 'n/a' : 'pass', note: 'Stand-in note for ' + id + '.' })),
+      findings: weak ? [{ severity: 'major', dimension: 'grader', title: 'Even-length lists are never tested', evidence: first, why: 'A solution that ignores the even case passes every test.', fix: 'Add a test with an even number of items.' },
+        { severity: 'minor', dimension: 'clarity', title: 'Empty input is not specified', evidence: first, why: 'Two readings are possible.', fix: 'Say what an empty list returns.' }] : [],
+      breaker: weak ? { idea: 'Return the middle item of the sorted list without averaging.', sketch: 'def median(nums):\n    return sorted(nums)[len(nums) // 2]' } : null,
+      questions: ['Should an empty list raise an error?'], confidence: 'high', model: 'stand-in-strong', usage: { input_tokens: 900, output_tokens: 700 } };
   } } : null;
 const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' } }, log: { error: (...a) => console.error(...a), warn() {} } });
 
@@ -99,6 +112,12 @@ http.createServer(async (req, res) => {
       if (bearer(req)) await api.runReviewQueue();
       res.writeHead(202); return res.end();
     }
+    if (path === '/api-bg/task-check' && req.method === 'POST') {   // 2.7: the Task Check worker: answer 202 at once, run afterwards (as on Netlify)
+      let b = {}; try { b = JSON.parse(body || '{}'); } catch { /* not JSON */ }
+      res.writeHead(202); res.end();
+      if (api.checkKick(b.id, b.kick)) setTimeout(() => api.runTaskChecks(), 10);
+      return;
+    }
     if (path === '/api-bg/ai-test' && req.method === 'POST') {   // the background function: answer 202 at once, run afterwards
       const u = bearer(req); let id = '';
       try { id = JSON.parse(body || '{}').test_id || ''; } catch { /* not JSON */ }
@@ -117,6 +136,7 @@ http.createServer(async (req, res) => {
     if (path === '/disputes') file = 'disputes.html';
     if (path === '/terms/business') file = 'business-terms.html';
     if (path === '/ai-policy') file = 'ai-policy.html';
+    if (path === '/check') file = 'check.html';
     if (file.includes('..') || !existsSync(STATIC + file)) { res.writeHead(404, { 'content-type': 'text/html', ...Object.fromEntries(headersFor('/404.html')) }); return res.end(readFileSync(STATIC + '404.html')); }
     const hs = Object.fromEntries(headersFor(path));
     res.writeHead(200, { 'content-type': TYPES[file.split('.').pop()] || 'application/octet-stream', ...hs }); res.end(readFileSync(STATIC + file));

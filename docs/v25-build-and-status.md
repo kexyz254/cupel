@@ -223,3 +223,39 @@ the month's budget left (nobody can claim it until the budget is raised).
 
 Tests: DB 2.6.2 (2, new) and the earlier suites updated for the new pay; tasks 83, work 140, API 168; browser 2.6.2 (19, new); browser
 2.2, 2.3, 2.4, 2.5, 2.5.2 updated; all green.
+
+# Cupel 2.7: Task Check, a free public quality check (getcupel.com/check)
+
+Peter on 19 Nov 2026: "you are cupel lead make something exceptional". Cupel had no paying client yet; the audit offer asks a company
+to trust a stranger with $750. Task Check lets the people we email see Cupel's judgement on their own work in two minutes, for free,
+and ends every report with the audit offer.
+
+- **What it does.** Anyone pastes one coding or RL task, eval question, rubric or review item (statement required; tests or grader,
+  rubric, reference solution and notes optional). Claude (the strong model, `CUPEL_AI_TEST_MODEL`) checks it against seven audit
+  dimensions (clear specification, solvable and correct, grader decides correctly, no shortcuts, measurable criteria, worth doing,
+  reproducible) and returns a verdict (ship, fix first, rework), a headline, a rating per dimension, up to 8 findings with the exact
+  words they concern and the fix, a wrong answer that would still pass when it finds one, and questions for the author. Forced
+  `record_check` tool call; the result is normalised before it is stored; the page renders it as text only.
+- **Examples.** Four built-in items (`server/check-examples.mjs`): a median task with odd-length-only tests, an eval question whose
+  expected answer is wrong, a vague support rubric, and an RL "make the tests pass" environment the agent can game. Each is checked once
+  per checker version (`check-1`) and the report is reused, so examples cost nothing after the first view.
+- **How it runs.** `POST /api/check` (public) stores the item and returns a start token; the page posts it to the background function
+  `/api-bg/task-check` (up to 15 minutes), which works through waiting checks; the 5-minute sweep starts it too. The page polls
+  `GET /api/check/:id`. Failures are tried 3 times.
+- **Privacy.** The visitor ticks a consent box. What is pasted is deleted as soon as the check is done (and in any case after 2 hours);
+  reports are deleted after 24 hours (examples stay). A visitor is a salted hash of the network address, never the address. Only the
+  service role reaches `app.task_checks`; administrators see counts, never content. The AI-use policy lists the Task Check.
+- **Spending.** 3 checks a visitor a day and 60 for the whole site, both set by the owner under Admin, Task Check, which also shows
+  counts, verdicts, failures and tokens for the last 24 hours. A honeypot field stops simple bots; 40,000 characters at most.
+- **Where it is linked.** The site header ("Free task check") and the audit section; reports end with the audit offer and a link to
+  open a business account. CSP on /check allows only this site.
+
+- **Fix found while testing on the preview (affects 2.5.3 and 2.6 too).** The strong model (`claude-opus-5-5`) refuses a forced tool
+  call: the API answers 400 "tool_choice: type tool and any are not supported for this model". So every strong reading (2.5.3) and every
+  assessment grading (2.6) on the live site failed. All model calls now go through `toolCall`: on that 400 the same request goes again
+  with `tool_choice: auto` (the prompts already say to answer by calling the tool, and a reply without the call is read from JSON in the
+  text), and the model is remembered so later calls skip the refused try. A failed check now says why (migration 0025), and the owner
+  sees the last five reasons under Admin, Task Check. After this ships, assessments whose grading failed should be queued again
+  (Admin, Assessments, Grade now).
+
+Tests: DB 2.7 (3, new); Task Check API (35, new); browser 2.7 (17, new); every earlier suite green.

@@ -46,3 +46,9 @@ status = 200
 from = "/ai-policy"
 to = "/ai-policy.html"
 status = 200
+
+# 2.7: the free Task Check
+[[redirects]]
+from = "/check"
+to = "/check.html"
+status = 200

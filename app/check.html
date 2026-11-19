@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task Check: is your AI training task sound? | Cupel</title>
+<meta name="description" content="Free: paste a coding or RL task, an evaluation question or a rubric. Cupel's Task Check finds ambiguity, wrong answers, weak graders and ways to game it, in about two minutes.">
+<meta property="og:title" content="Cupel Task Check: find the flaw before your model does">
+<meta property="og:description" content="Paste one coding or RL task, eval question or rubric. Get a verdict, a wrong answer that would still pass, and exact fixes. Free.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 60 60%27%3E%3Cpath d=%27M7 6H53V29C53 43 42 51 30 55C18 51 7 43 7 29Z%27 fill=%27%23E3E8EE%27 stroke=%27%2316202C%27 stroke-width=%273%27/%3E%3Ctext x=%2730%27 y=%2738%27 text-anchor=%27middle%27 font-family=%27Arial%27 font-weight=%27900%27 font-size=%2722%27 fill=%27%2316202C%27%3EC%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
+<style>/*CSS*/</style>
+</head>
+<body>
+<header class="bar">
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="Cupel home"><span id="logoMark" aria-hidden="true"></span>Cupel</a>
+    <nav class="links" aria-label="Primary"><a href="/#audit">Task audit</a><a href="/#experts">For experts</a><a class="btn sm seal" href="/#pilot" data-offer="A task quality audit">Request an audit</a></nav>
+  </div>
+</header>
+<main id="main">
+  <section class="ck-hero">
+    <div class="wrap ck-grid">
+      <div>
+        <p class="eyebrow">Task Check · free</p>
+        <h1>Find the flaw before your model does.</h1>
+        <p class="lede">Paste one coding or RL task, evaluation question or rubric. Cupel's checker reads it the way our auditors do: is there one right reading, is the answer actually right, does the grader reject wrong work, and can it be gamed? You get a verdict, a wrong answer that would still pass, and the exact fixes.</p>
+        <ul class="ck-facts">
+          <li><b>About two minutes</b><span>no sign-up</span></li>
+          <li><b>Seven checks</b><span>from Cupel's audit</span></li>
+          <li><b>Deleted</b><span>what you paste, as soon as it is checked</span></li>
+        </ul>
+      </div>
+      <aside class="ck-examples" aria-labelledby="exh">
+        <h2 id="exh">See it on an example</h2>
+        <p class="muted">Real-looking items, each with the kind of flaw an audit catches. Open one to see the full report.</p>
+        <div id="exList" class="ex-list"><p class="muted">Loading examples…</p></div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="wrap ck-body">
+    <form id="ckForm" class="ck-form" novalidate>
+      <fieldset class="kinds">
+        <legend>What are you checking?</legend>
+        <label><input type="radio" name="kind" value="coding" checked><span>Coding or RL task</span></label>
+        <label><input type="radio" name="kind" value="eval"><span>Eval question</span></label>
+        <label><input type="radio" name="kind" value="rubric"><span>Rubric</span></label>
+        <label><input type="radio" name="kind" value="review"><span>Output review item</span></label>
+        <label><input type="radio" name="kind" value="other"><span>Other</span></label>
+      </fieldset>
+      <label class="fld">The task or question, as the solver sees it <em>required</em>
+        <textarea name="statement" rows="9" maxlength="20000" required placeholder="Paste the prompt, instructions or question exactly as the model or expert will see it."></textarea></label>
+      <label class="fld">Tests, grader or expected answer <em>optional, but it is where most flaws are</em>
+        <textarea name="tests" rows="6" maxlength="20000" placeholder="Unit tests, the reward function, the expected answer and how it is matched…"></textarea></label>
+      <label class="fld">Rubric or grading criteria <em>optional</em>
+        <textarea name="rubric" rows="4" maxlength="20000" placeholder="Criteria with their weights or points."></textarea></label>
+      <details class="more">
+        <summary>More: reference solution, environment notes</summary>
+        <label class="fld">Reference solution <em>optional; the checker works it through instead of trusting it</em>
+          <textarea name="solution" rows="6" maxlength="20000"></textarea></label>
+        <label class="fld">Notes: environment, tools, versions, constraints <em>optional</em>
+          <textarea name="notes" rows="3" maxlength="4000"></textarea></label>
+      </details>
+      <div class="hp" aria-hidden="true"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+      <label class="consent"><input type="checkbox" name="consent" required>
+        <span>I may share this item. It is sent to Claude (Anthropic's API) for this check only. Cupel deletes what I paste as soon as the check is done, and the report after 24 hours. I won't paste anything I am not allowed to share.</span></label>
+      <div class="ck-actions">
+        <button class="btn seal" type="submit" id="ckGo">Check this task</button>
+        <span class="muted" id="ckCount">0 / 40,000 characters</span>
+      </div>
+      <p class="err" id="ckErr" role="alert" hidden></p>
+    </form>
+    <div id="ckOut" class="ck-out" aria-live="polite"></div>
+  </section>
+
+  <section class="wrap ck-how">
+    <h2>What it checks</h2>
+    <div id="dimList" class="dims"></div>
+    <p class="muted small">The checker is Claude, the same model Cupel uses to check expert work (see our <a href="/ai-policy">AI-use policy</a>). It reasons about your item; it does not run code. Treat what it finds as leads for a person to confirm. A Cupel audit is that person: experts run every test, try to break every grader and confirm each finding by hand.</p>
+  </section>
+</main>
+<footer class="ck-foot"><div class="wrap"><p><a href="/">Cupel</a> · <a href="/#audit">Task audit</a> · <a href="/ai-policy">AI-use policy</a> · <a href="/terms/business">Business terms</a> · <a href="/app#business">Business workspace</a></p><p class="muted">Cupel is operated by Peter Ndungu, Nairobi, Kenya.</p></div></footer>
+<script>/*COMMON*/</script>
+<script>/*APP*/</script>
+</body>
+</html>

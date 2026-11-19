@@ -786,7 +786,7 @@ FORMS.agentApprove = async (f, v) => { const r = await api('POST', '/admin/versi
 FORMS.agentOwnership = async (f, v) => { await api('POST', '/admin/agents/' + f.dataset.id + '/ownership', { evidence: v.evidence }); await after('Ownership verified.'); };
 
 // ---------- admin ----------
-const ADMIN_TABS = [['queue', 'Queue and quality'], ['people', 'People'], ['assessments', 'Assessments'], ['tasks', 'Expert work'], ['work', 'Business work'], ['clients', 'Audits and pilots'], ['payments', 'Payments'], ['audit', 'Audit log']];
+const ADMIN_TABS = [['queue', 'Queue and quality'], ['people', 'People'], ['assessments', 'Assessments'], ['tasks', 'Expert work'], ['work', 'Business work'], ['clients', 'Audits and pilots'], ['checks', 'Task Check'], ['payments', 'Payments'], ['audit', 'Audit log']];
 VIEWS.admin = async (sub) => {
   const cur = ADMIN_TABS.find((t) => t[0] === sub) ? sub : 'queue';
   const nav = '<div class="subnav">' + ADMIN_TABS.map((t) => '<a href="#admin/' + t[0] + '" aria-current="' + (t[0] === cur) + '">' + esc(t[1]) + '</a>').join('') + '</div>';
@@ -1465,6 +1465,22 @@ FORMS.confirmPay = async (f, v) => {
 };
 FORMS.rejectClaim = async (f, v) => { await api('POST', '/admin/claims/' + f.dataset.id + '/reject', { reason: v.reason.trim() }); await after('Claim rejected. The client sees your reason.'); };
 FORMS.reconcile = async (f, v) => { await api('POST', '/admin/payments/reconcile', { invoice_number: v.invoice.trim(), capture_id: (f.dataset.capture || v.capture || '').trim() }); await after('Payment confirmed with PayPal and matched.'); };
+// 2.7: the free public Task Check (getcupel.com/check): counts only, never what people pasted, and the two daily limits
+ADMIN.checks = async () => {
+  const x = await api('GET', '/admin/check-stats');
+  const kinds = { coding: 'Coding or RL', eval: 'Eval question', rubric: 'Rubric', review: 'Review item', other: 'Other' };
+  const vv = { ship: 'Ship it', fix_first: 'Fix first', rework: 'Rework' };
+  const list = (o, names) => Object.keys(o || {}).length ? Object.entries(o).map(([k, n]) => esc(names[k] || k) + ' ' + n).join(', ') : 'none';
+  return '<div class="head"><div><h1>Task Check</h1><p>The free check at <a href="/check" target="_blank" rel="noopener">getcupel.com/check</a>. People paste one task, eval question or rubric; Claude checks it in the background with the strong model. What they paste is deleted when the check is done and reports after 24 hours, so this page shows counts only.</p></div></div>' +
+    '<dl class="facts"><div><dt>Checks, last 24 hours</dt><dd class="num">' + x.today + ' of ' + x.daily_cap + '</dd></div><div><dt>Finished</dt><dd class="num">' + x.done_today + '</dd></div><div><dt>Failed</dt><dd class="num">' + x.failed_today + '</dd></div><div><dt>Waiting now</dt><dd class="num">' + x.waiting + '</dd></div><div><dt>Tokens, last 24 hours</dt><dd class="num">' + Number(x.tokens_today || 0).toLocaleString() + '</dd></div></dl>' +
+    '<p>By kind: ' + list(x.by_kind, kinds) + '. Verdicts: ' + list(x.verdicts, vv) + '. Example reports made: ' + x.examples_today + ' (each example is checked once and then reused).</p>' +
+    ((x.errors || []).length ? '<p class="muted" style="font-size:14.5px">Recent reasons a check failed (tried 3 times each): ' + x.errors.map((e) => fmtTime(e.at) + ': <span class="code">' + esc(e.error) + '</span>').join('; ') + '</p>' : '') +
+    '<form class="slip st-info" data-form="checkCaps" style="max-width:640px"><h3 style="margin-top:0">Daily limits</h3><p class="muted" style="font-size:14.5px">They cap what the free check can spend on the Anthropic key. A visitor is a salted hash of their network address, never the address.</p>' +
+    '<div class="grid"><label class="fld">Checks a day, whole site<input type="number" name="daily" min="0" max="2000" value="' + esc(x.daily_cap) + '" required></label>' +
+    '<label class="fld">Checks a day, per visitor<input type="number" name="visitor" min="0" max="50" value="' + esc(x.visitor_cap) + '" required></label></div>' +
+    '<div class="actions"><button class="btn" type="submit">Save the limits</button></div></form>';
+};
+FORMS.checkCaps = async (f, v) => { await api('POST', '/admin/check-caps', { daily: Number(v.daily), visitor: Number(v.visitor) }); await after('Task Check limits saved.'); };
 ADMIN.audit = async () => {
   const rows = await api('GET', '/admin/audit?limit=300');
   return '<div class="head"><div><h1>Audit log</h1><p>Every sensitive action, newest first. Entries cannot be edited or deleted through the platform.</p></div></div><div class="tblwrap"><table class="tbl"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Record</th><th>Detail</th></tr></thead><tbody>' +
