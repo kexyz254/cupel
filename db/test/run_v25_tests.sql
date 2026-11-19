@@ -28,7 +28,7 @@ insert into app.platform_roles(user_id, role) values ('00000000-0000-0000-0000-0
 do $$ begin
   if (select count(*) from app.paid_tasks where retired_at is not null and status = 'closed' and code in ('S-0001','S-0002','S-0003','S-0004','S-0005','S-0006','S-0007','S-0008','S-0009',
       'T-0001','T-0002','T-0003','T-0004','T-0005','T-0006','T-0007','T-0008','T-0009','T-0010')) <> 19 then raise exception 'FAIL: prototypes not retired'; end if;
-  if (select count(*) from app.paid_tasks where kind = 'starter' and status = 'open' and retired_at is null) <> 9 then raise exception 'FAIL: nine current starter tasks'; end if;
+  if (select count(*) from app.paid_tasks where kind = 'starter' and status = 'open' and retired_at is null) <> 12 then raise exception 'FAIL: twelve current starter tasks (nine from 2.5, three frontier from 2.9.1)'; end if;
   if (select count(*) from app.paid_tasks where kind = 'starter' and status = 'open' and code between 'S-0010' and 'S-0018' and level in ('advanced', 'expert')) <> 9 then raise exception 'FAIL: the new starter tasks are advanced or expert'; end if;
   update app.paid_tasks set status = 'open' where code = 'T-0001';
   if (select status from app.paid_tasks where code = 'T-0001') <> 'closed' then raise exception 'FAIL: a retired task opened again'; end if;
