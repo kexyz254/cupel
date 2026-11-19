@@ -13,6 +13,15 @@ One zip (up to 4 MB) in the agent-task (Harbor) layout: `instruction.md`, `task.
 2. **Review by Claude** (`server/frontier.mjs`, background function `/api-bg/frontier-queue`, started on upload and by the 5-minute sweep):
    the strong model reads the important files and records safety, specification, verifier soundness, isolation, solution and evidence,
    originality, expert level and real-world value. The rules decide "ready". Reviews stop for the month at the testing cap (Admin).
+   **Second review by DeepSeek (2.9.2).** Before Claude, DeepSeek (`deepseek-v4-pro` through its Anthropic-format endpoint) reviews only
+   what the agent sees: instruction.md, task.toml, README.md and environment/. tests/, solution/ and authoring/ are never sent to
+   DeepSeek, not even their file names, because DeepSeek's API terms do not rule out training on what it receives and a task's value to
+   AI companies depends on its answers staying unseen. DeepSeek checks safety, whether the specification is complete from the agent's
+   side, whether answers are exposed in the agent's environment, originality, expert level and real-world value. A bundle goes to agent
+   trials only when both pass it; an objection from either sends it back with both sets of notes; either finding it unsafe rejects it.
+   If DeepSeek fails, the job is retried 20 minutes later without paying for Claude's review. Its calls count toward the monthly cap.
+   Admin -> Frontier tasks has the switch; with it off, or without `DEEPSEEK_API_KEY`, Claude reviews alone and the review says so.
+   `CUPEL_FRONTIER_SECOND_MODEL` (optional) changes DeepSeek's model.
 3. **Agent trials** (outside Netlify, on a machine with Docker): run the bundle with an agent harness that supports the layout (for
    example Harbor), with the solver model (default `claude-fable-5-2`), at least the number of attempts in Admin (default 3). Record each
    batch in Admin -> Frontier tasks -> Record trials: model, agent, passed / failed / refused / errors, cost, minutes, evidence link.

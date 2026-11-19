@@ -374,3 +374,20 @@ where they want to be paid (a PayPal link or an M-PESA number for now; Paystack 
 - Starter progress says when a field has fewer starter tasks than a passport needs, and points to an assessment.
 - Tests: db/test/run_v291_tests.sql (13), test/v291_test.mjs (39), test/v291_e2e.py (15); counts in older suites updated for
   15 assessments and 12 starter tasks.
+
+## 2.9.2: DeepSeek reviews frontier bundles next to Claude (19 Nov 2026)
+
+- Every frontier bundle gets two reviews. DeepSeek reads only the agent-visible files (instruction.md, task.toml, README.md,
+  environment/); tests/, solution/ and authoring/ never leave for DeepSeek, not even their names (only how many files each folder holds).
+  Claude reads the whole bundle as before. DeepSeek goes first, so a DeepSeek failure is retried without paying for Claude.
+- The bundle goes to agent trials only when both pass it. An objection from either sends it back with both sets of notes, saying who
+  objected; either finding it unsafe rejects it. Authors never see either reviewer's notes for Cupel.
+- Admin -> Frontier tasks: an on/off switch (on by default), DeepSeek in "Test the models", a notice when the key is missing, both
+  reviews side by side with what was never sent to DeepSeek. Both calls are costed (DeepSeek at its peak rates, rounded up) and count
+  toward the monthly cap.
+- The public /frontier page, the Frontier tasks tab and the AI policy say who reads what.
+- Migration 0036 (task_settings.frontier_second_review, the switch, author view strips nested notes, the run recorder for the queue).
+  server/bundle.mjs (visible-only reading), server/frontier.mjs (the second review and the combining rules), server/api.mjs,
+  server/netlify-app.mjs (DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, CUPEL_FRONTIER_SECOND_MODEL), app/portal.js, app/common.js, build.py.
+- Tests: test/v292_test.mjs (38), test/v292_e2e.py (11); every earlier suite passes (the 2.9 browser test's review cost is now $0.52 with
+  the stand-in DeepSeek call).
