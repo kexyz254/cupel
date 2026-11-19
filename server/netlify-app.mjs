@@ -4,6 +4,7 @@ import { createApi } from './api.mjs';
 import { makeDb, pgConnector } from './db.mjs';
 import { makePayPal } from './paypal.mjs';
 import { makeAi } from './ai.mjs';
+import { checkSalt } from './sweep.mjs';
 
 let api;
 export function getApi() {
@@ -14,7 +15,7 @@ export function getApi() {
       // the automatic first look at paid task work: on only when ANTHROPIC_API_KEY is set in the site's environment (Functions scope)
       ai: makeAi({ apiKey: env.ANTHROPIC_API_KEY, baseUrl: env.ANTHROPIC_BASE_URL, model: env.CUPEL_AI_MODEL, testModel: env.CUPEL_AI_TEST_MODEL }),
       paypal: makePayPal({ clientId: env.PAYPAL_CLIENT_ID, secret: env.PAYPAL_CLIENT_SECRET, env: env.PAYPAL_ENV === 'live' ? 'live' : 'sandbox', webhookId: env.PAYPAL_WEBHOOK_ID }),
-      config: { adminEmails: (env.CUPEL_ADMIN_EMAILS || '').split(','), leadEmail: env.CUPEL_LEAD_EMAIL || null, contactEmail: env.CONTACT_EMAIL || null, paypalButton: { id: env.PAYPAL_HOSTED_BUTTON_ID || 'QENTDUA933NDL', clientId: env.PAYPAL_HOSTED_CLIENT_ID || 'BAAVkpjTIJh8g6TAmcEOYiDGGM8R1DyVRzWtUjGD4ZFwZimayaQv-rs9_K9kTpihltiEhjoSHzpibcyogY' }, version: env.COMMIT_REF ? env.COMMIT_REF.slice(0, 7) : 'dev' },
+      config: { adminEmails: (env.CUPEL_ADMIN_EMAILS || '').split(','), leadEmail: env.CUPEL_LEAD_EMAIL || null, checkSalt: checkSalt(env.ANTHROPIC_API_KEY), contactEmail: env.CONTACT_EMAIL || null, paypalButton: { id: env.PAYPAL_HOSTED_BUTTON_ID || 'QENTDUA933NDL', clientId: env.PAYPAL_HOSTED_CLIENT_ID || 'BAAVkpjTIJh8g6TAmcEOYiDGGM8R1DyVRzWtUjGD4ZFwZimayaQv-rs9_K9kTpihltiEhjoSHzpibcyogY' }, version: env.COMMIT_REF ? env.COMMIT_REF.slice(0, 7) : 'dev' },
     });
   }
   return api;

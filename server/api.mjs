@@ -7,6 +7,8 @@ import { readCapture, toCents } from './paypal.mjs';
 import { generalChecks, keyHint } from './checks.mjs';
 import { taskChecks, textForReview, MAX_ZIP_BYTES } from './tasks.mjs';
 import { createHash } from 'node:crypto';
+import { CHECK_VERSION, CHECK_KINDS } from './ai.mjs';
+import { CHECK_EXAMPLES } from './check-examples.mjs';
 
 // jsonb parameters are always sent as JSON text: node-postgres would turn a JS array into a Postgres array literal
 const J = (x) => JSON.stringify(x);
@@ -755,6 +757,44 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
   }
 
   route('GET', '/tasks/public', 'public', async () => db.asAnon((tx) => tx.value('select app.task_public_stats()')));
+
+  // ---------- 2.7: Task Check (public, no sign-in) ----------
+  // The visitor is a salted hash of the network address (never the address itself); it only counts free checks per day.
+  const checkSalt = String(config.checkSalt || 'cupel-task-check');
+  const visitorOf = (h) => createHash('sha256').update(checkSalt + ':' + String(h['x-nf-client-connection-ip'] || String(h['x-forwarded-for'] || '').split(',')[0] || 'unknown').trim()).digest('hex');
+  const kickFor = (id) => createHash('sha256').update(checkSalt + ':kick:' + id).digest('hex').slice(0, 32);
+  route('GET', '/check/examples', 'public', async () => Object.entries(CHECK_EXAMPLES).map(([id, x]) => ({ id, title: x.title, kind: x.kind, statement: x.statement, tests: x.tests || '', rubric: x.rubric || '', solution: x.solution || '', notes: x.notes || '' })));
+  route('POST', '/check', 'public', async (ctx) => {
+    const b = ctx.body;
+    if (!ai || !ai.configured || !ai.checkTask) throw new HttpError(503, 'The task check is not available right now. Try again later, or request an audit.');
+    if (typeof b.website === 'string' && b.website.trim()) throw bad('the form could not be sent');   // a field people never see; bots fill it
+    let kind; let input; let example = null;
+    if (b.example !== undefined && b.example !== null) {
+      example = v.str(b.example, 'example', 2, 40);
+      const x = CHECK_EXAMPLES[example]; if (!x) throw bad('no such example');
+      kind = x.kind; input = { statement: x.statement, tests: x.tests || '', rubric: x.rubric || '', solution: x.solution || '', notes: x.notes || '' };
+    } else {
+      if (b.consent !== true) throw bad('Confirm that you may share this item with the checker.');
+      kind = v.oneOf(b.kind, 'kind', Object.keys(CHECK_KINDS));
+      const opt = (k, max) => (b[k] === undefined || b[k] === null || String(b[k]).trim() === '' ? '' : v.str(b[k], k, 1, max));
+      input = { statement: v.str(b.statement, 'the task or question', 30, 20000), tests: opt('tests', 20000), rubric: opt('rubric', 20000), solution: opt('solution', 20000), notes: opt('notes', 4000) };
+      if (Object.values(input).reduce((n, x) => n + x.length, 0) > 40000) throw bad('That is too long for one check: keep it under 40,000 characters in all.');
+    }
+    const r = await db.asService((tx) => tx.value('select app.create_task_check($1::text, $2::text, $3::jsonb, $4::text, $5::text)', [visitorOf(ctx.headers), kind, J(input), example, CHECK_VERSION]));
+    return { id: r.id, cached: r.cached, left: r.left === undefined ? null : r.left, kick: kickFor(r.id) };
+  }, { maxBody: 120_000 });
+  route('GET', '/check/:id', 'public', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'id');
+    const r = await db.asService((tx) => tx.value('select app.get_task_check($1::uuid)', [id]));
+    if (!r) throw new HttpError(404, 'This report has expired (reports are kept for 24 hours) or does not exist.');
+    return r;
+  });
+  route('GET', '/admin/check-stats', 'user', (ctx) => asUser(ctx, (tx) => tx.value('select app.task_check_stats()')));
+  route('POST', '/admin/check-caps', 'user', async (ctx) => {
+    const daily = v.int(ctx.body.daily, 'daily', 0, 2000); const visitor = v.int(ctx.body.visitor, 'visitor', 0, 50);
+    await asUser(ctx, (tx) => tx.value('select app.set_check_caps($1::int, $2::int)', [daily, visitor]));
+    return { ok: true };
+  });
   route('GET', '/tasks', 'user', (ctx) => asUser(ctx, (tx) => tx.value('select app.task_pool()')));
   route('GET', '/tasks/mine', 'user', (ctx) => asUser(ctx, (tx) => tx.value('select app.my_task_work()')));
   route('POST', '/tasks/terms', 'user', async (ctx) => {
@@ -926,6 +966,28 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
   }
   // the queue: one item at a time until it is empty, the budget runs out or max items are done. Run by the background function
   // (started by the workspace after a hand-in, and by the sweep every 5 minutes). Never throws.
+  // 2.7: the Task Check worker (the background function): takes waiting checks one by one, asks Claude, records the report and deletes
+  // what was pasted. Also clears old reports. Safe to start twice: each check is taken by one run.
+  async function runTaskChecks({ max = 20, budgetMs = 12 * 60_000 } = {}) {
+    const started = Date.now(); let done = 0;
+    try { await db.asService((tx) => tx.value('select app.purge_task_checks()')); } catch (e) { log.error && log.error('check purge', e && e.message); }
+    if (!ai || !ai.configured || !ai.checkTask) return { done };
+    while (done < max && Date.now() - started < budgetMs) {
+      const job = await db.asService((tx) => tx.value('select app.next_task_check()'));
+      if (!job) break;
+      try {
+        const r = await ai.checkTask({ kind: job.kind, ...(job.input || {}) });
+        const { model, usage, ...result } = r;
+        await db.asService((tx) => tx.value('select app.finish_task_check($1::uuid, $2::jsonb, null, $3::text, $4::jsonb)', [job.id, J(result), model || null, J(usage || null)]));
+      } catch (e) {
+        await db.asService((tx) => tx.value('select app.finish_task_check($1::uuid, null, $2::text, null, null)', [job.id, String((e && e.message) || 'the check failed').slice(0, 300)]));
+      }
+      done++;
+    }
+    return { done };
+  }
+  const checkKick = (id, kick) => typeof id === 'string' && UUID.test(id) && typeof kick === 'string' && kick === kickFor(id.toLowerCase());
+
   async function runReviewQueue({ max = 25, budgetMs = 12 * 60_000 } = {}) {
     const started = Date.now(); const done = [];
     if (!ai || !ai.configured) return { ok: false, reason: 'the automatic reading is not switched on', done };
@@ -1336,6 +1398,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     if (e && e.expose) return { status: e.status || 400, body: e.checks ? { error: e.message, checks: e.checks } : { error: e.message } };
     if (e && e.code === 'P0001') {
       const m = e.message;
+      if (/^check limit: /.test(m)) return { status: 429, body: { error: m.replace(/^check limit: /, '').replace(/^./, (c) => c.toUpperCase()) } };
       const status = /not found/i.test(m) ? 404 : /administrator|Lead of Cupel|owner can|evaluator|not permitted|not a member|project pod can|members of the owning|owning organisation can/i.test(m) ? 403 : 400;
       return { status, body: { error: m } };
     }
@@ -1383,6 +1446,8 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
   return {
     runAiTest,
     runReviewQueue,
+    runTaskChecks,
+    checkKick,
     routes: () => routes.map((r) => `${r.method} ${r.re.source}`),
     async handle({ method, path, query = {}, headers = {}, rawBody = '', user = null }) {
       try {
