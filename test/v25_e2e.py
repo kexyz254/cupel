@@ -77,7 +77,7 @@ try:
         lr = person(); signup(lr, 'Lerato Learner', 'lerato@cupel.test')
         go(lr, '#tasks')
         txt = lr.inner_text('#main')
-        check('a learner sees the nine hard starter tasks, none of the prototypes', lr.locator('.taskcard.starter').count() == 9 and 'Business-hours SLA deadlines' in txt and 'Parse durations like 1h30m' not in txt)
+        check('a learner sees the twelve hard starter tasks (nine from 2.5, three frontier), none of the prototypes', lr.locator('.taskcard.starter').count() == 12 and 'Business-hours SLA deadlines' in txt and 'Parse durations like 1h30m' not in txt)
         lr.locator('.taskcard.starter:has-text("S-0010") summary:has-text("Read the full task")').first.click()
         txt = lr.inner_text('#main')
         check('the full task is there, but never the hidden solution or its answers', 'Challenge inputs' in txt and 'HIDDEN SOLUTION' not in txt and '2026-12-14T08:30:00+03:00' not in txt and 'Owner note' not in txt)

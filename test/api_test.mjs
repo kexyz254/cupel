@@ -95,7 +95,7 @@ check('expert links must be https', (await call(e1, 'POST', '/expert/apply', { h
 check('an expert applies', ok(await call(e1, 'POST', '/expert/apply', { headline: 'Numerical PDE solvers', links: ['https://github.com/e1'], hours_per_week: 10 })));
 await call(e2, 'POST', '/expert/apply', { headline: 'Compiler testing', links: [], hours_per_week: 6 });
 const cat = (await call(null, 'GET', '/catalog')).body;
-check('the public catalog lists 14 domains and the 12 assessment templates', cat.domains.length === 14 && cat.templates.length === 12, { d: cat.domains && cat.domains.length, t: cat.templates && cat.templates.length });
+check('the public catalog lists 14 domains and the 15 assessment templates', cat.domains.length === 14 && cat.templates.length === 15, { d: cat.domains && cat.domains.length, t: cat.templates && cat.templates.length });
 const sci = cat.templates.find((t) => t.code === 'sci-tasks');
 check('a non-admin cannot assign an assessment', (await call(r1, 'POST', '/admin/assignments', { expert_id: e1.sub, template_id: sci.id })).status === 403);
 r = await call(admin, 'POST', '/admin/assignments', { expert_id: e1.sub, template_id: sci.id, due_at: new Date(Date.now() + 7 * 864e5).toISOString() });
@@ -338,7 +338,7 @@ check('calls use the sandbox API with a bearer token and never send the secret b
 const n1 = U(21, 'new1@cupel.test', 'Nia Newcomer'), n2 = U(22, 'new2@cupel.test', 'Noor Second');
 r = await call(null, 'GET', '/catalog');
 const gt = r.body.templates.find((t) => t.code === 'gen-trainer');
-check('2.1 catalog: 12 assessments with public briefs and tracks, and no answer keys', r.body.templates.length === 12 && gt && gt.brief.track === 'generalist' && gt.brief.parts.length === 2 && !JSON.stringify(r.body).includes('"defects"'));
+check('2.1 catalog: 15 assessments (12, and the three 2.9.1 frontier ones) with public briefs and tracks, and no answer keys', r.body.templates.length === 15 && gt && gt.brief.track === 'generalist' && gt.brief.parts.length === 2 && !JSON.stringify(r.body).includes('"defects"'));
 check('2.1 config: the PayPal button and payment link are off unless configured', (await call(null, 'GET', '/config')).body.paypal_button === null && (await call(null, 'GET', '/config')).body.paypal_link === null);
 const PF = { rules_read: true, own_work: true, no_confidential: true, live_call: true, time_ok: true };
 check('2.1 start needs sign-in', (await call(null, 'POST', '/expert/start', { code: 'gen-trainer', preflight: PF })).status === 401);

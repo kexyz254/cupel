@@ -52,15 +52,15 @@ try:
         nu.screenshot(path=str(OUT / 'v262_guide.png'), full_page=True)
         nu.click('.bgchip[data-bg="software"]'); nu.wait_for_selector('.rolepick')
         picks = nu.locator('.rolepick')
-        check('software engineering suggests the coding task author first, then related roles',
-              picks.count() == 3 and 'Verifiable coding task author' in picks.nth(0).inner_text() and 'Best fit' in picks.nth(0).inner_text() and 'Defensive security' in picks.nth(1).inner_text(), [picks.nth(i).inner_text()[:60] for i in range(picks.count())])
+        check('software engineering suggests the coding task author first, then related roles (the frontier author last)',
+              picks.count() == 4 and 'Frontier agent-task author' in picks.nth(3).inner_text() and 'Verifiable coding task author' in picks.nth(0).inner_text() and 'Best fit' in picks.nth(0).inner_text() and 'Defensive security' in picks.nth(1).inner_text(), [picks.nth(i).inner_text()[:60] for i in range(picks.count())])
         check('it points to free starter tasks in that field', 'free starter tasks in Software Engineering and Programming' in nu.inner_text('[data-finder]'), nu.inner_text('[data-finder]')[-300:])
         check('the picked area is marked', nu.locator('.bgchip.on').count() == 1 and nu.get_attribute('.bgchip.on', 'aria-pressed') == 'true')
         nu.screenshot(path=str(OUT / 'v262_finder.png'), full_page=True)
         nu.locator('.rolepick a').first.click(); settle(nu)
         check('a suggestion opens its preflight', 'Verifiable coding task author' in nu.inner_text('#main') and nu.locator('[data-act="pfNext"]').count() == 1)
         go(nu, '#overview')
-        check('the choice is remembered', nu.locator('.bgchip.on[data-bg="software"]').count() == 1 and nu.locator('.rolepick').count() == 3)
+        check('the choice is remembered', nu.locator('.bgchip.on[data-bg="software"]').count() == 1 and nu.locator('.rolepick').count() == 4)
         nu.click('.bgchip[data-bg="general"]'); nu.wait_for_selector('.rolepick')
         check('no specialist field suggests the generalist roles', 'Generalist AI trainer' in nu.locator('.rolepick').nth(0).inner_text())
         go(nu, '#expert')
