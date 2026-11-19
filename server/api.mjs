@@ -789,7 +789,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
     if (!r) throw new HttpError(404, 'This report has expired (reports are kept for 24 hours) or does not exist.');
     return r;
   });
-  route('GET', '/admin/check-stats', 'user', (ctx) => asUser(ctx, (tx) => tx.value('select app.task_check_stats()')));
+  route('GET', '/admin/check-stats', 'user', (ctx) => asUser(ctx, async (tx) => ({ ...(await tx.value('select app.task_check_stats()')), errors: await tx.value('select app.task_check_errors()') })));
   route('POST', '/admin/check-caps', 'user', async (ctx) => {
     const daily = v.int(ctx.body.daily, 'daily', 0, 2000); const visitor = v.int(ctx.body.visitor, 'visitor', 0, 50);
     await asUser(ctx, (tx) => tx.value('select app.set_check_caps($1::int, $2::int)', [daily, visitor]));
