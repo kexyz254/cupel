@@ -408,3 +408,29 @@ where they want to be paid (a PayPal link or an M-PESA number for now; Paystack 
 - Tests: db/test/run_v293_tests.sql (5 checks, including a scan of every live task, hidden solution, assessment and brief); older suites
   now use the replacements.
 - The only local references left on the site are who operates Cupel and M-PESA as a payout option for experts; neither is a task.
+
+## 2.9.4: the frontier difficulty test (20 Nov 2026)
+
+- Before frontier content opens, the strongest models attempt it as agents: Claude Fable 5.2 (claude-fable-5-2) and GPT-6.2 Astra
+  (gpt-6.2-astra), each at maximum effort with a Python sandbox and a submit_answer tool, up to 3 times each (Admin settings: 1 to 5).
+  Claude Opus 5.5 grades every attempt against the hidden solution with the strong reading. A task "resisted" only when every attempt
+  failed; one solve ends the test ("solved"). Attempts run in rounds (one per model per round), so an easy task costs one round.
+- server/difficulty.mjs: Anthropic through the Message Batches API (half price; the code execution tool code_execution_20260521;
+  pause_turn continued in the same container; a turn without submit_answer is nudged once; effort steps down if a model refuses it).
+  OpenAI through the Responses API in background mode (code_interpreter with an auto container, reasoning effort max, the submit_answer
+  function, nudged once through previous_response_id; CUPEL_OPENAI_TIER optional). Every step is short (send, or look and collect),
+  checkpointed in the database and run by the /api-bg/difficulty background function, which the owner's page and the 5-minute sweep start.
+- What leaves Cupel: the task statement and its starter files, to Anthropic and OpenAI. Never the hidden solution (only Claude, grading)
+  and never client work (only Cupel's own starter and calibration tasks can be tested). The AI policy says so.
+- Outcomes per attempt: solved, failed, no answer within the budget (counts as failed), unclear (the grading was unsure: the owner
+  settles it, with a reason), error. A failed grading of work that holds at least 80% of the solution's exact answers is flagged and
+  left unclear, so a task is never called hard on a doubtful grading. The owner can correct any grading.
+- Spending: recorded per attempt, per test and per calendar month (app.difficulty_spend), capped at $100 a month by default. A test needs
+  about $5 per model left to start and to start each new round; a test stopped by the cap says how far it got.
+- The gate: paid_tasks.difficulty_required. A marked task cannot open (on update or insert) until its latest test resisted, unless the
+  owner records why it opens anyway (difficulty_override). Switchable in the settings. New frontier content will be marked.
+- Migration 0040; Admin -> Expert work: the section (spending, models, settings, latest tests) and, on each task, the verdict, Run,
+  Show the attempts (the work, the grading, exact answers found, cost), Settle, Stop, and the gate.
+- Keys: ANTHROPIC_API_KEY (already set) and OPENAI_API_KEY (Peter adds it in Netlify, Functions scope; without it Claude runs alone).
+- Tests: test/v294_test.mjs (74: both solvers against stubbed APIs, the worker, rounds, verdicts, the cap, the gate, settling,
+  stopping, errors), db/test/run_v294_tests.sql (4), test/v294_e2e.py (17).
