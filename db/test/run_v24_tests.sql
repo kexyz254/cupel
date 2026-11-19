@@ -50,21 +50,21 @@ end $$;
 -- ===== many people, each once =====
 do $$ declare c1 uuid; c2 uuid; begin
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000f2401');
-  perform pg_temp.fails(format('select app.claim_paid_task(%L)', pg_temp.task('S-0010')), 'terms');
+  perform pg_temp.fails(format('select app.claim_paid_task(%L)', pg_temp.task('S-0022')), 'terms');
   perform app.accept_task_terms('tasks-2026-11e');
-  c1 := app.claim_paid_task(pg_temp.task('S-0010'));
+  c1 := app.claim_paid_task(pg_temp.task('S-0022'));
   perform pg_temp.fails(format('select app.claim_paid_task(%L)', pg_temp.task('S-0011')), 'release');
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000f2402');
   perform app.accept_task_terms('tasks-2026-11e');
-  c2 := app.claim_paid_task(pg_temp.task('S-0010'));
-  if pg_temp.v(format('select status from app.paid_tasks where code = %L', 'S-0010')) <> 'open' then raise exception 'FAIL: the starter task left the pool'; end if;
+  c2 := app.claim_paid_task(pg_temp.task('S-0022'));
+  if pg_temp.v(format('select status from app.paid_tasks where code = %L', 'S-0022')) <> 'open' then raise exception 'FAIL: the starter task left the pool'; end if;
   perform app.release_task_claim(c2);
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000a2401');
-  if (select (x ->> 'working')::int from jsonb_array_elements(app.admin_task_board() -> 'tasks') x where x ->> 'code' = 'S-0010') <> 1 then raise exception 'FAIL: board count'; end if;
+  if (select (x ->> 'working')::int from jsonb_array_elements(app.admin_task_board() -> 'tasks') x where x ->> 'code' = 'S-0022') <> 1 then raise exception 'FAIL: board count'; end if;
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000f2401');
   perform pg_temp.pre(c1::text);
   perform app.submit_task_work(c1, 'work.zip', pg_temp.zip(), '[]', '{"ok": true}', 'First try.', '{}');
-  perform pg_temp.fails(format('select app.claim_paid_task(%L)', pg_temp.task('S-0010')), 'already');
+  perform pg_temp.fails(format('select app.claim_paid_task(%L)', pg_temp.task('S-0022')), 'already');
   raise notice 'PASS: two people work on the same starter task at once; it stays open; each person takes it once and still one task at a time';
 end $$;
 
@@ -74,7 +74,7 @@ do $$ declare s uuid; begin
   s := pg_temp.v(format('select s.id from app.task_submissions s join app.task_claims c on c.id = s.claim_id where c.worker_id = %L', '00000000-0000-0000-0000-0000000f2401'))::uuid;
   perform app.review_task_submission(s, 'accepted', 4, 'Correct and clear; the tests could cover more invalid input.', true);
   if pg_temp.v($q$select count(*) from app.task_earnings e join app.task_claims c on c.id = e.claim_id where c.worker_id = '00000000-0000-0000-0000-0000000f2401'$q$) <> '0' then raise exception 'FAIL: starter work earned money'; end if;
-  if pg_temp.v($q$select status from app.paid_tasks where code = 'S-0010'$q$) <> 'open' then raise exception 'FAIL: accepted starter task closed'; end if;
+  if pg_temp.v($q$select status from app.paid_tasks where code = 'S-0022'$q$) <> 'open' then raise exception 'FAIL: accepted starter task closed'; end if;
   raise notice 'PASS: Cupel reviews starter work like paid work; it earns nothing and the task stays open for others';
 end $$;
 select pg_temp.starter('00000000-0000-0000-0000-0000000f2401', 'S-0011', 'accepted', 5);
@@ -102,7 +102,7 @@ do $$ declare code text; vrow record; paid uuid; begin
 end $$;
 
 -- ===== the bar: average 4 and every score at least 3 =====
-select pg_temp.starter('00000000-0000-0000-0000-0000000f2402', 'S-0013', 'accepted', 3);
+select pg_temp.starter('00000000-0000-0000-0000-0000000f2402', 'S-0023', 'accepted', 3);
 select pg_temp.starter('00000000-0000-0000-0000-0000000f2402', 'S-0014', 'accepted', 4);
 select pg_temp.starter('00000000-0000-0000-0000-0000000f2402', 'S-0015', 'accepted', 4);
 select pg_temp.as_user('00000000-0000-0000-0000-0000000f2402');
@@ -110,8 +110,8 @@ do $$ begin
   if (select x ->> 'passport' from jsonb_array_elements(app.task_pool() -> 'starter') x where x ->> 'domain_id' = 'data-science') is not null then raise exception 'FAIL: passport with an average of 3.67'; end if;
   raise notice 'PASS: an average below 4 earns no passport';
 end $$;
-select pg_temp.starter('00000000-0000-0000-0000-0000000f2403', 'S-0016', 'accepted', 2);
-select pg_temp.starter('00000000-0000-0000-0000-0000000f2403', 'S-0017', 'accepted', 5);
+select pg_temp.starter('00000000-0000-0000-0000-0000000f2403', 'S-0024', 'accepted', 2);
+select pg_temp.starter('00000000-0000-0000-0000-0000000f2403', 'S-0025', 'accepted', 5);
 select pg_temp.starter('00000000-0000-0000-0000-0000000f2403', 'S-0018', 'accepted', 5);
 select pg_temp.as_user('00000000-0000-0000-0000-0000000f2403');
 do $$ declare pr jsonb; begin
@@ -120,10 +120,10 @@ do $$ declare pr jsonb; begin
   raise notice 'PASS: a starter task scored below 3 does not count toward the passport';
 end $$;
 -- a rejected attempt can be tried again
-select pg_temp.starter('00000000-0000-0000-0000-0000000f2402', 'S-0010', 'rejected', null);
+select pg_temp.starter('00000000-0000-0000-0000-0000000f2402', 'S-0022', 'rejected', null);
 select pg_temp.as_user('00000000-0000-0000-0000-0000000f2402');
 do $$ begin
-  perform app.claim_paid_task(pg_temp.task('S-0010'));
+  perform app.claim_paid_task(pg_temp.task('S-0022'));
   raise notice 'PASS: after a rejected attempt the learner can try the starter task again';
 end $$;
 

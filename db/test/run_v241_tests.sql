@@ -40,7 +40,7 @@ insert into app.platform_roles(user_id, role) values ('00000000-0000-0000-0000-0
 
 -- ===== accepted automatically, with the model's score =====
 do $$ declare c uuid; s uuid; r text; begin
-  c := pg_temp.claim('00000000-0000-0000-0000-0000000f2411', 'S-0016');
+  c := pg_temp.claim('00000000-0000-0000-0000-0000000f2411', 'S-0024');
   s := pg_temp.hand_in('00000000-0000-0000-0000-0000000f2411', c, 1);
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000f2411');
   perform pg_temp.fails(format('select app.auto_review_starter(%L, %L, 5, %L)', s, 'accepted', 'I approve my own work, thank you.'), 'permission');
@@ -54,7 +54,7 @@ end $$;
 
 -- ===== changes twice, then the third miss ends the attempt =====
 do $$ declare c uuid; s uuid; begin
-  c := pg_temp.claim('00000000-0000-0000-0000-0000000f2411', 'S-0017');
+  c := pg_temp.claim('00000000-0000-0000-0000-0000000f2411', 'S-0025');
   s := pg_temp.hand_in('00000000-0000-0000-0000-0000000f2411', c, 2);
   perform pg_temp.as_service();
   perform pg_temp.fails(format('select app.auto_review_starter(%L, %L, 2, %L)', s, 'accepted', 'Reviewed automatically: too low to accept.'), 'score from 3 to 5');
@@ -66,7 +66,7 @@ do $$ declare c uuid; s uuid; begin
   s := pg_temp.hand_in('00000000-0000-0000-0000-0000000f2411', c, 4);
   if pg_temp.auto(s, 'changes', null) <> 'rejected' then raise exception 'FAIL: third miss not ended'; end if;
   if pg_temp.v(format('select status from app.task_claims where id = %L', c)) <> 'rejected' or pg_temp.v(format('select feedback from app.task_reviews where submission_id = %L', s)) not like '%take the task again%' then raise exception 'FAIL: ended attempt'; end if;
-  c := pg_temp.claim('00000000-0000-0000-0000-0000000f2411', 'S-0017');
+  c := pg_temp.claim('00000000-0000-0000-0000-0000000f2411', 'S-0025');
   if c is null then raise exception 'FAIL: cannot take it again'; end if;
   perform pg_temp.as_user('00000000-0000-0000-0000-0000000f2411'); perform app.release_task_claim(c);
   raise notice 'PASS: work that misses is sent back for changes twice; the third miss ends the attempt and the learner can take the task again';
@@ -77,7 +77,7 @@ do $$ declare c uuid; s uuid; begin
   perform pg_temp.as_service();
   perform pg_temp.fails($q$select app.auto_review_starter((select s.id from app.task_submissions s join app.task_claims c on c.id = s.claim_id join app.paid_tasks t on t.id = c.task_id where t.kind <> 'starter' limit 1), 'accepted', 4, 'Reviewed automatically: should be refused.')$q$, '');
   execute 'reset role'; update app.task_settings set starter_auto_review = false;
-  c := pg_temp.claim('00000000-0000-0000-0000-0000000f2412', 'S-0016');
+  c := pg_temp.claim('00000000-0000-0000-0000-0000000f2412', 'S-0024');
   s := pg_temp.hand_in('00000000-0000-0000-0000-0000000f2412', c, 5);
   if pg_temp.auto(s, 'accepted', 5) <> 'off' then raise exception 'FAIL: setting ignored'; end if;
   if pg_temp.v(format('select status from app.task_claims where id = %L', c)) <> 'submitted' then raise exception 'FAIL: decided while off'; end if;
@@ -87,7 +87,7 @@ end $$;
 
 -- ===== a passport through automatic reviews, the owner's list, and overturning =====
 do $$ declare c uuid; s uuid; begin
-  c := pg_temp.claim('00000000-0000-0000-0000-0000000f2411', 'S-0017'); s := pg_temp.hand_in('00000000-0000-0000-0000-0000000f2411', c, 6); perform pg_temp.auto(s, 'accepted', 4);
+  c := pg_temp.claim('00000000-0000-0000-0000-0000000f2411', 'S-0025'); s := pg_temp.hand_in('00000000-0000-0000-0000-0000000f2411', c, 6); perform pg_temp.auto(s, 'accepted', 4);
 end $$;
 do $$ declare c uuid; s uuid; code text; lst jsonb; rid uuid; out jsonb; begin
   c := pg_temp.claim('00000000-0000-0000-0000-0000000f2411', 'S-0018'); s := pg_temp.hand_in('00000000-0000-0000-0000-0000000f2411', c, 7); perform pg_temp.auto(s, 'accepted', 5);

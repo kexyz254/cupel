@@ -40,7 +40,7 @@ select pg_temp.as_service(); reset role;
 update app.task_submissions set auto_state = 'skipped' where auto_state in ('queued', 'running', 'failed');   -- earlier suites' leftovers
 
 do $$ declare c1 uuid; c2 uuid; s1 uuid; s2 uuid; j jsonb; k jsonb; begin
-  c1 := pg_temp.claim('00000000-0000-0000-0000-0000000f2531', 'S-0017');
+  c1 := pg_temp.claim('00000000-0000-0000-0000-0000000f2531', 'S-0025');
   c2 := pg_temp.claim('00000000-0000-0000-0000-0000000f2532', 'S-0018');
   s1 := pg_temp.hand_in('00000000-0000-0000-0000-0000000f2531', c1, 1);
   s2 := pg_temp.hand_in('00000000-0000-0000-0000-0000000f2532', c2, 1);
