@@ -219,3 +219,5 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .pillars li b{display:block;font-size:17px;margin-bottom:6px}
 .pillars li b::before{content:counter(pl, decimal-leading-zero) "  ";color:var(--seal,#8E1B3A);font-size:13px;letter-spacing:.06em}
 .pillars li span{font-size:15px;line-height:1.5;opacity:.85}
+
+.checknote{margin:16px 0 0;padding:14px 16px;border:1px solid var(--line);border-left:4px solid var(--seal);border-radius:8px;background:var(--sheet);font-size:15.5px}
