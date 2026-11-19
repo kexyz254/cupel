@@ -300,7 +300,7 @@ VIEWS.overview = async () => {
   if (me.tasks && me.tasks.live) todo.push(['act', 'You hold a task', 'Hand in your work before the time runs out, or follow its review.', '#tasks', 'Open my task']);
   else if (!lead && !guide && !me.passports.some((p) => p.status === 'active')) todo.push(['info', 'Start with free starter tasks', 'Real tasks written to the same standard as paid work. Three accepted in a field earn you a passport, and paid work in that field opens.', '#tasks', 'See starter tasks']);
   if (!lead && me.passports.some((p) => p.status === 'active') && !(me.tasks && me.tasks.live)) todo.push(['info', 'Expert work is open to you', 'Tasks in your field, specified like benchmark tasks and reviewed by Cupel. Accepted work is paid and recorded on your passport.', '#tasks', 'See open work']);
-  if (!me.expert && !lead && !guide) todo.push(['info', 'Get verified', 'Choose one of 12 assessments, specialist or generalist. Preflight, write, run the checks, submit; Claude grades it against the rubric and answer key, and Cupel audits every decision. A pass earns a passport clients can check.', '#expert', 'Choose an assessment']);
+  if (!me.expert && !lead && !guide) todo.push(['info', 'Get verified', 'Choose one of Cupel\'s assessments, specialist or generalist. Preflight, write, run the checks, submit; Claude grades it against the rubric and answer key, and Cupel audits every decision. A pass earns a passport clients can check.', '#expert', 'Choose an assessment']);
   const due = me.business_due || {};
   if (due.deliveries) todo.unshift(['act', due.deliveries + (due.deliveries === 1 ? ' delivery is' : ' deliveries are') + ' waiting for your review', 'The first is accepted automatically ' + autoText(due.soonest) + ' unless you accept it or ask for a revision.', '#client', 'Review now']);
   if (me.business_actions && !due.deliveries) todo.unshift(['act', me.business_actions + ' business item(s) need you', 'A quote to decide, an invoice to pay, or a request Cupel returned with notes.', '#client', 'Open Business']);
@@ -336,16 +336,16 @@ function catalogHtml(cat, busy, lead) {
 // a field name inside a sentence: lower-case the first letter only, so 'Cybersecurity or IT' reads 'cybersecurity or IT' and 'AI or ...' stays
 const inSentence = (s) => /^[A-Z][a-z]/.test(String(s)) ? String(s)[0].toLowerCase() + String(s).slice(1) : String(s);
 const BACKGROUNDS = [
-  ['software', 'Software engineering', ['code-tasks', 'security-review', 'eval-items']],
+  ['software', 'Software engineering', ['code-tasks', 'security-review', 'eval-items', 'frontier-sw']],
   ['data', 'Data, analytics or statistics', ['data-analysis', 'output-review', 'research-methods']],
   ['finance', 'Finance, accounting or economics', ['finance-reasoning', 'data-analysis']],
   ['law', 'Law, contracts or compliance', ['contract-analysis', 'fact-check']],
   ['health', 'Medicine, health or life sciences', ['research-methods', 'output-review']],
-  ['science', 'Physics, chemistry, maths or engineering', ['sci-tasks', 'eval-items']],
+  ['science', 'Physics, chemistry, maths or engineering', ['sci-tasks', 'eval-items', 'frontier-sci']],
   ['teaching', 'Teaching or exams', ['edu-items', 'gen-trainer']],
-  ['security', 'Cybersecurity or IT', ['security-review', 'code-tasks']],
+  ['security', 'Cybersecurity or IT', ['security-review', 'code-tasks', 'frontier-sw']],
   ['research', 'Research, journalism or libraries', ['fact-check', 'research-methods']],
-  ['ai', 'AI or machine learning', ['eval-items', 'output-review', 'code-tasks']],
+  ['ai', 'AI or machine learning', ['eval-items', 'output-review', 'code-tasks', 'frontier-ml']],
   ['general', 'Writing, editing, or no specialist field', ['gen-trainer', 'fact-check']],
 ];
 function roleFinderHtml(cat, starters) {
@@ -361,7 +361,7 @@ function roleFinderHtml(cat, starters) {
       ts.map((t, i) => '<div class="rolepick"><div><b>' + esc(t.title) + '</b>' + (i === 0 ? ' <span class="stamp ok">Best fit</span>' : '') + '<div class="muted">' + esc(dn[t.domain_id] || '') + ', about ' + hours(t.brief && t.brief.minutes) + '. ' + esc(((t.brief && t.brief.who) || '').split('. ')[0].replace(/\.$/, '')) + '.</div></div>' +
         '<a class="btn sm' + (i === 0 ? ' seal' : '') + '" href="#start/' + encodeURIComponent(t.code) + '">Read more and start</a></div>').join('') +
       (free.length ? '<p class="muted" style="margin:10px 0 0">Prefer to start small? There are free starter tasks in ' + esc(free.join(' and ')) + ': three accepted in a field earn the same passport. <a href="#tasks">See starter tasks</a></p>' : '') +
-      '<p class="muted" style="margin:10px 0 0">None of these right? Pick another area above, or browse <a href="#expert">all 12 assessments</a>.</p></div>';
+      '<p class="muted" style="margin:10px 0 0">None of these right? Pick another area above, or browse <a href="#expert">all the assessments</a>.</p></div>';
   }
   return '<div class="finder" data-finder><h3>Find your role</h3><p class="muted" style="margin:2px 0 10px">What do you know best? Pick one and Cupel suggests the assessments that fit. Nothing is recorded until you start one.</p><div class="bgchips">' + chips + '</div>' + picks + '</div>';
 }
@@ -1025,7 +1025,8 @@ function starterSection(pool, starters, holding) {
   const prog = (pool.starter || []).map((x) => {
     const pctDone = Math.min(100, Math.round(100 * (x.qualifying || 0) / (x.needed || 3)));
     return '<div class="sprog"><div class="sprog-h"><b>' + esc(x.domain) + '</b>' + (x.passport ? '<span>Passport ' + verifyLink(x.passport) + ' earned</span>' : '<span>' + esc(x.qualifying || 0) + ' of ' + esc(x.needed) + ' accepted' + (x.avg_score ? ', average ' + esc(x.avg_score) : '') + '</span>') + '</div>' +
-      '<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + esc(x.needed) + '" aria-valuenow="' + esc(x.qualifying || 0) + '"><span style="width:' + (x.passport ? 100 : pctDone) + '%"></span></div></div>';
+      '<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + esc(x.needed) + '" aria-valuenow="' + esc(x.qualifying || 0) + '"><span style="width:' + (x.passport ? 100 : pctDone) + '%"></span></div>' +
+      (!x.passport && x.open_tasks != null && Number(x.open_tasks) < Number(x.needed || 3) ? '<p class="muted small" style="margin:4px 0 0">' + esc(x.open_tasks) + ' starter task' + (Number(x.open_tasks) === 1 ? '' : 's') + ' open in this field so far; more are being added. <a href="#expert">An assessment</a> is the other way to a passport.</p>' : '') + '</div>';
   }).join('');
   const rule = (pool.starter || [])[0] || { needed: 3, min_avg: 4, min_score: 3 };
   const scard = (t) => {
@@ -2200,12 +2201,12 @@ FORMS.workRefund = async (f, v) => { await api('POST', '/admin/work/' + f.datase
 FORMS.workRevisionHandle = async (f, v, intent) => { await api('POST', '/admin/work/deliveries/' + f.dataset.id + '/revision', { action: intent, note: v.note || '' }); await after(intent === 'rule' ? 'Ruling recorded; the delivery stands.' : 'Sent back to the expert.'); };
 FORMS.workFee = async (f, v) => { await api('POST', '/admin/work/settings', { fee_pct: Number(v.pct) }); await after('Fee saved.'); };
 
-// ---------- 2.9: frontier tasks: experts build agent-task bundles; Claude reviews them; Cupel runs agent trials and sells the hard ones ----------
+// ---------- 2.9: frontier tasks: experts build agent-task bundles; Claude (and, 2.9.2, DeepSeek on the agent-visible files) reviews them; Cupel runs agent trials and sells the hard ones ----------
 const F_DOMAINS = [['ml', 'Machine learning'], ['media', 'Media and signal processing'], ['science', 'Experimental science'], ['scicomp', 'Scientific computing'],
   ['astronomy', 'Astronomy'], ['astrophysics', 'Astrophysics'], ['materials', 'Materials science'], ['physics', 'Physics'], ['chemistry', 'Chemistry'],
   ['hardware', 'Hardware'], ['software', 'Software'], ['security', 'Security (defensive)']];
 const fDomain = (d) => (F_DOMAINS.find((x) => x[0] === d) || [d, d])[1];
-const F_STATE = { queued: ['Waiting for Claude\'s review', 'wait'], needs_changes: ['Sent back: changes needed', 'act'], rejected: ['Not accepted', 'off'],
+const F_STATE = { queued: ['Waiting for review', 'wait'], needs_changes: ['Sent back: changes needed', 'act'], rejected: ['Not accepted', 'off'],
   trials: ['Review passed: agent trials', 'info'], too_easy: ['Too easy: an agent passed', 'act'], hard: ['Frontier-hard: waiting for Cupel', 'ok'],
   accepted: ['In the catalog', 'ok'], withdrawn: ['Withdrawn', 'off'], stuck: ['Waiting for Cupel', 'wait'] };
 const fStamp = (s) => { const x = F_STATE[s] || [s, 'info']; return '<span class="stamp ' + x[1] + '">' + esc(x[0]) + '</span>'; };
@@ -2215,13 +2216,34 @@ const F_DECL = [['original', 'This task is my own original work, built for Cupel
   ['safe', 'It stays within the safety limits: no weapons, no offensive cyber work, no synthesis of hazardous or controlled substances, no biology.']];
 const F_CHECKS = [['spec_complete', 'Specification complete'], ['verifier_sound', 'Verifier sound'], ['isolation_ok', 'Isolation'], ['solution_credible', 'Solution credible'],
   ['evidence_ok', 'Evidence'], ['originality_concern', 'Original', true]];
+// 2.9.2: DeepSeek's second review, of the agent-visible files only
+const F_CHECKS2 = [['spec_complete', 'Specification complete from what the agent sees'], ['answers_exposed', 'No answers exposed to the agent', true], ['originality_concern', 'Original', true]];
+function fSecond(d, admin) {
+  if (!d) return '';
+  if (d.status !== 'done') return admin ? '<p class="muted">' + (d.status === 'off' ? 'DeepSeek\'s second review was switched off: Claude reviewed alone.' : 'DeepSeek\'s second review: DEEPSEEK_API_KEY is not set, so Claude reviewed alone.') + '</p>' : '';
+  const ok = (k, inv) => (inv ? !d[k] : !!d[k]);
+  const held = Object.entries(d.withheld || {}).map(([k, n]) => k + '/ (' + n + ')').join(', ');
+  return '<h4>DeepSeek\'s review <span class="muted">(' + esc(d.model || 'DeepSeek') + '; read instruction.md, task.toml, README.md and environment/ only)</span> ' +
+    (d.verdict === 'ready' ? '<span class="stamp ok">Passed</span>' : d.verdict === 'reject' ? '<span class="stamp off">Rejected</span>' : '<span class="stamp act">Objected</span>') + '</h4>' +
+    '<p>' + (d.safety === 'unsafe' ? '<b>Outside the safety limits.</b> ' + esc(d.safety_note || '') : '') + ' Expert level ' + esc(d.expert_level) + ' of 5, real-world value ' + esc(d.real_world) + ' of 5.</p>' +
+    '<ul class="checklist">' + F_CHECKS2.map(([k, t, inv]) => '<li class="' + (ok(k, inv) ? 'ck-info' : 'ck-hard') + '">' + (ok(k, inv) ? '✓ ' : '✖ ') + esc(t) + '</li>').join('') + '</ul>' +
+    ((d.issues || []).length ? '<ul>' + d.issues.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
+    (admin ? ['spec_note', 'exposure_note', 'originality_note', 'difficulty_note'].filter((k) => d[k]).map((k) => '<p class="muted"><b>' + esc(k.replace('_note', '')) + ':</b> ' + esc(d[k]) + '</p>').join('') +
+      (d.notes ? '<p><b>For Cupel only:</b> ' + esc(d.notes) + '</p>' : '') + '<p class="muted">Files read: ' + esc(d.files_read || 0) + '. Never sent to DeepSeek: ' + esc(held || 'nothing to hold back') + '.</p>' : '');
+}
 function fReview(r, admin) {
   if (!r) return '';
   const ok = (k, inv) => (inv ? !r[k] : !!r[k]);
-  return '<div class="review"><h4>Claude\'s review' + (r.model ? ' <span class="muted">(' + esc(r.model) + ')</span>' : '') + '</h4>' +
+  const two = r.second && r.second.status === 'done';
+  const cv = r.claude_verdict || r.verdict;
+  const who = (r.objections || []).map((x) => (x === 'claude' ? 'Claude' : 'DeepSeek'));
+  return '<div class="review"><h4>Claude\'s review' + (r.model ? ' <span class="muted">(' + esc(r.model) + '; read the whole bundle)</span>' : '') +
+    (two ? ' ' + (cv === 'ready' ? '<span class="stamp ok">Passed</span>' : cv === 'reject' ? '<span class="stamp off">Rejected</span>' : '<span class="stamp act">Objected</span>') : '') + '</h4>' +
     '<p>' + (r.safety === 'unsafe' ? '<b>Outside the safety limits.</b> ' + esc(r.safety_note || '') : '') + ' Expert level ' + esc(r.expert_level) + ' of 5, real-world value ' + esc(r.real_world) + ' of 5.</p>' +
     '<ul class="checklist">' + F_CHECKS.map(([k, t, inv]) => '<li class="' + (ok(k, inv) ? 'ck-info' : 'ck-hard') + '">' + (ok(k, inv) ? '✓ ' : '✖ ') + esc(t) + '</li>').join('') + '</ul>' +
-    (r.feedback ? '<p><b>Feedback.</b> ' + esc(r.feedback) + '</p>' : '') +
+    fSecond(r.second, admin) +
+    (two && who.length ? '<p><b>' + (who.length === 2 ? 'Both reviewers objected.' : who[0] + ' objected, so the bundle came back.') + '</b> A bundle goes to agent trials only when both pass it.</p>' : '') +
+    (r.feedback ? '<p class="pre-wrap"><b>Feedback.</b> ' + esc(r.feedback) + '</p>' : '') +
     ((r.issues || []).length ? '<ul>' + r.issues.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
     (r.claimed_trials ? '<p class="muted">Agent trials the bundle reports: ' + esc(r.claimed_trials) + '</p>' : '') +
     (admin ? ['spec_note', 'verifier_note', 'isolation_note', 'solution_note', 'evidence_note', 'originality_note', 'difficulty_note'].filter((k) => r[k]).map((k) => '<p class="muted"><b>' + esc(k.replace('_note', '').replace('_', ' ')) + ':</b> ' + esc(r[k]) + '</p>').join('') +
@@ -2284,7 +2306,7 @@ FORMS.frontierUpload = async (f, v) => {
     throw e;
   }
   kickFrontierQueue();
-  await after(r.code + ' uploaded. Claude reviews it next; the result appears here.' + ((r.flags || []).length ? ' The layout check left ' + r.flags.length + ' note(s) to read.' : ''));
+  await after(r.code + ' uploaded. It is reviewed next; the result appears here.' + ((r.flags || []).length ? ' The layout check left ' + r.flags.length + ' note(s) to read.' : ''));
 };
 ACTS.fWithdraw = async (d) => { await api('POST', '/frontier/tasks/' + d.id + '/withdraw'); await after('Withdrawn.'); };
 ACTS.fBuild = async (d) => {
@@ -2306,7 +2328,8 @@ function fMeta(m) {
     (m.verifier_separate ? ', separate verifier' : '') + (m.verifier_network ? ' (' + esc(m.verifier_network) + ')' : '') + '.</p>';
 }
 VIEWS.frontier = async (sub) => {
-  const [mine, br] = await Promise.all([api('GET', '/frontier/mine'), api('GET', '/frontier/briefs')]);
+  const me = S.me || {}; const leadOnly = !!me.project_lead && !(me.roles || []).includes('admin');
+  const [mine, br, leadHtml] = await Promise.all([api('GET', '/frontier/mine'), api('GET', '/frontier/briefs'), leadOnly ? adminBriefsHtml(true) : '']);
   const set = mine.settings || {}; const briefs = br.briefs || []; const tasks = mine.tasks || [];
   const domFilter = sub && F_DOMAINS.some((x) => x[0] === sub) ? sub : '';
   const taskHtml = tasks.map((t) => '<div class="slip"><div class="slip-h"><div><h3>' + esc(t.code) + ': ' + esc(t.title) + '</h3><p>' + esc(fDomain(t.domain)) +
@@ -2322,23 +2345,26 @@ VIEWS.frontier = async (sub) => {
     (['needs_changes', 'too_easy'].includes(t.status) ? '<div id="fv-' + esc(t.id) + '" hidden>' + fUploadForm(briefs, { taskId: t.id, domain: t.domain, briefId: t.brief && t.brief.id, title: t.title }) + '</div>' : '') +
     '</div>').join('');
   const shown = briefs.filter((b) => !domFilter || b.domain === domFilter);
-  return main('<div class="wrap"><div class="head"><div><h1>Frontier tasks</h1><p>Build hard, real-world agent tasks in twelve domains. Claude reviews each bundle, then Cupel runs agent trials: a task is accepted only if ' +
+  return main('<div class="wrap"><div class="head"><div><h1>Frontier tasks</h1><p>Build hard, real-world agent tasks in twelve domains. Claude reviews each whole bundle and DeepSeek reviews what the agent sees (it never receives tests/, solution/ or authoring/); a bundle needs both to pass. Then Cupel runs agent trials: a task is accepted only if ' +
     esc(set.solver || 'the strongest model') + ' fails at least ' + esc(set.attempts || 3) + ' trials and no trial passes. Nothing is paid up front; you earn ' + esc(set.author_pct || 60) + '% of every sale.</p></div></div>' +
     (set.reviews_paused ? '<div class="notice">Reviews are paused until next month: Cupel\'s testing budget for this month is spent. You can still upload; your bundle keeps its place in line.</div>' : '') +
     (tasks.length ? '<h2>Your tasks</h2>' + taskHtml : '') +
+    (leadHtml ? '<div class="lead-briefs">' + leadHtml + '</div>' : '') +
     fUploadForm(briefs, {}) +
-    '<h2>Candidate briefs</h2><p>Three in each domain. Each names the practitioner and the problem, what the agent builds, what the verifier decides, and where strong agents fail. You may also build your own idea.</p>' +
+    '<h2>Candidate briefs</h2><p>Each names the practitioner and the problem, what the agent builds, what the verifier decides, and where strong agents fail. You may also build your own idea.</p>' +
     '<div class="subnav"><a href="#frontier" aria-current="' + !domFilter + '">All</a>' + F_DOMAINS.map(([k, n]) => '<a href="#frontier/' + k + '" aria-current="' + (k === domFilter) + '">' + esc(n) + '</a>').join('') + '</div>' +
     shown.map(fBrief).join('') + '</div>');
 };
 
 // Admin: the queue, Claude's reviews, agent trials, decisions, settings and sales
 ADMIN.frontier = async () => {
-  const x = await api('GET', '/admin/frontier');
+  const [x, briefsHtml] = await Promise.all([api('GET', '/admin/frontier'), adminBriefsHtml()]);
   const s = x.settings || {}; const c = x.counts || {};
-  const head = '<div class="head"><div><h1>Frontier tasks</h1><p>Experts upload agent-task bundles. Claude (' + esc(x.review_model || 'the strong model') + ') reviews each one; then run agent trials (Harbor or any runner with Docker) and record them here. ' +
+  const head = '<div class="head"><div><h1>Frontier tasks</h1><p>Experts upload agent-task bundles. Claude (' + esc(x.review_model || 'the strong model') + ') reviews each whole bundle' +
+    (s.second_review ? ' and DeepSeek (' + esc(x.second_model || 'deepseek') + ') reviews what the agent sees, never tests/, solution/ or authoring/; a bundle needs both to pass' : '') + '; then run agent trials (Harbor or any runner with Docker) and record them here. ' +
     'A task becomes frontier-hard when ' + esc(s.solver) + ' fails ' + esc(s.attempts) + ' trials and no trial passes. Accept it, then record sales: the author\'s ' + esc(s.author_pct) + '% becomes an earning at once.</p></div></div>' +
     (x.configured ? '' : '<div class="notice urgent">ANTHROPIC_API_KEY is not set, so bundles are not reviewed.</div>') +
+    (s.second_review && !x.second_configured ? '<div class="notice">DeepSeek\'s second review is on, but DEEPSEEK_API_KEY is not set: Claude reviews alone, and each review says so.</div>' : '') +
     '<p>This month: ' + money(x.spent_cents) + ' of ' + money(s.test_cap_cents) + ' spent on reviews and Cupel\'s trials' + (x.spent_cents >= s.test_cap_cents ? ' <b>(cap reached: reviews wait for next month)</b>' : '') + '. ' +
     Object.entries(c).map(([k, n]) => esc((F_STATE[k] || [k])[0]) + ': ' + esc(n)).join(' · ') + '. Open briefs: ' + esc(x.briefs) + '.</p>';
   const settings = '<form class="slip" data-form="fSettings"><h3 style="margin-top:0">Settings</h3><div class="grid">' +
@@ -2347,17 +2373,18 @@ ADMIN.frontier = async () => {
     '<label class="fld">Author share of a sale (%)<input type="number" name="pct" min="0" max="100" value="' + esc(s.author_pct) + '"></label>' +
     '<label class="fld">Failed trials needed<input type="number" name="attempts" min="1" max="10" value="' + esc(s.attempts) + '"></label>' +
     '<label class="fld">Solver model<input type="text" name="solver" value="' + esc(s.solver) + '"></label>' +
-    '<label class="fld">Bundles waiting per author<input type="number" name="waiting" min="1" max="20" value="' + esc(s.waiting_max) + '"></label></div>' +
+    '<label class="fld">Bundles waiting per author<input type="number" name="waiting" min="1" max="20" value="' + esc(s.waiting_max) + '"></label>' +
+    '<label class="fld">Second review by DeepSeek (agent-visible files only)<select name="second"><option value="1"' + (s.second_review ? ' selected' : '') + '>On</option><option value="0"' + (s.second_review ? '' : ' selected') + '>Off</option></select></label></div>' +
     '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">Save</button><button type="button" class="btn sm quiet" data-act="fPing">Test the models</button><span class="muted" id="fPingOut" style="font-size:14px"></span></div></form>';
   const tasks = (x.tasks || []).map((t) => '<div class="slip"><div class="slip-h"><div><h3>' + esc(t.code) + ': ' + esc(t.title) + '</h3><p>' + esc(fDomain(t.domain)) + ' · ' +
       esc(t.author ? t.author.name + ' <' + t.author.email + '>' : '') + ' · version ' + esc(t.version) + (t.bundle ? ' · ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files, sha256 ' + esc(String(t.bundle.sha256).slice(0, 12)) : '') +
       (t.brief ? ' · ' + esc(t.brief.code) : '') + ' · review ' + money(t.review_cost_cents || 0) + (t.errors ? ' · ' + esc(t.errors) + ' failed review(s)' : '') + '</p></div>' + fStamp(t.status) + '</div>' +
     fMeta(t.meta) + ((t.checks || []).length ? '<p class="muted">Layout notes: ' + t.checks.map(esc).join(' ') + '</p>' : '') +
     '<p class="muted">Declared AI use: ' + (t.declarations && t.declarations.ai_used ? 'yes, ' + esc(t.declarations.ai_tools || '') : 'no') + '.</p>' +
-    fReview(t.review, true) + fVerdict(t) + fTrials(t.trials, true, null) +
+    taskEditForm(t) + fReview(t.review, true) + fVerdict(t) + fTrials(t.trials, true, null) +
     '<div class="actions"><button class="btn sm quiet" data-act="fDownload" data-id="' + esc(t.id) + '">Download bundle</button>' +
     (t.status === 'hard' ? '<button class="btn sm" data-act="fDecide" data-id="' + esc(t.id) + '" data-d="accept" data-confirm="Accept ' + esc(t.code) + ' into the catalog?">Accept into the catalog</button>' : '') +
-    (['stuck', 'needs_changes', 'rejected', 'trials'].includes(t.status) ? '<button class="btn sm quiet" data-act="fDecide" data-id="' + esc(t.id) + '" data-d="review" data-confirm="Send ' + esc(t.code) + ' to Claude for a fresh review?">Review again</button>' : '') + '</div>' +
+    (['stuck', 'needs_changes', 'rejected', 'trials'].includes(t.status) ? '<button class="btn sm quiet" data-act="fDecide" data-id="' + esc(t.id) + '" data-d="review" data-confirm="Send ' + esc(t.code) + ' for a fresh review?">Review again</button>' : '') + '</div>' +
     (['trials', 'too_easy', 'hard'].includes(t.status) ? '<form class="inline-form" data-form="fTrials" data-id="' + esc(t.id) + '"><b>Record trials on version ' + esc(t.version) + '</b><div class="grid">' +
       '<label class="fld">Model<input type="text" name="model" value="' + esc(s.solver) + '" required></label><label class="fld">Agent<input type="text" name="agent" placeholder="for example terminus-2 or claude-code"></label>' +
       '<label class="fld">Passed<input type="number" name="pass" min="0" max="50" value="0"></label><label class="fld">Failed<input type="number" name="fail" min="0" max="50" value="0"></label>' +
@@ -2376,17 +2403,17 @@ ADMIN.frontier = async () => {
       '<label class="fld">Tasks sold, one per line: code, price in USD, and "exclusive" if so<textarea name="items" rows="4" placeholder="FT-0001 1500\nFT-0004 2400 exclusive" required></textarea></label>' +
       '<p class="muted">In the catalog: ' + accepted.map((t) => esc(t.code) + (t.exclusive_sold ? ' (sold exclusively)' : '')).join(', ') + '.</p>' +
       '<label class="fld">Note<input type="text" name="note" maxlength="2000"></label><p class="err" role="alert"></p><div class="actions"><button class="btn sm" data-confirm="Record this sale? Each author\'s share becomes an earning at once.">Record the sale</button></div></form>' : '');
-  return head + settings + '<h2>Tasks</h2>' + (tasks || '<p>No bundles yet.</p>') + sales;
+  return head + settings + '<h2>Tasks</h2>' + (tasks || '<p>No bundles yet.</p>') + sales + briefsHtml;
 };
 FORMS.fSettings = async (f, v) => {
-  await api('PATCH', '/admin/frontier/settings', { on: v.on === '1', test_cap_cents: Math.round(Number(v.cap) * 100), author_pct: Number(v.pct), attempts: Number(v.attempts), solver: v.solver.trim(), waiting_max: Number(v.waiting) });
+  await api('PATCH', '/admin/frontier/settings', { on: v.on === '1', test_cap_cents: Math.round(Number(v.cap) * 100), author_pct: Number(v.pct), attempts: Number(v.attempts), solver: v.solver.trim(), waiting_max: Number(v.waiting), second_review: v.second === '1' });
   await after('Settings saved.');
 };
 ACTS.fPing = async () => {
   const el = $('#fPingOut'); if (el) el.textContent = 'Testing...';
   const r = await api('POST', '/admin/frontier/ping');
   const one = (y, name) => !y ? '' : name + ' (' + y.model + ') ' + (y.ok ? 'answered in ' + (y.ms / 1000).toFixed(1) + ' s' : 'failed: ' + y.error);
-  if (el) el.textContent = r.error ? r.error : [one(r.review, 'Reviewer'), one(r.solver, 'solver')].join('; ') + '.';
+  if (el) el.textContent = r.error ? r.error : [one(r.review, 'Reviewer'), one(r.second, 'second reviewer'), one(r.solver, 'solver')].filter(Boolean).join('; ') + '.';
 };
 ACTS.fDecide = async (d) => { await api('POST', '/admin/frontier/' + d.id + '/decide', { decision: d.d }); await after(d.d === 'accept' ? 'Accepted into the catalog.' : 'Sent for a fresh review.'); if (d.d === 'review') kickFrontierQueue(); };
 FORMS.fDecideNote = async (f, v, intent) => { await api('POST', '/admin/frontier/' + f.dataset.id + '/decide', { decision: intent, note: v.note }); await after(intent === 'return' ? 'Returned to the author.' : 'Rejected.'); };
@@ -2405,6 +2432,62 @@ FORMS.fSale = async (f, v) => {
   const r = await api('POST', '/admin/frontier/sales', { buyer: v.buyer, reference: v.reference || '', note: v.note || '', items });
   await after('Sale recorded: ' + r.tasks + ' task(s), ' + money(r.total_cents) + '.');
 };
+
+// 2.9.1: an administrator posts and edits briefs (at the level of the published ones) and corrects a task's title, domain or brief
+const BRIEF_FIELDS = [['title', 'Title', 'input', 'A short name for the problem, for example "Static timing analysis with real constraints"'],
+  ['problem', 'The problem: who does this work and what goes wrong (at least 80 characters)', 'textarea', 'The practitioner, the real workflow, and what a mistake costs.'],
+  ['shape', 'What the agent builds (at least 200 characters)', 'textarea', 'The program the agent writes (path, input on stdin, output on stdout), what each case holds, and what the public contract in environment/ fixes.'],
+  ['answer', 'What the hidden bank and the verifier decide (at least 100 characters)', 'textarea', 'How answers are compared (exactly, or within a justified tolerance), and the hard case families the bank must cover.'],
+  ['why_hard', 'Why strong agents fail (at least 80 characters)', 'textarea', 'The real reason a frontier agent goes wrong: the trap, the convention, the missing insight.'],
+  ['limits', 'Limits (scope and safety)', 'textarea', '']];
+const BRIEF_LIMITS = 'Bundle in the agent-task layout (see the guide). The agent gets instruction.md, the public contract and three or more worked examples; the hidden case bank (25 or more cases, with the hard ones named in README.md) lives only in tests/, and the verifier runs in its own environment with no network. Original, unpublished work; synthetic or openly licensed data only.';
+function briefForm(b, all) {
+  const x = b || { limits: BRIEF_LIMITS };
+  return '<form data-form="fBrief"' + (b ? ' data-id="' + esc(b.id) + '"' : ' id="fBriefNew"') + '>' +
+    (b ? '' : '<label class="fld">Start from an existing brief (copies its text; edit it into a new problem)<select data-act-change="fBriefCopy"><option value="">Blank</option>' +
+      (all || []).map((y) => '<option value="' + esc(y.id) + '">' + esc(y.code + ': ' + y.title) + '</option>').join('') + '</select></label>') +
+    '<div class="grid"><label class="fld">Domain<select name="domain" required><option value="">Choose</option>' + F_DOMAINS.map(([k, n]) => '<option value="' + k + '"' + (x.domain === k ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></label></div>' +
+    BRIEF_FIELDS.map(([k, label, kind, hint]) => '<label class="fld wide">' + esc(label) + (kind === 'input' ? '<input type="text" name="' + k + '" maxlength="160" required value="' + esc(x[k] || '') + '">'
+      : '<textarea name="' + k + '" rows="' + (k === 'shape' ? 6 : 4) + '"' + (k === 'limits' ? '' : ' required') + '>' + esc(x[k] || '') + '</textarea>') + (hint ? '<small>' + esc(hint) + '</small>' : '') + '</label>').join('') +
+    '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">' + (b ? 'Save the brief' : 'Post the brief') + '</button></div></form>';
+}
+async function adminBriefsHtml(lead) {
+  const all = await api('GET', '/admin/frontier/briefs');
+  S.fBriefs = all;
+  const briefs = lead ? all.filter((b) => b.can_edit) : all;
+  return (lead ? '<h2>Post a brief</h2><p>You lead a client project, so you can post candidate briefs for other experts to build from. Write them at the level of the published briefs: the practitioner and the problem, what the agent builds, what the verifier decides, and why strong agents fail. ' +
+      'A brief you post goes on the public list at once with its own code; you can edit, close and reopen your own briefs, and Cupel\'s administrators can close any brief. No weapons, offensive security, hazardous or controlled substances, or pathogens.</p>'
+    : '<h2>Briefs</h2><p>The candidate tasks experts build from. Post new ones and edit existing ones at the level of the published briefs: the practitioner and the problem, what the agent builds, what the verifier decides, and why strong agents fail. ' +
+      'Project leads can post briefs too; theirs show who posted them. A closed brief leaves the public list; tasks built from it keep their link.</p>') +
+    '<details class="slip"><summary><b>Post a new brief</b></summary>' + briefForm(null, all) + '</details>' +
+    (lead && briefs.length ? '<h3>Your briefs</h3>' : '') +
+    briefs.map((b) => '<details class="slip' + (b.open ? '' : ' st-wait') + '"><summary><b>' + esc(b.code) + ': ' + esc(b.title) + '</b> <span class="muted">' + esc(fDomain(b.domain)) +
+      (b.tasks ? ' · ' + esc(b.tasks) + ' task(s)' : '') + (b.accepted ? ', ' + esc(b.accepted) + ' in the catalog' : '') + (!lead && b.posted_by ? ' · posted by ' + esc(b.posted_by) : '') + '</span>' + (b.open ? '' : ' <span class="stamp off">Closed</span>') + '</summary>' +
+      briefForm(b) + '<div class="actions"><button class="btn sm quiet" data-act="fBriefOpen" data-id="' + esc(b.id) + '" data-open="' + (b.open ? '0' : '1') + '"' +
+      (b.open ? ' data-confirm="Close ' + esc(b.code) + '? It leaves the public list; tasks built from it are not affected."' : '') + '>' + (b.open ? 'Close this brief' : 'Reopen this brief') + '</button></div></details>').join('');
+}
+document.addEventListener('change', (e) => {
+  const s = e.target.closest('select[data-act-change="fBriefCopy"]'); if (!s || !s.value) return;
+  const b = (S.fBriefs || []).find((x) => x.id === s.value); const f = s.closest('form'); if (!b || !f) return;
+  f.querySelector('select[name=domain]').value = b.domain;
+  for (const [k] of BRIEF_FIELDS) { const el = f.querySelector('[name=' + k + ']'); if (el) el.value = b[k] || ''; }
+});
+FORMS.fBrief = async (f, v) => {
+  const body = { domain: v.domain, title: v.title, problem: v.problem, shape: v.shape, answer: v.answer, why_hard: v.why_hard, limits: v.limits || '' };
+  const r = f.dataset.id ? await api('PUT', '/admin/frontier/briefs/' + f.dataset.id, body) : await api('POST', '/admin/frontier/briefs', body);
+  await after((f.dataset.id ? 'Saved ' : 'Posted ') + r.code + '.');
+};
+ACTS.fBriefOpen = async (d) => { const r = await api('POST', '/admin/frontier/briefs/' + d.id + '/open', { open: d.open === '1' }); await after(r.code + (r.open ? ' reopened.' : ' closed.')); };
+function taskEditForm(t) {
+  const briefs = (S.fBriefs || []).filter((b) => b.open || (t.brief && b.id === t.brief.id));
+  return '<details><summary>Edit the title, domain or brief</summary><form class="inline-form" data-form="fTaskEdit" data-id="' + esc(t.id) + '"><div class="grid">' +
+    '<label class="fld wide">Title<input type="text" name="title" maxlength="200" required value="' + esc(t.title) + '"></label>' +
+    '<label class="fld">Domain<select name="domain" data-fdom>' + F_DOMAINS.map(([k, n]) => '<option value="' + k + '"' + (k === t.domain ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></label>' +
+    '<label class="fld">Brief<select name="brief_id" data-fbrief><option value="">The author\'s own idea</option>' + briefs.map((b) => '<option value="' + esc(b.id) + '" data-d="' + esc(b.domain) + '"' +
+      (t.brief && t.brief.id === b.id ? ' selected' : '') + (b.domain !== t.domain ? ' hidden' : '') + '>' + esc(b.code + ': ' + b.title) + '</option>').join('') + '</select></label></div>' +
+    '<p class="muted">The bundle itself changes only when its author uploads a new version.</p><p class="err" role="alert"></p><div class="actions"><button class="btn sm quiet">Save</button></div></form></details>';
+}
+FORMS.fTaskEdit = async (f, v) => { const r = await api('PATCH', '/admin/frontier/' + f.dataset.id, { title: v.title, domain: v.domain, brief_id: v.brief_id || '' }); await after(r.code + ' updated.'); };
 
 async function boot() {
   $('#logoMark').innerHTML = CupelKit.hallmarks([{ shape: 'shield', text: 'C', label: 'Cupel' }], 30);

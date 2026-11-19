@@ -40,10 +40,10 @@ insert into app.platform_roles(user_id, role) values ('00000000-0000-0000-0000-0
 select pg_temp.as_user('00000000-0000-0000-0000-0000000f2401');
 do $$ declare p jsonb := app.task_pool(); st jsonb; begin
   select jsonb_agg(x) into st from jsonb_array_elements(p -> 'tasks') x where x ->> 'kind' = 'starter';
-  if jsonb_array_length(st) <> 9 then raise exception 'FAIL: % starter tasks open', jsonb_array_length(st); end if;
+  if jsonb_array_length(st) <> 12 then raise exception 'FAIL: % starter tasks open', jsonb_array_length(st); end if;
   if exists (select 1 from jsonb_array_elements(st) x where not (x ->> 'eligible')::boolean or (x ->> 'pay_cents')::int <> 0 or not (x ? 'instructions')) then raise exception 'FAIL: starter tasks not open to someone without a passport'; end if;
-  if (select count(*) from jsonb_array_elements(p -> 'starter') d) <> 3 or (p -> 'starter' -> 0 ->> 'needed')::int <> 3 then raise exception 'FAIL: progress %', p -> 'starter'; end if;
-  if (app.task_public_stats() ->> 'starter_open')::int <> 9 then raise exception 'FAIL: public stats'; end if;
+  if (select count(*) from jsonb_array_elements(p -> 'starter') d) <> 5 or (p -> 'starter' -> 0 ->> 'needed')::int <> 3 then raise exception 'FAIL: progress %', p -> 'starter'; end if;
+  if (app.task_public_stats() ->> 'starter_open')::int <> 12 then raise exception 'FAIL: public stats'; end if;
   raise notice 'PASS: nine free starter tasks in three fields are open, with full instructions, to anyone signed in without a passport';
 end $$;
 

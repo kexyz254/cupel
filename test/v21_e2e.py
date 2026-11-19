@@ -42,7 +42,7 @@ try:
         # ---- the site: catalog by track, links into the workspace ----
         cand = person(); cand.goto(BASE + '/#experts'); cand.wait_for_timeout(300)
         starts = cand.eval_on_selector_all('#roleList a[data-start]', 'els => els.map(e => e.getAttribute("href"))')
-        check('the site lists all 12 roles, each starting in the workspace', len(starts) == 12 and all(h.startswith('/app#start/') for h in starts), starts)
+        check('the site lists all 15 roles, each starting in the workspace', len(starts) == 15 and all(h.startswith('/app#start/') for h in starts), starts)
         check('roles are grouped into specialist and generalist tracks', cand.locator('#roleList .trackh').count() == 2 and 'Generalist' in cand.inner_text('#roleList'))
         check('the old email-based assessment form is gone', cand.locator('#applyForm').count() == 0 and cand.locator('#howSteps li').count() == 6)
         check('the header says Sign in before an account exists', cand.inner_text('#navWork') == 'Sign in')

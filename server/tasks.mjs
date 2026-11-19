@@ -119,7 +119,7 @@ export function textForReview(buf, { maxChars = 80_000, perFile = 24_000 } = {})
   const rel = (e) => (root && e.path.startsWith(root) ? e.path.slice(root.length) : e.path);
   const order = (e) => { const x = ext(e.path); const r = rel(e).toLowerCase(); return r.startsWith('readme') ? 0 : DATA_EXT.has(x) ? 2 : 1; };
   const files = []; let used = 0; const skipped = [];
-  for (const e of entries.filter((x) => TEXT_EXT.has(ext(x.path)) && !/(^|\/)(node_modules|__pycache__|\.venv|venv|\.git)\//.test(x.path)).sort((a, b) => order(a) - order(b) || a.path.localeCompare(b.path))) {
+  for (const e of entries.filter((x) => (TEXT_EXT.has(ext(x.path)) || /(^|\/)Dockerfile$/i.test(x.path)) && !/(^|\/)(node_modules|__pycache__|\.venv|venv|\.git)\//.test(x.path)).sort((a, b) => order(a) - order(b) || a.path.localeCompare(b.path))) {
     if (used >= maxChars) { skipped.push(rel(e)); continue; }
     let text;
     try { text = readEntry(buf, e, 600_000).toString('utf8'); } catch { skipped.push(rel(e)); continue; }

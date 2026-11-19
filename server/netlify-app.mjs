@@ -21,7 +21,9 @@ export function getApi() {
       // 2.8: email Cupel sends itself (nudges, the Email desk), on only when RESEND_API_KEY is set
       mailer: makeMailer({ apiKey: env.RESEND_API_KEY, from: env.CUPEL_MAIL_FROM, replyTo: env.CUPEL_MAIL_REPLY_TO }),
       // 2.9: frontier-task bundles: the strong model reviews each uploaded bundle (agent trials are run elsewhere and recorded in Admin)
-      frontier: makeFrontier({ apiKey: env.ANTHROPIC_API_KEY, baseUrl: env.ANTHROPIC_BASE_URL, reviewModel: env.CUPEL_FRONTIER_REVIEW_MODEL || 'claude-opus-5-5' }),
+      // 2.9.2: DeepSeek's second review of the agent-visible files, on when DEEPSEEK_API_KEY is set (and switched on in Admin -> Frontier tasks)
+      frontier: makeFrontier({ apiKey: env.ANTHROPIC_API_KEY, baseUrl: env.ANTHROPIC_BASE_URL, reviewModel: env.CUPEL_FRONTIER_REVIEW_MODEL || 'claude-opus-5-5',
+        deepseekKey: env.DEEPSEEK_API_KEY, deepseekBaseUrl: env.DEEPSEEK_BASE_URL, deepseekModel: env.CUPEL_FRONTIER_SECOND_MODEL || env.DEEPSEEK_MODEL || 'deepseek-v4-pro' }),
       paypal: makePayPal({ clientId: env.PAYPAL_CLIENT_ID, secret: env.PAYPAL_CLIENT_SECRET, env: env.PAYPAL_ENV === 'live' ? 'live' : 'sandbox', webhookId: env.PAYPAL_WEBHOOK_ID }),
       config: { adminEmails: (env.CUPEL_ADMIN_EMAILS || '').split(','), leadEmail: env.CUPEL_LEAD_EMAIL || null, checkSalt: checkSalt(env.ANTHROPIC_API_KEY), mailSecret: env.CUPEL_MAIL_SECRET || mailSalt(env.ANTHROPIC_API_KEY),
         siteUrl: env.URL || 'https://getcupel.com', mailSignature: env.CUPEL_MAIL_SIGNATURE ? env.CUPEL_MAIL_SIGNATURE.replace(/\\n/g, '\n') : null, contactEmail: env.CONTACT_EMAIL || null, paypalButton: { id: env.PAYPAL_HOSTED_BUTTON_ID || 'QENTDUA933NDL', clientId: env.PAYPAL_HOSTED_CLIENT_ID || 'BAAVkpjTIJh8g6TAmcEOYiDGGM8R1DyVRzWtUjGD4ZFwZimayaQv-rs9_K9kTpihltiEhjoSHzpibcyogY' }, version: env.COMMIT_REF ? env.COMMIT_REF.slice(0, 7) : 'dev' },

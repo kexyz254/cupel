@@ -3,6 +3,7 @@
 //   /api/*               -> the real API (server/api.mjs) on the local PostgreSQL database
 //   /.netlify/identity/* -> a small in-memory imitation of Netlify Identity (GoTrue) that "sends" emails to /__test/emails
 // Usage: node test/devserver.mjs [port] [database] [--reset]
+import { combineReviews } from '../server/frontier.mjs';
 import http from 'node:http';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -83,13 +84,19 @@ const sentMail = [];
 const fakeMailer = process.env.CUPEL_FAKE_MAIL === '1' ? { configured: true, from: 'Cupel <hello@getcupel.com>', replyTo: 'owner@cupel.test',
   async send(m) { if (/bounce/.test(m.to)) throw new Error('the email service answered 422: the address was refused'); sentMail.push(m); return { id: 'fake-' + sentMail.length }; } } : null;
 // CUPEL_FAKE_FRONTIER=1 (2.9): a stand-in reviewer for frontier-task bundles; a title with "CHANGES" is sent back, "UNSAFE" is rejected
-const fakeFrontier = process.env.CUPEL_FAKE_FRONTIER === '1' ? { configured: true, reviewModel: 'stand-in-opus', async ping(model) { return { ok: true, model, ms: 3 }; },
-  async review(t) {
-    const unsafe = /UNSAFE/.test(t.title); const changes = /CHANGES/.test(t.title);
-    return { review: { verdict: unsafe ? 'reject' : changes ? 'changes' : 'ready', safety: unsafe ? 'unsafe' : 'ok', safety_note: unsafe ? 'Outside the limits.' : '', spec_complete: !changes,
+// 2.9.2: the stand-in also gives DeepSeek's second review (a title with "DSOBJECT" makes DeepSeek object); it never sees tests/ or solution/
+const fakeFrontier = process.env.CUPEL_FAKE_FRONTIER === '1' ? { configured: true, secondConfigured: true, reviewModel: 'stand-in-opus', secondModel: 'stand-in-deepseek', async ping(model) { return { ok: true, model, ms: 3 }; },
+  async review(t, buf, { second = true } = {}) {
+    const unsafe = /UNSAFE/.test(t.title); const changes = /CHANGES/.test(t.title); const dsObject = /DSOBJECT/.test(t.title);
+    const claude = { verdict: unsafe ? 'reject' : changes ? 'changes' : 'ready', safety: unsafe ? 'unsafe' : 'ok', safety_note: unsafe ? 'Outside the limits.' : '', spec_complete: !changes,
       verifier_sound: true, isolation_ok: true, solution_credible: true, evidence_ok: true, originality_concern: false, expert_level: 5, real_world: 4, issues: changes ? ['State the output format exactly.'] : [],
-      feedback: changes ? 'State the output format exactly in the contract.' : 'A careful, well-isolated bundle.', reviewer_notes: 'stand-in notes for Cupel', claimed_trials: 'none', model: 'stand-in-opus', files_read: 18, files_not_read: 0 },
-      run: { model: 'stand-in-opus', input_tokens: 1000, output_tokens: 100, cost_cents: 50, ms: 10 } };
+      feedback: changes ? 'State the output format exactly in the contract.' : 'A careful, well-isolated bundle.', reviewer_notes: 'stand-in notes for Cupel', claimed_trials: 'none', model: 'stand-in-opus', files_read: 18, files_not_read: 0 };
+    const sec = !second ? { status: 'off' } : { status: 'done', verdict: dsObject ? 'changes' : 'ready', safety: 'ok', safety_note: '', spec_complete: !dsObject, spec_note: dsObject ? 'Units are not stated.' : '',
+      answers_exposed: false, exposure_note: '', originality_concern: false, originality_note: '', expert_level: 5, real_world: 4, difficulty_note: '', issues: dsObject ? ['State the units of every field.'] : [],
+      feedback: dsObject ? 'State the units of every input field in environment/docs/contract.md.' : 'Clear and complete from the agent\'s side.', notes: 'stand-in DeepSeek notes for Cupel',
+      model: 'stand-in-deepseek', provider: 'deepseek', files_read: 9, withheld: { tests: 5, solution: 2, authoring: 3 } };
+    const runs = [...(second ? [{ model: 'stand-in-deepseek', input_tokens: 800, output_tokens: 80, cost_cents: 2, ms: 8 }] : []), { model: 'stand-in-opus', input_tokens: 1000, output_tokens: 100, cost_cents: 50, ms: 10 }];
+    return { review: combineReviews(claude, sec), run: runs[runs.length - 1], runs };
   } } : null;
 const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, mailer: fakeMailer, frontier: fakeFrontier, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' }, siteUrl: 'http://127.0.0.1:' + PORT, mailSecret: 'test-mail-secret' }, log: { error: (...a) => console.error(...a), warn() {} } });
 

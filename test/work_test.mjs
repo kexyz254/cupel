@@ -234,7 +234,7 @@ const learner = U(9, 'learner@cupel.test', 'Lerato Learner');
 await call(learner, 'GET', '/me');
 res = await call(learner, 'GET', '/tasks');
 const st = res.body.tasks.filter((x) => x.kind === 'starter');
-check('a new account sees nine free starter tasks it can take, with progress per field', st.length === 9 && st.every((x) => x.eligible && x.pay_cents === 0 && x.instructions) && res.body.starter.length === 3, res.body.starter);
+check('a new account sees twelve free starter tasks it can take, with progress per field', st.length === 12 && st.every((x) => x.eligible && x.pay_cents === 0 && x.instructions) && res.body.starter.length === 5, res.body.starter);
 await call(learner, 'POST', '/tasks/terms', { version: 'tasks-2026-11e' }); await call(learner, 'PUT', '/me/payout', { mpesa: '0712345678' });
 res = await call(learner, 'POST', '/tasks/' + st.find((x) => x.code === 'S-0010').id + '/claim');
 check('without a passport, the learner starts a starter task', ok(res) && res.body.claim_id, res.body);
@@ -246,7 +246,7 @@ res = await call(admin, 'POST', '/admin/tasks', { kind: 'starter', domain_id: 'd
   requirements: ['answer.md has five sentences in two parts'], deliverable: 'answer.md in a zip', required_files: ['answer.md'], rubric: ['Accurate reading | 60', 'Honest limits | 40'], level: 'basic', hours_allowed: 48, est_minutes: 30 });
 check('Cupel writes a new starter task without a price', ok(res) && res.body.id, res.body);
 res = await call(null, 'GET', '/tasks/public');
-check('the public numbers count starter tasks apart from paid work', ok(res) && res.body.starter_open === 9 && res.body.starter_fields.length === 3, res.body);
+check('the public numbers count starter tasks apart from paid work', ok(res) && res.body.starter_open === 12 && res.body.starter_fields.length === 5, res.body);
 
 // ===== 2.4.1: starter work handed in before the reading was switched on =====
 res = await call(learner, 'POST', '/tasks/claims/' + lc + '/submit', { ai_policy: true, file_name: 'w.zip', data_b64: lzip, note: 'First try.', overrides: {} });

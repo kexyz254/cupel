@@ -31,8 +31,8 @@ do $$ begin
 end $$;
 reset role;
 do $$ begin
-  if (select count(*) from app.assessment_keys k join app.assessment_templates t on t.id = k.template_id where jsonb_path_exists(k.key, '$.defects[*].terms')) <> 12 then raise exception 'FAIL: every key should carry hint terms'; end if;
-  raise notice 'PASS: all 12 answer keys carry hint terms';
+  if (select count(*) from app.assessment_keys k join app.assessment_templates t on t.id = k.template_id where jsonb_path_exists(k.key, '$.defects[*].terms')) <> 15 then raise exception 'FAIL: every key should carry hint terms'; end if;
+  raise notice 'PASS: all 15 answer keys carry hint terms';
 end $$;
 
 -- ===== self-start with preflight =====
