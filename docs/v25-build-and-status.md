@@ -329,3 +329,9 @@ where they want to be paid (a PayPal link or an M-PESA number for now; Paystack 
   API 168, tasks 83, work 140, check 35, function 10, checks 25, grading 22, browser 2.1 to 2.8.
 - Peter does: add `DEEPSEEK_API_KEY` in Netlify and press "Test the connection"; create a Resend account, verify getcupel.com, add
   `RESEND_API_KEY`, `CUPEL_MAIL_FROM`, `CUPEL_MAIL_REPLY_TO`; then switch on automatic nudges.
+
+## 2.8.1: remove an assessment nobody handed in; field names keep their capitals (19 Nov 2026)
+
+- Admin, Assessments: an assessment still "To do" (not handed in) has a Remove assessment button. It deletes the assignment and any saved draft answers; the audit log records who removed what (`assessment.remove`). A submission, review, grading, decision or passport blocks it (migration 0030, `app.remove_assessment`, `POST /api/admin/assignments/:id/remove`).
+- Email desk and role finder: a field inside a sentence lower-cases only its first letter, so "Cybersecurity or IT" reads "cybersecurity or IT" and "AI or machine learning" stays as it is.
+- Tests: db/test/run_v281_tests.sql (3), four more checks in test/v28_test.mjs (85).
