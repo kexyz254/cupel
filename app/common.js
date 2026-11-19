@@ -213,6 +213,7 @@
       ['Client work stays out of AI unless the business agrees', 'Automatic checks on a business\'s work run only when an owner of the business allows AI checks on that order. Without it, Cupel checks the work by hand.'],
       ['A record behind every delivery', 'Each delivery records the expert\'s passport code, the task and its version, the dates, the automatic check results, the reviewer\'s decision and the expert\'s confirmation that they followed this policy. A business can ask for this record for any item it bought.'],
       ['Real controls', 'Cupel can stop a delivery when the rule is broken: the work is replaced at no cost to the business, under the business terms and the disputes process.'],
+      ['The free Task Check', 'At getcupel.com/check anyone can have one task, evaluation question or rubric checked automatically by Claude. It is labelled as an automated check, it is not a Cupel audit, and what is pasted is deleted when the check is done; the report is deleted after 24 hours.'],
     ],
   };
   // Who is signed in to the workspace on this browser, read from the session the workspace keeps (same site).
