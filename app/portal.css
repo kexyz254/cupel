@@ -273,3 +273,11 @@ form[data-form="submitTask"] .fld .code{font-weight:700}
 fieldset.tools{border:1px solid var(--line, #CBD3DC);border-radius:6px;padding:10px 14px;margin:10px 0}
 fieldset.tools legend{font-weight:620;padding:0 6px}
 fieldset.tools .check{display:flex;gap:8px;align-items:flex-start;margin:4px 0}
+
+/* 2.9 frontier tasks */
+.checklist{list-style:none;padding:0;margin:6px 0;display:flex;flex-wrap:wrap;gap:4px 18px;font-size:15px}
+.review{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
+.review h4{margin:0 0 6px;font-size:16px}
+form.inline-form{border-top:1px dashed var(--line);margin-top:14px;padding-top:12px}
+details.slip > summary{cursor:pointer}
+details.slip p{margin:8px 0 0}
