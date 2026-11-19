@@ -93,7 +93,7 @@ try:
         check('the expert terms state the AI rule, the hourly pay and link the policy', all(conds), [conds, terms[max(0, terms.find('$1 to $20') - 300):][:400]])
         lr.click('form[data-form="taskTerms"] input[name="agree"]'); lr.click('form[data-form="taskTerms"] button'); toast(lr, 'Terms accepted')
         check('the learner accepted the new terms version', psql("select version from app.task_terms where user_id = (select id from app.profiles where email = 'lerato@cupel.test')") == 'tasks-2026-11e')
-        lr.locator('.taskcard.starter:has-text("S-0010") button[data-act="claimTask"]').click(); toast(lr, 'Task claimed')
+        lr.locator('.taskcard.starter:has-text("S-0022") button[data-act="claimTask"]').click(); toast(lr, 'Task claimed')
         hf = lr.locator('form[data-form="submitTask"]')
         check('the hand-in says a starter task is done without AI tools and links the policy', 'Done without AI tools' in hf.inner_text() and hf.locator('a[href="/ai-policy"]').count() == 1
               and 'You confirm that you followed the AI-use policy' in hf.locator('button[value="submit"]').get_attribute('data-confirm'))
@@ -101,7 +101,7 @@ try:
         for t in hf.locator('textarea[name^="tf:"]').all(): t.fill('placeholder work ' + t.get_attribute('name'))
         hf.locator('button[value="check"]').click(); lr.wait_for_selector('[data-submit]:not([disabled])', timeout=20000)
         lr.click('form[data-form="submitTask"] button[value="submit"]'); toast(lr, 'Submitted')
-        check('the submission records the confirmation', psql("select (tools_declared_at is not null)::text from app.task_submissions s join app.task_claims c on c.id = s.claim_id join app.paid_tasks t on t.id = c.task_id where t.code = 'S-0010'") == 'true')
+        check('the submission records the confirmation', psql("select (tools_declared_at is not null)::text from app.task_submissions s join app.task_claims c on c.id = s.claim_id join app.paid_tasks t on t.id = c.task_id where t.code = 'S-0022'") == 'true')
 
         # ---- the owner suspends and reinstates a passport from People ----
         psql("insert into app.expert_profiles(user_id, status) select id, 'verified' from app.profiles where email = 'lerato@cupel.test' on conflict (user_id) do nothing")
