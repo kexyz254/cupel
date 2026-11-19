@@ -205,8 +205,15 @@ export function bundleChecks(buf) {
 }
 
 // the readable files for the reviewing model, most important first, within a character budget
-export function readBundleText(buf, budget = 260_000) {
-  const { entries } = layout(buf);
+// HIDDEN_RE: the parts of a bundle the agent never sees and that hold the answers (the case bank and verifier, the reference solution, the
+// authoring evidence). visibleOnly (2.9.2) leaves them out entirely, for a reviewer outside Anthropic: not their text, not their names;
+// only how many files were held back from each folder.
+export const HIDDEN_RE = /^(tests|solution|authoring)(\/|$)/;
+export function readBundleText(buf, budget = 260_000, { visibleOnly = false } = {}) {
+  const all = layout(buf).entries;
+  const entries = visibleOnly ? all.filter((e) => !HIDDEN_RE.test(e.rel)) : all;
+  const withheld = {};
+  if (visibleOnly) for (const e of all) { const m = HIDDEN_RE.exec(e.rel); if (m) withheld[m[1]] = (withheld[m[1]] || 0) + 1; }
   const rank = (p) => (p === 'instruction.md' ? 0 : p === 'task.toml' ? 1 : p === 'README.md' ? 2 : /^environment\/Dockerfile$/.test(p) ? 3 : /^environment\/.*\.md$/i.test(p) ? 4
     : /^tests\/(test\.sh|Dockerfile)$/.test(p) ? 5 : /^tests\/.*\.(py|sh)$/.test(p) ? 6 : /^solution\/solve\.sh$/.test(p) ? 7 : /^authoring\/.*\.md$/i.test(p) ? 8
     : /^environment\/.*examples?\//i.test(p) ? 9 : /^solution\//.test(p) ? 10 : /^tests\//.test(p) ? 12 : /^authoring\/tools\//.test(p) ? 13 : 11);
@@ -221,5 +228,5 @@ export function readBundleText(buf, budget = 260_000) {
     out.push({ path: e.rel, size: e.size, text: t, cut }); used += t.length;
   }
   const rest = entries.filter((e) => !TEXT_RE.test(e.rel)).map((e) => e.rel);
-  return { files: out, skipped: [...skipped, ...rest], manifest: entries.map((e) => ({ path: e.rel, size: e.size })) };
+  return { files: out, skipped: [...skipped, ...rest], manifest: entries.map((e) => ({ path: e.rel, size: e.size })), withheld };
 }

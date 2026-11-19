@@ -464,7 +464,9 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
   });
   route('GET', '/admin/frontier', 'user', async (ctx) => {
     const out = await asUser(ctx, (tx) => tx.value('select app.admin_frontier()'));
-    return { ...out, configured: Boolean(frontier && frontier.configured), review_model: frontier ? frontier.reviewModel : null };
+    const second = await asUser(ctx, (tx) => tx.value('select app.frontier_second_review_on()'));
+    return { ...out, settings: { ...(out.settings || {}), second_review: second !== false }, configured: Boolean(frontier && frontier.configured),
+      review_model: frontier ? frontier.reviewModel : null, second_configured: Boolean(frontier && frontier.secondConfigured), second_model: frontier ? frontier.secondModel || null : null };
   });
   route('POST', '/admin/frontier/:id/decide', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'task');
@@ -495,8 +497,13 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     if (b.attempts !== undefined) p.attempts = v.int(b.attempts, 'the trials needed', 1, 10);
     if (b.waiting_max !== undefined) p.waiting_max = v.int(b.waiting_max, 'bundles waiting per author', 1, 20);
     if (b.solver !== undefined) { const m = v.str(b.solver, 'the solver model', 3, 60); if (!/^[a-z0-9][a-z0-9.-]{2,59}$/.test(m)) throw bad('a model name uses lower-case letters, digits, dots and dashes'); p.solver = m; }
-    if (!Object.keys(p).length) throw bad('nothing to change');
-    return asUser(ctx, (tx) => tx.value('select app.set_frontier_settings($1::jsonb)', [J(p)]));
+    const second = b.second_review === undefined ? undefined : v.bool(b.second_review, 'the second review');   // 2.9.2
+    if (!Object.keys(p).length && second === undefined) throw bad('nothing to change');
+    return asUser(ctx, async (tx) => {
+      if (second !== undefined) await tx.value('select app.set_frontier_second_review($1::boolean)', [second]);
+      const out = Object.keys(p).length ? await tx.value('select app.set_frontier_settings($1::jsonb)', [J(p)]) : (await tx.value('select app.admin_frontier()')).settings;
+      return { ...out, second_review: await tx.value('select app.frontier_second_review_on()') };
+    });
   });
   route('POST', '/admin/frontier/sales', 'user', async (ctx) => {
     const b = ctx.body;
@@ -532,8 +539,9 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
   route('POST', '/admin/frontier/ping', 'user', async (ctx) => {
     const set = await asUser(ctx, async (tx) => { await requireAdmin(tx); return tx.value('select app.admin_frontier()'); });
     if (!frontier || !frontier.configured) return { error: 'ANTHROPIC_API_KEY is not set' };
-    const [review, solver] = await Promise.all([frontier.ping(frontier.reviewModel), frontier.ping((set.settings || {}).solver)]);
-    return { review, solver };
+    const [review, solver, second] = await Promise.all([frontier.ping(frontier.reviewModel), frontier.ping((set.settings || {}).solver),
+      frontier.secondModel ? frontier.ping(frontier.secondModel) : Promise.resolve(null)]);
+    return { review, solver, second };
   });
 
   // 2.8.1: remove an assessment nobody has handed in (set by mistake, or the Lead's own); handed-in work is refused
@@ -1282,15 +1290,21 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
       if (!job) break;
       if (job.wait) { done.push({ wait: job.wait }); break; }
       const t = job.task;
+      // 2.9.2: every call is recorded (DeepSeek's first, then Claude's), so both count toward the monthly cap
+      const storeRuns = async (list) => { for (const r of list) { if (r) await svc('select app.frontier_store_run($1::uuid, $2::int, $3::jsonb)', [t.id, t.version, J(r)]); } };
       try {
-        const { review, run } = await frontier.review(t, Buffer.from(job.bundle_b64, 'base64'));
+        const second = await svc('select app.frontier_second_review_on()');
+        const { review, run, runs } = await frontier.review(t, Buffer.from(job.bundle_b64, 'base64'), { second: second !== false });
+        await storeRuns((runs || []).slice(0, -1));
         const nxt = await svc('select app.record_frontier_review($1::uuid, $2::int, $3::jsonb, $4::jsonb)', [t.id, t.version, J(review), J(run)]);
         done.push({ task: t.code, result: nxt });
       } catch (e) {
         const why = String((e && e.message) || 'failed').slice(0, 380);
         log.error && log.error('frontier ' + t.code + ' review failed: ' + why);   // never the bundle's content
-        const run = { ...((e && e.run) || {}), model: (e && e.run && e.run.model) || (frontier.reviewModel || ''), error: why };
-        try { await svc('select app.frontier_job_failed($1::uuid, $2::int, $3::jsonb)', [t.id, t.version, J(run)]); } catch (e2) { log.error && log.error('frontier failure not recorded:', e2 && e2.message); }
+        const all = (e && Array.isArray(e.runs) ? e.runs : [e && e.run]).filter(Boolean);
+        const lastRun = all.length ? all[all.length - 1] : {};
+        const run = { ...lastRun, model: lastRun.model || (frontier.reviewModel || ''), error: why };
+        try { await storeRuns(all.slice(0, -1)); await svc('select app.frontier_job_failed($1::uuid, $2::int, $3::jsonb)', [t.id, t.version, J(run)]); } catch (e2) { log.error && log.error('frontier failure not recorded:', e2 && e2.message); }
         done.push({ task: t.code, error: why });
         if (/ 40[13] /.test(why)) break;   // the key is wrong or lacks access: stop; Cupel sees it in Admin
       }
