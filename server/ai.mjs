@@ -192,7 +192,7 @@ async function call({ fetchImpl, base, apiKey, body, timeoutMs, what }) {
     throw new Error(e && e.name === 'AbortError' ? what + ' took too long' : what + ' service could not be reached');
   } finally { clearTimeout(timer); }
   let j = {}; try { j = await res.json(); } catch { /* not JSON */ }
-  if (!res.ok) throw new Error(what + ' service answered ' + res.status + (j && j.error && j.error.type ? ' (' + j.error.type + ')' : ''));
+  if (!res.ok) throw new Error(what + ' service answered ' + res.status + (j && j.error && j.error.type ? ' (' + j.error.type + ')' : '') + (j && j.error && j.error.message ? ': ' + String(j.error.message).slice(0, 160) : ''));
   return j;
 }
 const textOf = (j) => (Array.isArray(j.content) ? j.content : []).filter((c) => c && c.type === 'text').map((c) => c.text).join('\n');

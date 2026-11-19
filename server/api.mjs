@@ -980,7 +980,9 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
         const { model, usage, ...result } = r;
         await db.asService((tx) => tx.value('select app.finish_task_check($1::uuid, $2::jsonb, null, $3::text, $4::jsonb)', [job.id, J(result), model || null, J(usage || null)]));
       } catch (e) {
-        await db.asService((tx) => tx.value('select app.finish_task_check($1::uuid, null, $2::text, null, null)', [job.id, String((e && e.message) || 'the check failed').slice(0, 300)]));
+        const why = String((e && e.message) || 'the check failed').slice(0, 300);
+        log.error && log.error('task check ' + job.id + ' attempt ' + job.attempt + ' failed: ' + why);   // shows in the function log; never the item
+        await db.asService((tx) => tx.value('select app.finish_task_check($1::uuid, null, $2::text, null, null)', [job.id, why]));
       }
       done++;
     }
