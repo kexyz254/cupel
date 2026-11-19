@@ -52,3 +52,9 @@ status = 200
 from = "/check"
 to = "/check.html"
 status = 200
+
+# 2.9: frontier agent tasks (for AI companies and for experts)
+[[redirects]]
+from = "/frontier"
+to = "/frontier.html"
+status = 200
