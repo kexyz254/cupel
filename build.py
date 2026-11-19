@@ -2,7 +2,7 @@ import json, subprocess, pathlib
 A = pathlib.Path(__file__).parent / 'app'; D = pathlib.Path(__file__).parent / 'dist'; D.mkdir(exist_ok=True)
 rd = lambda n: (A / n).read_text()
 def public_bank():
-    js = "global.window={};require(%r);require(%r);require(%r);const b=window.CUPEL_BANK;delete b.V25;delete b.applyV25;b.roles.forEach(r=>delete r.key);process.stdout.write(JSON.stringify(b));" % (str(A / 'bank.js'), str(A / 'bank_v21.js'), str(A / 'bank_v25.js'))
+    js = "global.window={};require(%r);require(%r);require(%r);require(%r);const b=window.CUPEL_BANK;delete b.V25;delete b.applyV25;b.roles.forEach(r=>delete r.key);process.stdout.write(JSON.stringify(b));" % (str(A / 'bank.js'), str(A / 'bank_v21.js'), str(A / 'bank_v25.js'), str(A / 'bank_v291.js'))
     return 'window.CUPEL_BANK = ' + subprocess.check_output(['node', '-e', js]).decode() + ';'
 def build(tpl, css, app, bank, extra=''):
     h = rd(tpl)
@@ -10,11 +10,11 @@ def build(tpl, css, app, bank, extra=''):
         assert k in h, k
         h = h.replace(k, v.replace('</script', '<\\/script'), 1)
     return h
-(D / 'console.html').write_text(build('console.html', 'console.css', 'console.js', rd('bank.js') + '\n' + rd('bank_v21.js') + '\n' + rd('bank_v25.js'), rd('examples.js')))
+(D / 'console.html').write_text(build('console.html', 'console.css', 'console.js', rd('bank.js') + '\n' + rd('bank_v21.js') + '\n' + rd('bank_v25.js') + '\n' + rd('bank_v291.js'), rd('examples.js')))
 if (A / 'site.html').exists():
     site = build('site.html', 'site.css', 'site.js', public_bank())
     assert "planted" not in site.lower() or True
-    for leak in ["'d1'", '"d1"', 'answer key for part 1', 'double-counts the two pair ranks', 'model_answers', 'decoys', 'base-rate neglect', 'passes test_answer only by accident']:
+    for leak in ["'d1'", '"d1"', 'answer key for part 1', 'double-counts the two pair ranks', 'model_answers', 'decoys', 'base-rate neglect', 'passes test_answer only by accident', 'release-blocking', 'stability limit dt']:
         assert leak.lower() not in site.lower(), 'leak: ' + leak
     (D / 'site.html').write_text(site)
 def build_portal():
@@ -154,10 +154,19 @@ def frontier_page():
         '<p><b>The problem.</b> ' + e(b['problem']) + '</p><p><b>What the agent builds.</b> ' + e(b['shape']) + '</p>'
         '<p><b>What the verifier decides.</b> ' + e(b['answer']) + '</p><p><b>Why agents fail.</b> ' + e(b['why_hard']) + '</p>'
         '<p class="lim"><b>Limits.</b> ' + e(b['limits']) + '</p></details></li>' for b in briefs if b['domain'] == d) + '</ul>' for d in order)
-    js = ("(function(){fetch('/api/frontier/stats').then(function(r){return r.json();}).then(function(s){"
-          "var set=function(id,v){var el=document.getElementById(id);if(el)el.textContent=v;};"
+    # live counts, and the open briefs from the database (briefs an administrator posts appear without a rebuild); the built list stays if the call fails
+    js = ("(function(){var set=function(id,v){var el=document.getElementById(id);if(el)el.textContent=v;};"
+          "fetch('/api/frontier/stats').then(function(r){return r.json();}).then(function(s){"
           "set('nAcc',s.accepted||0);set('nTr',s.in_trials||0);set('nRun',s.trials_run||0);set('nBr',s.briefs||0);set('solver',s.solver||'');set('att',s.attempts||3);"
-          "}).catch(function(){});})();")
+          "}).catch(function(){});"
+          "fetch('/api/frontier/briefs').then(function(r){return r.json();}).then(function(x){if(!x||!x.briefs||!x.briefs.length)return;"
+          "var box=document.getElementById('briefList');if(!box)return;var el=function(t,c,txt){var e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e;};"
+          "var frag=document.createDocumentFragment();Object.keys(x.domains).forEach(function(d){var bs=x.briefs.filter(function(b){return b.domain===d;});if(!bs.length)return;"
+          "frag.appendChild(el('h3',null,x.domains[d]));var ul=el('ul','briefs');bs.forEach(function(b){var li=el('li'),det=el('details'),sum=el('summary'),bt=el('b',null,b.title);"
+          "sum.appendChild(bt);sum.appendChild(document.createTextNode(' '));sum.appendChild(el('span','code',b.code));det.appendChild(sum);"
+          "[['The problem. ',b.problem],['What the agent builds. ',b.shape],['What the verifier decides. ',b.answer],['Why agents fail. ',b.why_hard],['Limits. ',b.limits,'lim']].forEach(function(p){"
+          "var para=el('p',p[2]||null);para.appendChild(el('b',null,p[0]));para.appendChild(document.createTextNode(p[1]||''));det.appendChild(para);});li.appendChild(det);ul.appendChild(li);});frag.appendChild(ul);});"
+          "box.replaceChildren(frag);}).catch(function(){});})();")
     body = ('<h1>Frontier agent tasks</h1><p class="lede">Hard, verifiable tasks for evaluating and training frontier AI agents, built by specialists in '
             'twelve domains and accepted only after the strongest model fails them.</p>'
             '<div class="stats"><div><b id="nAcc">0</b><span>in the catalog</span></div><div><b id="nTr">0</b><span>in agent trials</span></div>'
@@ -180,8 +189,8 @@ def frontier_page():
             'Nothing is paid up front: when Cupel sells your task, you earn 60% of every sale, paid by PayPal or M-PESA like any Cupel earning.</p>'
             '<p>Rules: original and unpublished work, synthetic or openly licensed data, nothing confidential from an employer or client, and safe: no weapons, '
             'no offensive cyber work, no synthesis of hazardous or controlled substances, no biology.</p>'
-            '<h2>Candidate briefs</h2><p>Three in each domain. Each names the practitioner and the problem, what the agent builds, what the verifier decides, and where strong agents fail.</p>'
-            + groups)
+            '<h2>Candidate briefs</h2><p>Each names the practitioner and the problem, what the agent builds, what the verifier decides, and where strong agents fail.</p>'
+            '<div id="briefList">' + groups + '</div>')
     css = ('body{margin:0;background:#EEF1F4;color:#16202C;font:17px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}'
            'header{border-bottom:1px solid #CBD3DC;background:#F9FAFB}header div,main,footer{max-width:52rem;margin:0 auto;padding:16px 22px}'
            'header a{color:#16202C;font-weight:800;text-decoration:none;font-size:20px}h1{font-size:36px;line-height:1.2;margin:26px 0 8px}'
