@@ -425,6 +425,12 @@ export function createApi({ db, paypal, ai = null, mailer = null, config = {}, l
     return { assignment_id: await asUser(ctx, (tx) => tx.value('select app.assign_assessment($1::uuid, $2::uuid, $3::timestamptz)', [expert, template, due])) };
   });
 
+  // 2.8.1: remove an assessment nobody has handed in (set by mistake, or the Lead's own); handed-in work is refused
+  route('POST', '/admin/assignments/:id/remove', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'assignment');
+    return asUser(ctx, (tx) => tx.value('select app.remove_assessment($1::uuid)', [id]));
+  });
+
   route('POST', '/admin/assignments/:id/reviewers', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'assignment');
     const r1 = v.uuid(ctx.body.reviewer_1, 'reviewer_1');
