@@ -55,6 +55,19 @@ app_csp = ("default-src 'self'; script-src 'self' %s https://*.paypal.com https:
 for path in ['/app', '/app.html', '/verify', '/verify/*']: blocks.append((path, ["Content-Security-Policy: " + app_csp, "Cache-Control: no-cache"]))
 for path in ['/404.html']: blocks.append((path, ["Content-Security-Policy: " + plain_csp]))
 for path in ['/disputes', '/disputes.html', '/terms/business', '/terms/business.html', '/business-terms.html', '/ai-policy', '/ai-policy.html']: blocks.append((path, ["Content-Security-Policy: " + plain_csp]))
+# 2.7: the public Task Check page (/check): the site's CSS plus its own, CupelKit for the logo, and check.js; it calls only this site's /api
+check_html = rd('check.html')
+for k, v in [('/*CSS*/', rd('site.css') + '\n' + rd('check.css')), ('/*COMMON*/', rd('common.js')), ('/*APP*/', rd('check.js'))]:
+    assert k in check_html, k
+    check_html = check_html.replace(k, v.replace('</script', '<\\/script'), 1)
+for leak in ['model_answers', 'decoys', 'hidden_solution']:
+    assert leak not in check_html, 'leak: ' + leak
+(N / 'check.html').write_text(check_html)
+check_scripts = _re.findall(r'<script>(.*?)</script>', check_html, flags=_re.S)
+check_hashes = ' '.join("'sha256-%s'" % base64.b64encode(hashlib.sha256(x.encode()).digest()).decode() for x in check_scripts)
+check_csp = ("default-src 'self'; script-src 'self' %s; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; "
+             "img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; upgrade-insecure-requests") % check_hashes
+for path in ['/check', '/check.html']: blocks.append((path, ["Content-Security-Policy: " + check_csp]))
 (N / '_headers').write_text('\n'.join(p + '\n' + '\n'.join('  ' + l for l in ls) for p, ls in blocks) + '\n')
 (N / 'robots.txt').write_text("User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /api/\n")
 (N / '404.html').write_text('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page not found | Cupel</title><style>body{margin:0;background:#EEF1F4;color:#16202C;font:17px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:grid;place-items:center;min-height:100vh}main{max-width:36rem;padding:24px}a{color:#8E1B3A;font-weight:600}</style></head><body><main><h1>That page does not exist.</h1><p>Go back to the <a href="/">Cupel home page</a> to request an audit or take an assessment.</p></main></body></html>')
@@ -109,7 +122,7 @@ def legal_pages():
     (N / 'ai-policy.html').write_text(page('AI-use policy', 'How Cupel experts may and may not use AI, how Cupel checks, and how Cupel itself uses AI: evaluation only, never to make delivered work.', body))
 legal_pages()
 with zipfile.ZipFile(D / 'cupel-netlify-site.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-    for name in ['index.html', 'app.html', '_headers', 'robots.txt', '404.html', 'disputes.html', 'business-terms.html', 'terms/business.html', 'ai-policy.html']:
+    for name in ['index.html', 'app.html', '_headers', 'robots.txt', '404.html', 'disputes.html', 'business-terms.html', 'terms/business.html', 'ai-policy.html', 'check.html']:
         z.write(N / name, 'cupel-site/' + name)
 print('netlify package', [p.name for p in N.iterdir()], len(scripts), '+', len(app_scripts), 'inline scripts hashed')
 
