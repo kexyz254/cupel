@@ -43,9 +43,9 @@ end $$;
 -- ===== business accounts =====
 select pg_temp.act('00000000-0000-0000-0000-0000000b2301'); set role authenticated;
 do $$ declare o uuid; begin
-  perform pg_temp.fails($q$select app.create_business('Acme Data', '{"terms_version": "business-2026-11b", "country": "Kenya", "billing_email": "not-an-email"}')$q$, 'email');
-  perform pg_temp.fails($q$select app.create_business('Acme Data', '{"terms_version": "business-2026-11b", "billing_email": "ap@acme.test"}')$q$, 'country');
-  o := app.create_business('Acme Data', '{"terms_version": "business-2026-11b", "country": "Kenya", "billing_email": "AP@acme.test", "website": "acme.test", "about": "We build evals."}');
+  perform pg_temp.fails($q$select app.create_business('Acme Data', '{"terms_version": "business-2026-11c", "country": "Kenya", "billing_email": "not-an-email"}')$q$, 'email');
+  perform pg_temp.fails($q$select app.create_business('Acme Data', '{"terms_version": "business-2026-11c", "billing_email": "ap@acme.test"}')$q$, 'country');
+  o := app.create_business('Acme Data', '{"terms_version": "business-2026-11c", "country": "Kenya", "billing_email": "AP@acme.test", "website": "acme.test", "about": "We build evals."}');
   perform set_config('t.org', o::text, false);
   if app.business_view(o) -> 'profile' ->> 'website' <> 'https://acme.test' or app.business_view(o) -> 'profile' ->> 'billing_email' <> 'ap@acme.test' then raise exception 'FAIL: profile not normalised'; end if;
   perform app.add_org_member_by_email(o, 'member@acme.test', 'member');
@@ -55,7 +55,7 @@ do $$ declare o uuid; begin
 end $$;
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000b2303'); set role authenticated;
 do $$ begin
-  perform app.create_business('Other Co', '{"terms_version": "business-2026-11b", "country": "Kenya", "billing_email": "ap@other.test"}');
+  perform app.create_business('Other Co', '{"terms_version": "business-2026-11c", "country": "Kenya", "billing_email": "ap@other.test"}');
   perform pg_temp.fails(format('select app.business_view(%L)', current_setting('t.org')), 'not found');
   perform pg_temp.fails(format('select app.save_work_order(null, %L, pg_temp.wtask(%L))', current_setting('t.org'), 'Sneaky work order'), 'not a member');
   raise notice 'PASS: another business cannot see or post into this one';
@@ -175,7 +175,7 @@ end $$;
 -- ===== experts =====
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000b2302'); set role authenticated;
 do $$ begin
-  perform app.accept_task_terms('tasks-2026-11d');
+  perform app.accept_task_terms('tasks-2026-11e');
   if not exists (select 1 from jsonb_array_elements(app.task_pool() -> 'tasks')) then raise exception 'FAIL: the pool is empty, so this proves nothing'; end if;
   if exists (select 1 from jsonb_array_elements(app.task_pool() -> 'tasks') x where x ->> 'id' = current_setting('t.t')) then raise exception 'FAIL: a member of the business sees its own task'; end if;
   perform pg_temp.fails(format('select app.claim_paid_task(%L, true)', current_setting('t.t')), 'business you belong to');
@@ -184,7 +184,7 @@ end $$;
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000e2301'); set role authenticated;
 do $$ declare c uuid; begin
   perform pg_temp.fails($q$select app.accept_task_terms('tasks-2026-11')$q$, 'updated');
-  perform app.accept_task_terms('tasks-2026-11d');
+  perform app.accept_task_terms('tasks-2026-11e');
   perform pg_temp.fails(format('select app.claim_paid_task(%L)', current_setting('t.t')), 'confidential');
   c := app.claim_paid_task(current_setting('t.t')::uuid, true);
   perform set_config('t.c', c::text, false);
@@ -296,7 +296,7 @@ do $$ begin
 end $$;
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000e2302'); set role authenticated;
 do $$ declare c uuid; begin
-  perform app.accept_task_terms('tasks-2026-11d');
+  perform app.accept_task_terms('tasks-2026-11e');
   c := app.claim_paid_task(current_setting('t.a')::uuid, true); perform set_config('t.ca', c::text, false); perform pg_temp.hand_in(c::text);
 end $$;
 reset role; select pg_temp.act('00000000-0000-0000-0000-0000000a2301'); set role authenticated;

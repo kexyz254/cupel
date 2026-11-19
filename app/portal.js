@@ -536,15 +536,15 @@ FORMS.submitAssessment = async (f, v) => {
   store.del('cupel.draft.' + f.dataset.id);
   if (res && res.auto && res.auto.decision === 'queued') {
     const box = document.getElementById('checks-' + f.dataset.id);
-    if (box) { box.innerHTML = '<div class="notice"><b>Submitted. Claude is grading your assessment</b> against the rubric and Cupel\'s answer key. This usually takes a few minutes; you can leave this page and the result will be here.</div>'; box.scrollIntoView({ block: 'nearest' }); }
+    if (box) { box.innerHTML = '<div class="notice"><b>Submitted. Your assessment is being graded</b> against the rubric and Cupel\'s answer key. This usually takes a few minutes; you can leave this page and the result will be here.</div>'; box.scrollIntoView({ block: 'nearest' }); }
     await kickReviewQueue();
     let q = null;
     for (let i = 0; i < 40; i++) {
       try { q = await api('GET', '/expert/assignments/' + f.dataset.id + '/grading'); } catch (e) { q = null; }
-      if (q && (q.decided || q.state === 'skipped' || (q.state === 'failed' && q.attempts >= 4))) break;
+      if (q && (q.decided || q.state === 'skipped' || q.state === 'cupel' || (q.state === 'failed' && q.attempts >= 4))) break;
       await new Promise((ok) => setTimeout(ok, 5000));
     }
-    await after(q && q.decided ? 'Assessment graded: your result and feedback are below.' : 'Assessment submitted. Claude is still grading it; the result will appear here.');
+    await after(q && q.decided ? 'Assessment graded: your result and feedback are below.' : q && q.state === 'cupel' ? 'Assessment submitted. Cupel is reviewing it by hand; the result will appear here.' : 'Assessment submitted. The grading is still running; the result will appear here.');
     return;
   }
   await after('Assessment submitted. You will see the result here.');
@@ -821,7 +821,7 @@ FORMS.agentApprove = async (f, v) => { const r = await api('POST', '/admin/versi
 FORMS.agentOwnership = async (f, v) => { await api('POST', '/admin/agents/' + f.dataset.id + '/ownership', { evidence: v.evidence }); await after('Ownership verified.'); };
 
 // ---------- admin ----------
-const ADMIN_TABS = [['queue', 'Queue and quality'], ['people', 'People'], ['email', 'Email desk'], ['assessments', 'Assessments'], ['tasks', 'Expert work'], ['work', 'Business work'], ['clients', 'Audits and pilots'], ['checks', 'Task Check'], ['payments', 'Payments'], ['audit', 'Audit log']];
+const ADMIN_TABS = [['queue', 'Queue and quality'], ['people', 'People'], ['email', 'Email desk'], ['assessments', 'Assessments'], ['tasks', 'Expert work'], ['work', 'Business work'], ['clients', 'Audits and pilots'], ['checks', 'Task Check'], ['ai', 'AI'], ['payments', 'Payments'], ['audit', 'Audit log']];
 VIEWS.admin = async (sub) => {
   const cur = ADMIN_TABS.find((t) => t[0] === sub) ? sub : 'queue';
   const nav = '<div class="subnav">' + ADMIN_TABS.map((t) => '<a href="#admin/' + t[0] + '" aria-current="' + (t[0] === cur) + '">' + esc(t[1]) + '</a>').join('') + '</div>';
@@ -872,7 +872,7 @@ function taskBrief(t, owner) {
     (t.examples ? sec('Examples and test cases', '<pre class="mat" tabindex="0">' + esc(t.examples) + '</pre>') : '') +
     (t.constraints ? sec('Constraints', para(t.constraints)) : '') +
     sec('What to hand in', para(t.deliverable) + ((t.required_files || []).length ? '<p class="muted" style="font-size:14.5px">One .zip file containing ' + t.required_files.map((f) => '<span class="code">' + esc(f) + '</span>').join(', ') + '. A single top folder is fine.</p>' : '')) +
-    sec('How it is scored', '<table class="tbl"><thead><tr><th>Criterion</th><th class="num">Weight</th></tr></thead><tbody>' + (t.rubric || []).map((c) => '<tr><td>' + esc(c.criterion) + '</td><td class="num">' + Math.round((Number(c.weight) || 0) * 100 / total) + '%</td></tr>').join('') + '</tbody></table><p class="muted" style="font-size:14px">' + (t.kind === 'starter' ? 'Starter work is reviewed automatically against every requirement and scored from 1 to 5 within a few minutes of handing in; a second, stronger reading decides when the first is unsure or would send it back.' : t.kind === 'practice' && !t.project_id ? 'Reviewed automatically against every requirement and Cupel\'s hidden solution when you hand it in, and scored from 1 to 5; a second, stronger reading decides when the first is not highly confident.' : 'Cupel reviews every submission and scores accepted work from 1 to 5.') + '</p>') +
+    sec('How it is scored', '<table class="tbl"><thead><tr><th>Criterion</th><th class="num">Weight</th></tr></thead><tbody>' + (t.rubric || []).map((c) => '<tr><td>' + esc(c.criterion) + '</td><td class="num">' + Math.round((Number(c.weight) || 0) * 100 / total) + '%</td></tr>').join('') + '</tbody></table><p class="muted" style="font-size:14px">' + (t.kind === 'starter' ? 'Starter work is reviewed automatically against every requirement and scored from 1 to 5 within a few minutes of handing in; a second, stronger reading decides when the first is unsure or would send it back.' : t.kind === 'practice' && !t.project_id ? 'Reviewed automatically against every requirement and Cupel\'s hidden solution when you hand it in, and scored from 1 to 5; a strong reading decides and a second AI service checks it (if they disagree, Cupel decides).' : 'Cupel reviews every submission and scores accepted work from 1 to 5.') + '</p>') +
     (owner && t.reviewer_notes ? sec('Your private notes (workers never see these)', para(t.reviewer_notes)) : '') + '</div>';
 }
 function verdictList(list, label) {
@@ -888,7 +888,16 @@ function readingHtml(a, task, owner, title) {
     ((a.criteria || []).length ? '<p style="margin:8px 0 2px;font-weight:620">Scoring criteria</p><ul>' + verdictList(a.criteria, (id) => rub[id] || id) + '</ul>' : '') +
     ((a.issues || []).length ? '<p style="margin:8px 0 2px;font-weight:620">To fix</p><ul>' + a.issues.map((x) => '<li class="ck-flag"><span aria-hidden="true">!</span> ' + esc(x) + '</li>').join('') + '</ul>' : '') +
     (owner && a.reviewer_notes ? '<p class="muted" style="font-size:14px"><b>For you:</b> ' + esc(a.reviewer_notes) + '</p>' : '') +
-    '<p class="muted" style="font-size:13px">' + (owner ? 'A machine reading: it cannot run code. You decide.' : task && task.kind === 'starter' ? 'An automatic reading of every requirement. It cannot run your code. On a starter task it decides when you hand in; when it is unsure or would send the work back, a second, stronger reading decides.' : task && task.kind === 'practice' && !task.project_id ? 'An automatic reading of every requirement. It cannot run your code. On a calibration task it decides when you hand in if it is highly confident; otherwise a second, stronger reading decides.' : 'An automatic reading to help you catch gaps. It cannot run your code, and it does not decide: Cupel reviews client work by hand.') + '</p></div>';
+    (a.provider ? '<p class="muted" style="font-size:13px">Read by ' + esc(provName(a.provider)) + (owner && a.model ? ' (' + esc(a.model) + ')' : '') + (owner && a.backup_for ? ', standing in for ' + esc(provName(a.backup_for)) + (a.backup_reason ? ': ' + esc(a.backup_reason) : '') : '') + '.</p>' : '') +
+    (owner && a.second_opinion ? secondOpinionHtml(a.second_opinion) : '') +
+    '<p class="muted" style="font-size:13px">' + (owner ? 'A machine reading: it cannot run code. You decide.' : task && task.kind === 'starter' ? 'An automatic reading of every requirement. It cannot run your code. On a starter task it decides when you hand in; when it is unsure or would send the work back, a second, stronger reading decides.' : task && task.kind === 'practice' && !task.project_id ? 'An automatic reading of every requirement. It cannot run your code. On a calibration task a strong reading decides when you hand in, and a second AI service checks the decision; if they disagree, Cupel decides.' : 'An automatic reading to help you catch gaps. It cannot run your code, and it does not decide: Cupel reviews client work by hand.') + '</p></div>';
+}
+const provName = (p) => (p === 'deepseek' ? 'DeepSeek' : 'Claude');
+const toolsLine = (x) => (!x ? '' : x.ai_used ? '<div class="notice"><b>AI tools declared:</b> ' + esc(x.tools || '') + '</div>' : '<p class="muted" style="font-size:14px">Declared: no AI tools.</p>');
+function secondOpinionHtml(so) {
+  if (so.error) return '<p class="muted" style="font-size:13.5px"><b>Second opinion (' + esc(provName(so.provider)) + '):</b> failed (' + esc(so.error) + '), so the first decision stood.</p>';
+  return '<div class="notice' + (so.agrees ? '' : ' urgent') + '" style="margin-top:8px"><b>Second opinion (' + esc(provName(so.provider)) + '):</b> ' + (so.agrees ? 'agrees' : '<b>disagrees</b>, so this is yours to decide') +
+    '. It reads ' + esc(so.decision) + (so.suggested_score ? ', ' + esc(so.suggested_score) + ' of 5' : '') + (so.gaps && so.gaps.length ? ' (gaps: ' + esc(so.gaps.join(', ')) + ')' : '') + '. ' + esc(so.summary || '') + '</div>';
 }
 function storedReading(s, task, owner) {
   if (!s) return '';
@@ -957,7 +966,7 @@ function lockSubmit(f, locked) {
 }
 function claimSlip(c) {
   const t = c.task; const sub = (c.submissions || [])[0]; const live = c.status === 'active' || c.status === 'changes';
-  const head = '<div class="slip-h"><div><h3>' + esc(t.title) + ' <span class="muted code" style="font-size:14px">' + esc(t.code) + '</span></h3><p>' + (t.kind === 'starter' ? 'Starter task, free' : money(c.pay_cents, 'USD')) + '. Claimed ' + fmtTime(c.claimed_at) + (live ? '. Due ' + fmtTime(c.due_at) + ' (' + timeLeft(c.due_at) + ')' : '') + '</p></div>' + tStamp(c.status) + '</div>';
+  const head = '<div class="slip-h"><div><h3>' + esc(t.title) + ' <span class="muted code" style="font-size:14px">' + esc(t.code) + '</span></h3><p>' + (t.kind === 'starter' ? 'Starter task, free' : money(c.pay_cents, 'USD')) + '. ' + (c.ai_help ? 'AI tools allowed, declared at hand-in' : 'No AI tools') + '. Claimed ' + fmtTime(c.claimed_at) + (live ? '. Due ' + fmtTime(c.due_at) + ' (' + timeLeft(c.due_at) + ')' : '') + '</p></div>' + tStamp(c.status) + '</div>';
   let body = claimTimeline(c);
   const typed = canType(t);
   if (live) {
@@ -971,9 +980,9 @@ function claimSlip(c) {
         '<input type="hidden" name="mode" value="text"><div data-mode="text">' + t.required_files.map((n) => { const prose = /\.(md|txt)$/i.test(n); return '<label class="fld"><span class="code">' + esc(n) + '</span><textarea name="tf:' + esc(n) + '" rows="' + (prose ? 9 : 14) + '" maxlength="200000" spellcheck="' + prose + '"' + (prose ? '' : ' class="mono"') + ' required placeholder="' + (prose ? 'Write ' + esc(n) + ' here' : 'Paste the code of ' + esc(n) + ' here') + '"></textarea></label>'; }).join('') + '</div>' : '') +
       '<div data-mode="zip"' + (typed ? ' hidden' : '') + '><label class="fld">Your .zip file<input type="file" name="zip" accept=".zip,application/zip"' + (typed ? '' : ' required') + '></label></div>' +
       '<div id="tchecks-' + esc(c.id) + '"></div>' +
-      '<label class="fld">Note for the reviewer<textarea name="note" maxlength="2000" placeholder="What you did, anything you could not finish, and any tool the task allowed that you used"></textarea></label>' +
-      '<p class="muted" style="font-size:14px;margin:6px 0 0">Submitting confirms that you followed the <a href="/ai-policy" target="_blank" rel="noopener">AI-use policy</a>: no AI chatbots, assistants or autocomplete wrote, rewrote, solved or checked any part of this work.</p>' +
-      '<p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit" value="check">Run the full check</button><button class="btn seal" type="submit" value="submit" data-submit disabled data-locked title="Run the full check first" data-confirm="Submit this work for review? You confirm that you followed the AI-use policy.">Submit for review</button>' +
+      '<label class="fld">Note for the reviewer<textarea name="note" maxlength="2000" placeholder="What you did, and anything you could not finish"></textarea></label>' +
+      toolsDeclaration(c) +
+      '<p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit" value="check">Run the full check</button><button class="btn seal" type="submit" value="submit" data-submit disabled data-locked title="Run the full check first" data-confirm="Submit this work for review? You confirm that you followed the AI-use policy and that your declaration of tools is complete.">Submit for review</button>' +
       '<button class="btn quiet" type="button" data-act="releaseTask" data-id="' + esc(c.id) + '" data-confirm="Release this task? It goes back to the pool and someone else can take it.">Release the task</button><span class="muted" style="font-size:13.5px">Full checks used: ' + esc(c.checks_used || 0) + ' of ' + (t.kind === 'starter' ? 3 : 10) + '</span></div>' +
       '<p class="muted subhint" data-hint>Submit for review unlocks once the full check of this exact work passes the file checks.</p></form>';
   } else {
@@ -984,6 +993,25 @@ function claimSlip(c) {
   }
   return '<div class="slip ' + tCls(c.status) + '">' + head + body + '</div>';
 }
+// 2.8: the declaration at hand-in. AI tools are allowed (and named) on paid calibration tasks and on client work whose business allows AI
+// help; starter tasks and client work without it are done without AI tools.
+function toolsDeclaration(c) {
+  const t = c.task || {}; const pol = '<a href="/ai-policy" target="_blank" rel="noopener">AI-use policy</a>';
+  if (!c.ai_help) {
+    return '<p class="muted" style="font-size:14px;margin:6px 0 0" data-tools="none"><b>Done without AI tools.</b> ' + (t.kind === 'starter' ? 'Starter tasks count towards a passport, which shows your own skill.' : 'The business has not allowed AI help on this work.') +
+      ' Submitting confirms that no AI chatbot, assistant, agent or autocomplete wrote, rewrote, solved or checked any part of it (' + pol + ').</p>';
+  }
+  return '<fieldset class="tools" data-tools="allowed"><legend>AI tools (allowed on this task, declared)</legend>' +
+    '<label class="check"><input type="radio" name="ai_used" value="no" checked> I did not use AI tools</label>' +
+    '<label class="check"><input type="radio" name="ai_used" value="yes"> I used AI tools</label>' +
+    '<div data-tools-yes hidden><label class="fld">Which tools, and for what<input type="text" name="tools" maxlength="500" placeholder="For example: Claude Code to draft the parser; ChatGPT to suggest test cases"></label>' +
+    '<label class="check"><input type="checkbox" name="ai_checked"> I checked every part of the result, ran the code and tests myself, and put the work in my own words.</label></div>' +
+    '<p class="muted" style="font-size:13.5px;margin:4px 0 0">' + (c.client_work ? 'The business sees your declaration with the delivery. ' : '') + 'Use only tools that do not train on what you paste. ' + pol + '</p></fieldset>';
+}
+document.addEventListener('change', (e) => {
+  if (e.target.name !== 'ai_used') return;
+  const box = e.target.closest('form').querySelector('[data-tools-yes]'); if (box) box.hidden = e.target.value !== 'yes';
+});
 function termsHtml() {
   return '<div class="slip st-info"><div class="slip-h"><div><h3>Expert work terms</h3><p>Read these once before your first task. They set the standard every piece of work is held to.</p></div></div>' +
     CupelKit.TASK_TERMS.map((x) => '<h3 style="margin-top:12px">' + esc(x[0]) + '</h3><p>' + esc(x[1]) + '</p>').join('') +
@@ -1019,8 +1047,8 @@ function tasksHero(pool) {
     '<ol class="howsteps"><li><b>Claim</b>Take one task. It is yours alone until you hand it in.</li><li><b>Build to the spec</b>Meet every requirement and test case. Hand in one zip.</li><li><b>Full check</b>Every requirement is checked before you can submit.</li><li><b>Review and record</b>Scored from 1 to 5, automatically within a minute for starter and calibration work (by Cupel when the reading is unsure, and always for client work); accepted work is paid and added to your passport.</li></ol></div>';
 }
 VIEWS.tasks = async () => {
-  const [pool, mine] = await Promise.all([api('GET', '/tasks'), api('GET', '/tasks/mine')]);
-  S.tasksMine = mine;
+  const [pool, mine, pay] = await Promise.all([api('GET', '/tasks'), api('GET', '/tasks/mine'), api('GET', '/me/payout').catch(() => null)]);
+  S.tasksMine = mine; S.payout = pay || null;
   const lead = isLead(S.me); const hasPassport = lead || (pool.passport_domains || []).length > 0; const s = mine.summary || {};
   const liveClaims = mine.claims.filter((c) => ['active', 'changes', 'submitted'].includes(c.status));
   const holding = mine.claims.some((c) => c.status === 'active' || c.status === 'changes');
@@ -1032,8 +1060,8 @@ VIEWS.tasks = async () => {
   const terms = (hasPassport || starters.length) && !pool.terms_accepted ? termsHtml() : '';
   const yours = liveClaims.length ? '<h2>Your task</h2>' + liveClaims.map(claimSlip).join('') : '';
   const card = (t) => {
-    const can = t.eligible && t.bookable && !holding && pool.terms_accepted;
-    const why = !t.eligible ? 'Needs a passport in ' + esc(t.domain) + ': complete the starter tasks in it, or pass an assessment' : !pool.terms_accepted ? 'Accept the terms above first' : holding ? 'Finish or release your current task first' : !t.bookable ? 'Fully booked this month' : '';
+    const can = t.eligible && t.bookable && !holding && pool.terms_accepted && Boolean(S.payout);
+    const why = !t.eligible ? 'Needs a passport in ' + esc(t.domain) + ': complete the starter tasks in it, or pass an assessment' : !pool.terms_accepted ? 'Accept the terms above first' : !S.payout ? '<a href="#tasks" data-act="toPayout">Add how you want to be paid</a> first' : holding ? 'Finish or release your current task first' : !t.bookable ? 'Fully booked this month' : '';
     return '<div class="slip ' + (t.kind === 'project' ? 'st-act' : 'st-info') + ' taskcard"><div class="slip-h"><div><p class="muted code" style="margin:0;font-size:13px">' + (t.kind === 'project' ? '<span class="tag">' + esc(kindLabel(t)) + '</span> ' : '') + esc(t.code) + ' · ' + esc(t.domain) + ' · ' + esc(levelName(t.level)) + '</p><h3>' + esc(t.title) + '</h3><p>' + esc(t.summary) + '</p></div><div class="pay">' + money(t.pay_cents, 'USD') + '<small>' + (t.rate_cents ? esc(rateLine(t)) + ', ' : '') + 'if accepted</small></div></div>' + taskFacts(t) +
       (t.eligible && t.instructions ? '<details><summary>Read the full task</summary>' + taskBrief(t, false) + '</details>' : '') +
       (can && t.confidential ? '<form data-form="claimConfidential" data-id="' + esc(t.id) + '"><label class="check"><input type="checkbox" name="ack" required> This is confidential client work. I will not share, publish or reuse the task, its files or my work, and I accept that Cupel may ask me to sign a confidentiality agreement.</label><p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit" data-confirm="Claim this task? You have ' + esc(t.hours_allowed) + ' hours to hand it in; nobody else can take it meanwhile.">Claim this task</button></div></form>'
@@ -1047,13 +1075,35 @@ VIEWS.tasks = async () => {
   const waiting = (mine.payouts || []).find((p) => p.status === 'requested');
   const payout = (s.earned_cents || (mine.payouts || []).length) ? '<h2>Payouts</h2>' +
     (waiting ? '<div class="notice">You asked for ' + money(waiting.amount_cents, 'USD') + ' by ' + (waiting.method === 'mpesa' ? 'M-PESA to ' : 'PayPal to ') + esc(waiting.destination) + ' on ' + fmtDate(waiting.requested_at) + '. Cupel pays within 7 days.</div>'
-      : (s.available_cents >= mine.min_payout_cents ? '<form data-form="taskPayout" class="inline"><label class="fld" style="flex:0 0 160px">Pay me by<select name="method">' + opt('paypal', 'PayPal') + opt('mpesa', 'M-PESA (Kenya)') + '</select></label><label class="fld">PayPal email or M-PESA number<input type="text" name="destination" required maxlength="120"></label><button class="btn seal" type="submit" data-confirm="Ask for a payout of ' + money(s.available_cents, 'USD') + '?">Ask for ' + money(s.available_cents, 'USD') + '</button><p class="err" role="alert" style="flex-basis:100%"></p></form>'
+      : (s.available_cents >= mine.min_payout_cents ? (S.payout ? '<form data-form="taskPayout" class="inline"><label class="fld" style="flex:0 0 260px">Pay me by<select name="method">' +
+          ['paypal', 'mpesa'].filter((m) => S.payout[m]).sort((a) => (a === S.payout.preferred ? -1 : 1)).map((m) => opt(m, payLabel(m, S.payout[m]))).join('') + '</select></label><button class="btn seal" type="submit" data-confirm="Ask for a payout of ' + money(s.available_cents, 'USD') + '?">Ask for ' + money(s.available_cents, 'USD') + '</button><p class="err" role="alert" style="flex-basis:100%"></p></form>'
+        : '<p class="muted">Add how you want to be paid (above) to ask for a payout.</p>')
         : '<p class="muted">You can ask for a payout once your balance reaches ' + money(mine.min_payout_cents, 'USD') + '.</p>')) +
     ((mine.payouts || []).length ? '<div class="tblwrap"><table class="tbl"><thead><tr><th>Amount</th><th>To</th><th>Status</th><th>Requested</th><th>Transaction</th></tr></thead><tbody>' + mine.payouts.map((p) => '<tr><td class="num">' + money(p.amount_cents, 'USD') + '</td><td>' + esc(p.method === 'mpesa' ? 'M-PESA ' : 'PayPal ') + esc(p.destination) + '</td><td>' + tStamp(p.status === 'rejected' ? 'rejected' : p.status) + (p.status === 'rejected' && p.note ? '<div class="muted" style="font-size:13px">' + esc(p.note) + '</div>' : '') + '</td><td>' + fmtDate(p.requested_at) + '</td><td class="code">' + esc(p.reference || '') + '</td></tr>').join('') + '</tbody></table></div>' : '') : '';
-  main('<div class="wrap">' + tasksHero(pool) + lock + terms + yours + (hasPassport ? stats + poolHtml + starterHtml : starterHtml + stats + poolHtml) + history + payout + '</div>');
+  const payDetails = hasPassport || s.earned_cents ? payoutDetailsHtml(S.payout) : '';
+  const payFirst = hasPassport && !S.payout && !lead;   // 2.8: before the first paid task, the details come first
+  main('<div class="wrap">' + tasksHero(pool) + lock + terms + (payFirst ? payDetails : '') + yours + (hasPassport ? stats + poolHtml + starterHtml : starterHtml + stats + poolHtml) + history + (payFirst ? '' : payDetails) + payout + '</div>');
   restoreTaskDrafts();
 };
 FORMS.taskTerms = async () => { await api('POST', '/tasks/terms', { version: CupelKit.TASK_TERMS_VERSION }); await after('Terms accepted. You can claim a task.'); };
+// 2.8: how the expert wants to be paid: a PayPal link or email and/or an M-PESA number, one as the default. Needed before paid work.
+const payLabel = (m, x) => (m === 'mpesa' ? 'M-PESA ' + String(x).replace(/^(0\d{3})\d{3}(\d{3})$/, '$1 ••• $2') : 'PayPal ' + String(x).replace(/^https:\/\//, ''));
+function payoutDetailsHtml(p) {
+  const form = '<form data-form="payoutDetails"><div class="grid"><label class="fld">PayPal link or email<input type="text" name="paypal" maxlength="120" value="' + esc((p && p.paypal) || '') + '" placeholder="paypal.me/yourname or you@example.com" autocomplete="off"><small>Your paypal.me link, or the email address of your PayPal account.</small></label>' +
+    '<label class="fld">M-PESA number (Kenya)<input type="tel" name="mpesa" maxlength="20" value="' + esc((p && p.mpesa) || '') + '" placeholder="0712 345 678" autocomplete="off"></label></div>' +
+    '<p style="margin:6px 0 2px;font-weight:620">Pay me by default with</p><label class="check"><input type="radio" name="preferred" value="paypal"' + (!p || p.preferred === 'paypal' ? ' checked' : '') + '> PayPal</label> <label class="check"><input type="radio" name="preferred" value="mpesa"' + (p && p.preferred === 'mpesa' ? ' checked' : '') + '> M-PESA</label>' +
+    '<p class="err" role="alert"></p><div class="actions"><button class="btn seal" type="submit">Save</button></div></form>';
+  if (!p) return '<div class="slip st-act" id="payout-details"><div class="slip-h"><div><h3>How you get paid</h3><p><b>Add this before your first paid task.</b> Paste your PayPal link or email, or your M-PESA number. Cupel pays accepted work there when you ask for a payout, within 7 days, and shows you the transaction code. Only you and Cupel see these details.</p></div></div>' + form + '</div>';
+  return '<div class="slip st-ok" id="payout-details"><div class="slip-h"><div><h3>How you get paid</h3><p>' + ['paypal', 'mpesa'].filter((m) => p[m]).map((m) => esc(payLabel(m, p[m])) + (m === p.preferred ? ' <b>(default)</b>' : '')).join(' · ') +
+    '. Updated ' + fmtDate(p.updated_at) + '.</p></div></div><details><summary>Change</summary>' + form + '</details></div>';
+}
+FORMS.payoutDetails = async (f, v) => {
+  if (!String(v.paypal || '').trim() && !String(v.mpesa || '').trim()) throw new Error('Paste your PayPal link or email, or your M-PESA number.');
+  const pref = v.preferred === 'mpesa' && String(v.mpesa || '').trim() ? 'mpesa' : String(v.paypal || '').trim() ? (v.preferred || 'paypal') : 'mpesa';
+  await api('PUT', '/me/payout', { paypal: String(v.paypal || '').trim() || null, mpesa: String(v.mpesa || '').trim() || null, preferred: pref });
+  await after('Saved. This is where Cupel sends your pay.');
+};
+ACTS.toPayout = async () => { const el = document.getElementById('payout-details'); if (el) { el.scrollIntoView({ block: 'start' }); const i = el.querySelector('input[name=paypal]'); if (i) i.focus(); } };
 ACTS.claimTask = async (d) => { await api('POST', '/tasks/' + d.id + '/claim'); await after('Task claimed. The clock has started.'); };
 FORMS.claimConfidential = async (f, v) => { if (v.ack !== 'on') throw new Error('Confirm confidentiality to claim this task.'); await api('POST', '/tasks/' + f.dataset.id + '/claim', { confidential_ack: true }); await after('Task claimed. Keep it confidential. The clock has started.'); };
 ACTS.releaseTask = async (d) => { await api('POST', '/tasks/claims/' + d.id + '/release'); await after('Task released.'); };
@@ -1117,7 +1167,13 @@ FORMS.submitTask = async (f, v, intent) => {
   const overrides = {};
   for (const rid of pre.notMet) { const t = String(v['ov:' + rid] || '').trim(); if (t.length < 15) throw new Error('Explain why ' + rid + ' is met (a sentence), or fix it and run the check again.'); overrides[rid] = t; }
   let res;
-  try { res = await api('POST', '/tasks/claims/' + id + '/submit', Object.assign(body, { note: v.note || '', overrides, ai_policy: true })); }
+  const decl = { ai_used: v.ai_used === 'yes' };
+  if (decl.ai_used) {
+    decl.tools = String(v.tools || '').trim(); decl.ai_checked = v.ai_checked === 'on';
+    if (decl.tools.length < 3) throw new Error('Name the AI tools you used, and what for.');
+    if (!decl.ai_checked) throw new Error('Confirm that you checked the result, ran the code yourself and put the work in your own words.');
+  }
+  try { res = await api('POST', '/tasks/claims/' + id + '/submit', Object.assign(body, { note: v.note || '', overrides, ai_policy: true }, decl)); }
   catch (e) { if (e.checks) { box.innerHTML = checksHtml(e.checks, 'File checks'); box.scrollIntoView({ block: 'nearest' }); } throw e; }
   delete S.pre[id]; store.del('cupel.taskdraft.' + id);
   let a = res && res.auto;
@@ -1145,7 +1201,7 @@ FORMS.submitTask = async (f, v, intent) => {
     : 'Submitted. Cupel will review it; you can follow it here.');
 };
 ACTS.firstLook = async (d) => { const r = await api('POST', '/tasks/submissions/' + d.id + '/first-look', d.again ? { again: true } : {}); if (r.error) toast(r.error, true); await after(r.ai_status === 'done' ? 'Reading ready.' : r.ai_status === 'off' ? (r.message || 'The automatic reading is not switched on.') : ''); };
-FORMS.taskPayout = async (f, v) => { await api('POST', '/tasks/payouts', { method: v.method, destination: v.destination }); await after('Payout requested. Cupel pays within 7 days.'); };
+FORMS.taskPayout = async (f, v) => { await api('POST', '/tasks/payouts', { method: v.method }); await after('Payout requested. Cupel pays within 7 days.'); };
 
 // the owner: tasks written like benchmark tasks, reviews, payouts, budget
 ADMIN.tasks = async () => {
@@ -1159,7 +1215,7 @@ ADMIN.tasks = async () => {
     '<details><summary>Budget and payout settings</summary><form data-form="taskSettings" class="inline"><label class="fld">Monthly budget<input type="text" name="budget" value="' + (bud.limit_cents / 100) + '" required></label><label class="fld">Minimum payout<input type="text" name="min" value="' + (bud.min_payout_cents / 100) + '" required></label><button class="btn" type="submit">Save</button><p class="err" role="alert" style="flex-basis:100%"></p></form></details>' +
     '<p class="muted" style="font-size:14px">Automatic reading before submission: ' + (b.ai_first_look ? '<b>on</b> (Anthropic). Workers can run it up to 10 times per task.' : '<b>off</b>. Add ANTHROPIC_API_KEY to the site\'s environment variables in Netlify (scope: Functions) and redeploy to switch it on.') + '</p>';
   const reviews = '<h2>Waiting for your review</h2>' + (b.reviews.length ? b.reviews.map((r) => '<div class="slip st-wait"><div class="slip-h"><div><h3>' + esc(r.task.title) + ' <span class="muted code" style="font-size:14px">' + esc(r.task.code) + '</span></h3><p>' + esc(r.worker.name) + ' (' + esc(r.worker.email || '') + ')' + (r.worker.passports.length ? ', ' + r.worker.passports.map(verifyLink).join(', ') : '') + '. Version ' + esc(r.version) + ', ' + kbytes(r.size_bytes) + ', submitted ' + fmtTime(r.submitted_at) + '. ' + esc(r.worker.accepted_before) + ' accepted before. Pay ' + money(r.task.pay_cents, 'USD') + '.</p></div>' + tStamp('in_review') + '</div>' +
-      (r.note ? '<div class="notice"><b>Worker\'s note:</b> ' + esc(r.note) + '</div>' : '') + overridesHtml(r.overrides, r.task) +
+      (r.note ? '<div class="notice"><b>Worker\'s note:</b> ' + esc(r.note) + '</div>' : '') + overridesHtml(r.overrides, r.task) + toolsLine(r.tools) +
       (r.starter ? '<div class="notice"><b>Starter task (free).</b> ' + (r.starter_progress ? esc(r.worker.name) + ' has ' + esc(r.starter_progress.qualifying || 0) + ' of ' + esc(r.starter_progress.needed) + ' qualifying in ' + esc(r.starter_progress.domain) + (r.starter_progress.avg_score ? ' (average ' + esc(r.starter_progress.avg_score) + ')' : '') + '. ' : '') + 'Accepting with a score of ' + esc((r.starter_progress || {}).min_score || 3) + ' or more counts toward a passport; ' + esc((r.starter_progress || {}).needed || 3) + ' qualifying with an average of ' + esc((r.starter_progress || {}).min_avg || 4) + ' issue it automatically.</div>' : '') +
       (r.revision_round ? '<div class="notice"><b>Revision ' + esc(r.revision_round) + ' of 2.</b> ' + esc(r.revision_note || '') + '</div>' : '') +
       (r.earlier.length ? '<p class="muted" style="font-size:14px">Earlier: ' + r.earlier.map((e) => 'v' + esc(e.version) + ' ' + esc(e.decision) + ' (' + esc(e.feedback) + ')').join('; ') + '</p>' : '') +
@@ -1222,9 +1278,9 @@ function autoReviewsHtml(b) {
 async function kickReviewQueue() { try { const t = await token(); await fetch('/api-bg/review-queue', { method: 'POST', headers: t ? { Authorization: 'Bearer ' + t } : {} }); } catch (e) { /* the sweep runs it within 5 minutes */ } }
 function autoQueueLine(r, q) {
   const st = q && q.state;
-  const msg = st === 'queued' || st === 'running' ? '<b>Claude is reviewing it now</b> (' + (st === 'running' ? 'reading' : 'queued') + '). The decision appears here when it is recorded.'
+  const msg = st === 'queued' || st === 'running' ? '<b>It is being reviewed automatically now</b> (' + (st === 'running' ? 'reading' : 'queued') + '). The decision appears here when it is recorded.'
     : st === 'failed' ? '<b>The automatic reading failed</b> (' + esc(q.attempts) + ' of 4 tries' + (q.error ? ': ' + esc(q.error) : '') + '). ' + (q.attempts < 4 ? 'It is tried again automatically within 5 minutes.' : 'Queue it again, or review it yourself.')
-    : st === 'cupel' ? '<b>Claude\'s second reading could not confirm this paid work</b>, so it is yours to decide.'
+    : st === 'cupel' ? (r.ai && r.ai.second_opinion && r.ai.second_opinion.agrees === false ? '<b>The two AI services disagree on this paid work</b>, so it is yours to decide (see the second opinion above).' : '<b>The second reading could not confirm this paid work</b>, so it is yours to decide.')
     : 'Not in the review queue.';
   const btn = st === 'queued' || st === 'running' ? '' : ' <button class="btn sm" data-act="autoReviewNow" data-id="' + esc(r.submission_id) + '">' + (st ? 'Queue it again' : 'Review automatically now') + '</button>';
   return '<p class="muted" style="font-size:14px" data-autoq="' + esc(st || 'none') + '">' + msg + btn + '</p>';
@@ -1364,6 +1420,39 @@ ADMIN.queue = async () => {
     qrows.map((r) => '<tr><td>' + (r[1] ? '<a href="' + r[2] + '">' + esc(r[0]) + '</a>' : esc(r[0])) + '</td><td class="num">' + esc(r[1]) + '</td></tr>').join('') + '</tbody></table></div><div><h2>Quality</h2><table class="tbl metric-tbl"><tbody>' +
     mrows.map((r) => '<tr><td>' + esc(r[0]) + '</td><td class="num">' + r[1] + '</td></tr>').join('') + '</tbody></table></div></div>';
 };
+// 2.8: Admin -> AI. Claude and DeepSeek: which has a key, a connection test, the four switches, and what each did this week.
+const AI_SWITCHES = [
+  ['backup', 'Backup when Claude fails', 'When Claude cannot be reached or fails on a reading, DeepSeek takes the job, and Claude stands in when DeepSeek fails. Expert work only.'],
+  ['cheap_first', 'Cheaper first readings', 'The full check before hand-in and the first reading in the queue go to DeepSeek first, with Claude as the backup. A DeepSeek first reading can settle a free starter task; paid calibration work is always decided by the strong reading.'],
+  ['second_opinion', 'Second opinion', 'Paid calibration decisions and assessment outcomes are read again by the other service. When the two disagree, the item is held for you instead of being decided.'],
+  ['check_deepseek', 'Task Check on DeepSeek', 'Items pasted on the public Task Check go to DeepSeek, with Claude as the backup. The page tells visitors before they send anything. Off: Claude only.'],
+];
+ADMIN.ai = async () => {
+  const x = await api('GET', '/admin/ai');
+  const P = x.providers || {}; const set = x.settings || {}; const u = x.usage || {};
+  const prov = (k, label, envName) => { const p = P[k] || {};
+    return '<div class="slip ' + (p.configured ? 'st-ok' : 'st-wait') + '" data-provider="' + k + '"><div class="slip-h"><div><h3>' + label + ': ' + (p.configured ? 'connected' : 'no key yet') + '</h3><p>' +
+      (p.configured ? 'Quick model <span class="code">' + esc(p.fast) + '</span>, strong model <span class="code">' + esc(p.strong) + '</span>.' : 'Add ' + envName + ' in Netlify (Site configuration, Environment variables, scope Functions) and redeploy.' + (k === 'deepseek' ? ' Until then everything runs on Claude, whatever the switches say.' : '')) +
+      '</p></div></div>' + (p.configured ? '<div class="actions"><button class="btn sm" data-act="aiPing" data-p="' + k + '">Test the connection</button><span class="muted" data-ping="' + k + '" style="font-size:14px"></span></div>' : '') + '</div>'; };
+  const sw = AI_SWITCHES.map(([k, t, d]) => '<div class="slip' + (set[k] ? ' st-info' : '') + '" data-switch="' + k + '"><div class="slip-h"><div><h3>' + esc(t) + ': ' + (set[k] ? 'on' : 'off') + '</h3><p>' + esc(d) + '</p></div></div>' +
+    '<div class="actions"><button class="btn sm' + (set[k] ? ' quiet' : '') + '" data-act="aiSet" data-k="' + k + '" data-on="' + (set[k] ? '0' : '1') + '"' +
+    (k === 'check_deepseek' && !set[k] ? ' data-confirm="Send items pasted on the public Task Check to DeepSeek (servers in China)? The page says so before anyone sends."' : '') + '>' + (set[k] ? 'Switch off' : 'Switch on') + '</button></div></div>').join('');
+  const r = u.readings || {}; const g = u.gradings || {}; const c = u.checks || {};
+  const rows = [['Readings of task work', r.claude, r.deepseek, r.backup, r.second_opinions], ['Assessment gradings', (g.total || 0) - (g.deepseek || 0), g.deepseek, g.backup, null], ['Task Checks', c.claude, c.deepseek, c.backup, null]];
+  return '<div class="head"><div><h1>AI</h1><p>Claude and DeepSeek read expert work: starter tasks, paid calibration tasks and assessments. A business\'s work is read by Claude only, and only when the business allows AI checks, whatever the switches below say.</p></div></div>' +
+    '<div class="two"><div>' + prov('claude', 'Claude (Anthropic)', 'ANTHROPIC_API_KEY') + '</div><div>' + prov('deepseek', 'DeepSeek', 'DEEPSEEK_API_KEY') + '</div></div>' +
+    '<h2>What DeepSeek does</h2>' + sw +
+    '<h2>The last 7 days</h2><table class="tbl"><thead><tr><th></th><th class="num">Claude</th><th class="num">DeepSeek</th><th class="num">Backup stepped in</th><th class="num">Second opinions</th></tr></thead><tbody>' +
+    rows.map((x) => '<tr><td>' + esc(x[0]) + '</td>' + x.slice(1).map((n) => '<td class="num">' + (n === null || n === undefined ? '-' : esc(n)) + '</td>').join('') + '</tr>').join('') + '</tbody></table>' +
+    '<p>Held for you: <a href="#admin/tasks">' + esc(u.held_tasks || 0) + ' task hand-ins</a>, <a href="#admin/assessments">' + esc(u.held_assessments || 0) + ' assessments</a>.</p>';
+};
+ACTS.aiSet = async (d) => { await api('PATCH', '/admin/ai', { [d.k]: d.on === '1' }); await after((AI_SWITCHES.find((x) => x[0] === d.k) || [0, 'Setting'])[1] + (d.on === '1' ? ' switched on.' : ' switched off.')); };
+ACTS.aiPing = async (d) => {
+  const el = document.querySelector('[data-ping="' + d.p + '"]'); if (el) el.textContent = 'Testing both models...';
+  const r = await api('POST', '/admin/ai/ping', { provider: d.p });
+  const one = (x, name) => !x ? '' : name + ' ' + (x.ok ? 'answered in ' + (x.ms / 1000).toFixed(1) + ' s' : 'failed: ' + x.error);
+  if (el) el.textContent = r.error ? r.error : [one(r.fast, 'Quick model'), one(r.strong, 'strong model')].join('; ') + '.';
+};
 // 2.7.1 email desk: ready-made emails from the Lead, filled in per person (name, field, best-fit role, links) and opened as Gmail drafts.
 // Nothing is sent from Cupel; the Lead presses Send in Gmail, then records it here so People shows when they last wrote.
 const DESK_TPL = {
@@ -1386,8 +1475,9 @@ function deskFill(text, p, cat) {
 const gmailUrl = (o) => 'https://mail.google.com/mail/?view=cm&fs=1' + (o.to ? '&to=' + encodeURIComponent(o.to) : '') + (o.bcc ? '&bcc=' + encodeURIComponent(o.bcc) : '') + '&su=' + encodeURIComponent(o.subject || '') + '&body=' + encodeURIComponent(o.body || '');
 function nudgeHref(p, cat) { const t = DESK_TPL.next_step; return gmailUrl({ to: p.email, subject: deskFill(t[1], p, cat), body: deskFill(t[2], p, cat) }); }
 ADMIN.email = async () => {
-  const [people, cat] = await Promise.all([api('GET', '/admin/people'), catalog()]);
+  const [people, cat, st] = await Promise.all([api('GET', '/admin/people'), catalog(), api('GET', '/admin/emails/status').catch(() => null)]);
   const d = S.desk || (S.desk = { seg: 'not_started', tpl: 'next_step', subject: DESK_TPL.next_step[1], body: DESK_TPL.next_step[2] });
+  const can = Boolean(st && st.configured); S.deskCan = can;
   S.deskPeople = people; S.deskCat = cat;
   const meId = S.me.profile.id; const mail = (p) => p.email && p.id !== meId;
   const list = people.filter((p) => mail(p) && inSeg(p, d.seg));
@@ -1395,14 +1485,21 @@ ADMIN.email = async () => {
   const tpls = Object.entries(DESK_TPL).map(([k, t]) => '<button type="button" class="bgchip' + (k === d.tpl ? ' on' : '') + '" data-act="deskTpl" data-tpl="' + k + '" aria-pressed="' + (k === d.tpl) + '">' + esc(t[0]) + '</button>').join('');
   const rows = list.map((p) => '<tr data-desk-row="' + esc(p.id) + '"><td><label class="check"><input type="checkbox" name="pick" value="' + esc(p.id) + '" checked><span><b>' + esc(p.full_name) + '</b><span class="muted" style="display:block;font-size:13.5px">' + esc(p.email) + '</span></span></label></td>' +
     '<td>' + (knownBg(p.background) ? esc(BACKGROUNDS.find((b) => b[0] === p.background)[1]) : '<span class="muted">not chosen</span>') + '<div class="muted" style="font-size:13px">Joined ' + fmtDate(p.created_at) + '</div></td>' +
-    '<td>' + (p.last_emailed_at ? fmtDate(p.last_emailed_at) : '<span class="muted">never</span>') + '</td>' +
-    '<td><div class="actions"><button type="button" class="btn sm" data-act="deskOpen" data-user="' + esc(p.id) + '">Open in Gmail</button><button type="button" class="btn sm quiet" data-act="deskLog" data-user="' + esc(p.id) + '">Mark as sent</button></div></td></tr>').join('');
-  return '<div class="head"><div><h1>Email desk</h1><p>Write to people from your own Gmail. Cupel fills in each person\'s name, field and best-fit role and opens the draft; nothing is sent until you press Send in Gmail. Then mark it as sent here, and People shows when you last wrote.</p></div></div>' +
+    '<td>' + (p.email_opt_out_at ? '<span class="muted">unsubscribed</span>' : p.last_emailed_at ? fmtDate(p.last_emailed_at) : '<span class="muted">never</span>') + '</td>' +
+    '<td><div class="actions">' + (can && !p.email_opt_out_at ? '<button type="button" class="btn sm seal" data-act="deskSend" data-user="' + esc(p.id) + '" data-confirm="Send this email to ' + esc(p.full_name) + ' from Cupel now?">Send</button>' : '') +
+    '<button type="button" class="btn sm' + (can ? ' quiet' : '') + '" data-act="deskOpen" data-user="' + esc(p.id) + '">Open in Gmail</button>' + (can ? '' : '<button type="button" class="btn sm quiet" data-act="deskLog" data-user="' + esc(p.id) + '">Mark as sent</button>') + '</div></td></tr>').join('');
+  const status = !st ? '' : can
+    ? '<div class="slip ' + (st.auto_nudge ? 'st-ok' : 'st-info') + '" data-autonudge="' + (st.auto_nudge ? 'on' : 'off') + '"><div class="slip-h"><div><h3>Automatic nudges: ' + (st.auto_nudge ? 'on' : 'off') + '</h3><p>Cupel sends the "Your next step" email by itself to people who signed up in the last 30 days and have not started: a day after signing up, and one reminder three days later. Two at most, each with an unsubscribe link. Sent from <span class="code">' + esc(st.from) + '</span>' + (st.reply_to ? '; replies come to you.' : '. <b>Set CUPEL_MAIL_REPLY_TO</b> in Netlify so replies reach you.') + '</p></div></div>' +
+      '<div class="actions"><button type="button" class="btn sm' + (st.auto_nudge ? ' quiet' : ' seal') + '" data-act="deskAuto" data-on="' + (st.auto_nudge ? '0' : '1') + '"' + (st.auto_nudge ? '' : ' data-confirm="Switch on automatic nudges? Cupel starts emailing people who signed up and have not started, within 5 minutes."') + '>' + (st.auto_nudge ? 'Switch off' : 'Switch on') + '</button>' +
+      '<span class="muted" style="font-size:14px">Last 7 days: ' + esc(st.sent_7d) + ' sent (' + esc(st.auto_7d) + ' automatic), ' + esc(st.failed_7d) + ' failed. ' + esc(st.opted_out) + ' unsubscribed.</span></div>' +
+      ((st.recent || []).length ? '<details><summary>Recent emails</summary><ul style="font-size:14px">' + st.recent.map((x) => '<li>' + fmtTime(x.at) + ': ' + esc(x.to) + ', "' + esc(x.subject) + '" ' + (x.auto ? '(automatic) ' : '') + (x.status === 'failed' ? '<b>failed</b>: ' + esc(x.error || '') : 'sent') + '</li>').join('') + '</ul></details>' : '') + '</div>'
+    : '<div class="notice" data-autonudge="unconfigured"><b>Send from Cupel, and automatic nudges:</b> add RESEND_API_KEY (and CUPEL_MAIL_FROM, CUPEL_MAIL_REPLY_TO) in Netlify and redeploy. Until then this desk opens Gmail drafts.</div>';
+  return '<div class="head"><div><h1>Email desk</h1><p>' + (can ? 'Send to people straight from Cupel: it fills in each person\'s name, field and best-fit role, adds an unsubscribe line, and records the email. Gmail drafts still work.' : 'Write to people from your own Gmail. Cupel fills in each person\'s name, field and best-fit role and opens the draft; nothing is sent until you press Send in Gmail. Then mark it as sent here, and People shows when you last wrote.') + '</p></div></div>' + status +
     '<div class="slip st-info" data-desk><h3 style="margin-top:0">Who</h3><div class="bgchips">' + segs + '</div><h3>What</h3><div class="bgchips">' + tpls + '</div>' +
     '<label class="fld" style="margin-top:12px">Subject<input type="text" name="deskSubject" maxlength="300" value="' + esc(d.subject) + '"></label>' +
     '<label class="fld">Message<textarea name="deskBody" rows="14">' + esc(d.body) + '</textarea><small>Filled in for each person: {first_name}, {field}, {next_step} (their best-fit role and its link), {tasks_link}, {app_link}, {my_name}.</small></label>' +
     (list.length ? '<details><summary>Preview for ' + esc(list[0].full_name) + '</summary><pre class="desk-pre" data-desk-preview data-user="' + esc(list[0].id) + '">' + esc(deskFill(d.subject, list[0], cat) + '\n\n' + deskFill(d.body, list[0], cat)) + '</pre></details>' : '') + '</div>' +
-    (list.length ? '<div class="actions" style="margin:14px 0"><button type="button" class="btn" data-act="deskBcc">One draft to all ticked (Bcc)</button><button type="button" class="btn quiet" data-act="deskLogAll">Mark all ticked as sent</button></div>' +
+    (list.length ? '<div class="actions" style="margin:14px 0">' + (can ? '<button type="button" class="btn seal" data-act="deskSendAll" data-confirm="Send this email from Cupel to everyone ticked? Each person gets their own copy with their name.">Send to all ticked from Cupel</button>' : '') + '<button type="button" class="btn' + (can ? ' quiet' : '') + '" data-act="deskBcc">One draft to all ticked (Bcc)</button>' + (can ? '' : '<button type="button" class="btn quiet" data-act="deskLogAll">Mark all ticked as sent</button>') + '</div>' +
       '<div class="tblwrap"><table class="tbl"><thead><tr><th>Person</th><th>Field</th><th>Last emailed</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
       : '<p class="muted" data-desk-empty>Nobody in this group yet.</p>');
 };
@@ -1430,6 +1527,29 @@ ACTS.deskBcc = async () => {
   window.open(gmailUrl({ to: S.me.profile.email, bcc: ps.map((p) => p.email).join(','), subject: deskFill(S.desk.subject, null, S.deskCat), body: deskFill(S.desk.body, null, S.deskCat) }), '_blank', 'noopener');
   toast('Gmail draft opened to ' + ps.length + ' in Bcc, with the general wording (no names or personal roles).');
 };
+// 2.8: send from Cupel: each person gets their own filled-in email (50 per request); people who unsubscribed are skipped
+async function deskSendTo(ps) {
+  const msgs = ps.filter((p) => !p.email_opt_out_at).map((p) => ({ user_id: p.id, subject: deskFill(S.desk.subject, p, S.deskCat), body: deskFill(S.desk.body, p, S.deskCat) }));
+  if (!msgs.length) throw new Error('Everyone ticked has unsubscribed.');
+  const tot = { sent: 0, failed: 0, skipped: ps.length - msgs.length, errors: [] };
+  for (let i = 0; i < msgs.length; i += 50) {
+    const r = await api('POST', '/admin/emails/send', { messages: msgs.slice(i, i + 50), template: S.desk.tpl });
+    tot.sent += r.sent; tot.failed += r.failed; tot.skipped += r.skipped; tot.errors.push(...(r.errors || []));
+  }
+  return tot;
+}
+ACTS.deskSend = async (d) => {
+  deskSave(); needSubject(); const p = deskPerson(d.user); if (!p) return;
+  const r = await deskSendTo([p]);
+  if (r.failed) throw new Error('Not sent: ' + (r.errors[0] || 'the email service refused it'));
+  toast(r.sent ? 'Sent to ' + p.full_name + '.' : 'Skipped: ' + p.full_name + ' has unsubscribed.'); await deskAgain();
+};
+ACTS.deskSendAll = async () => {
+  deskSave(); needSubject(); const ps = deskTicked(); if (!ps.length) throw new Error('Tick at least one person.');
+  const r = await deskSendTo(ps);
+  toast('Sent: ' + r.sent + (r.failed ? '. Failed: ' + r.failed + ' (' + r.errors[0] + ')' : '') + (r.skipped ? '. Skipped (unsubscribed): ' + r.skipped : '') + '.'); await deskAgain();
+};
+ACTS.deskAuto = async (d) => { await api('POST', '/admin/emails/auto', { on: d.on === '1' }); toast(d.on === '1' ? 'Automatic nudges on. The first go out within 5 minutes to anyone due.' : 'Automatic nudges off.'); await deskAgain(); };
 ACTS.deskLog = async (d) => { deskSave(); needSubject(); await api('POST', '/admin/emails/log', { user_ids: [d.user], subject: S.desk.subject.trim(), template: S.desk.tpl }); toast('Recorded as emailed.'); await deskAgain(); };
 ACTS.deskLogAll = async () => {
   deskSave(); needSubject(); const ps = deskTicked(); if (!ps.length) throw new Error('Tick at least one person.');
@@ -1505,11 +1625,13 @@ function passportStatusForm(x) {
 function gradingPanel(aid, G) {
   const g = G && G.gradings && G.gradings[aid]; const q = G && G.queue && G.queue[aid];
   if (!g) {
-    if (q) return '<div class="notice" style="margin-top:10px">' + (q.state === 'failed' ? '<b>Automatic grading failed</b> (' + esc(q.attempts) + ' of 4 tries' + (q.error ? ': ' + esc(q.error) : '') + '). ' + (q.attempts < 4 ? 'It is tried again within 5 minutes.' : '') + ' <button class="btn sm" data-act="gradeNow" data-id="' + esc(aid) + '">Queue it again</button>' : '<b>Claude is grading it now</b> (' + esc(q.state) + ').') + '</div>';
+    if (q && q.state === 'cupel') return '<div class="notice urgent" style="margin-top:10px"><b>Held for you:</b> ' + esc((q.held && q.held.reason) || 'the automatic grading could not decide') + '. Decide it with reviewers as usual, or <button class="btn sm" data-act="gradeNow" data-id="' + esc(aid) + '">grade it again</button>.' +
+      (q.held && q.held.readings ? '<details><summary>The readings</summary><table class="tbl"><thead><tr><th>Grader</th><th>Outcome</th><th>Scores</th><th>Summary</th></tr></thead><tbody>' + q.held.readings.filter((x) => x.scores).map((x) => '<tr><td>' + esc(provName(x.provider)) + (x.second_opinion ? ' (second opinion)' : '') + '</td><td>' + esc(x.outcome || '') + '</td><td class="code">' + esc(Object.entries(x.scores).map(([k, n]) => k + ' ' + n).join(', ')) + '</td><td>' + esc(x.summary || '') + '</td></tr>').join('') + '</tbody></table></details>' : '') + '</div>';
+    if (q) return '<div class="notice" style="margin-top:10px">' + (q.state === 'failed' ? '<b>Automatic grading failed</b> (' + esc(q.attempts) + ' of 4 tries' + (q.error ? ': ' + esc(q.error) : '') + '). ' + (q.attempts < 4 ? 'It is tried again within 5 minutes.' : '') + ' <button class="btn sm" data-act="gradeNow" data-id="' + esc(aid) + '">Queue it again</button>' : '<b>It is being graded now</b> (' + esc(q.state) + ').') + '</div>';
     return '';
   }
   const crit = Object.entries(g.scores || {}).map(([k, x]) => '<tr><td>' + esc(k) + '</td><td class="num">' + esc(x) + '</td><td>' + esc((g.notes || {})[k] || '') + '</td></tr>').join('');
-  return '<details open style="margin-top:12px"><summary><b>Claude\'s grading:</b> ' + stamp(g.outcome) + ' weighted ' + esc(Number(g.weighted_score).toFixed(3)) + ' · ' + esc(g.readings) + ' reading' + (g.readings > 1 ? 's (averaged)' : '') + ' · ' + esc(g.model || '') + ' · confidence ' + esc(g.confidence || '-') + (g.overturned_at ? ' · <b>overturned by you</b>' : '') + '</summary>' +
+  return '<details open style="margin-top:12px"><summary><b>Automatic grading:</b> ' + stamp(g.outcome) + ' weighted ' + esc(Number(g.weighted_score).toFixed(3)) + ' · ' + esc(g.readings) + ' reading' + (g.readings > 1 ? 's (averaged)' : '') + ' · ' + esc(g.model || '') + ' · confidence ' + esc(g.confidence || '-') + (g.overturned_at ? ' · <b>overturned by you</b>' : '') + '</summary>' +
     '<p>' + esc(g.summary || '') + '</p><p class="muted" style="font-size:14px">Planted defects found: ' + esc((g.found || []).join(', ') || 'none') + '. False claims: ' + esc((g.false_claims || []).length) + ((g.false_claims || []).length ? ' (' + g.false_claims.map((x) => esc(x.claim)).join('; ') + ')' : '') + '.' + (g.passport ? ' Passport ' + verifyLink(g.passport.code) + ' ' + stamp(g.passport.status) : '') + '</p>' +
     '<div class="tblwrap"><table class="tbl"><thead><tr><th>Criterion</th><th>Score</th><th>Evidence</th></tr></thead><tbody>' + crit + '</tbody></table></div>' +
     '<details><summary>Feedback the candidate sees</summary><p style="white-space:pre-wrap">' + esc(g.feedback || '') + '</p></details>' +
@@ -1841,6 +1963,7 @@ function itemCard(i, o, forAdmin) {
   if (d) {
     body += '<section><h3>' + (d.round ? 'Delivery after revision ' + esc(d.round) : 'Delivery') + ' <span class="muted" style="font-size:14px;font-weight:500">' + fmtTime(d.delivered_at) + (i.passport ? ' · by ' + verifyLink(i.passport) : '') + '</span></h3>' +
       '<div class="notice"><b>Cupel QA:</b> ' + esc(d.qa_note) + '</div>' +
+      (d.ai_used === true ? '<p data-declared="ai"><b>AI tools used by the expert:</b> ' + esc(d.tools || 'declared') + '. The expert checked and rewrote the work, as your order allows.</p>' : d.ai_used === false ? '<p class="muted" data-declared="none">The expert declared no AI tools.</p>' : '') +
       (d.file_available ? '<p><button class="btn sm" data-act="workDownload" data-kind="delivery" data-id="' + esc(d.id) + '">Download ' + esc(d.file_name) + '</button> <span class="muted" style="font-size:14px">' + kbytes(d.size_bytes) + '</span></p>' : '<p class="muted">The file was deleted 90 days after the work was decided.</p>') +
       (d.status === 'accepted' ? '<p>' + (d.auto ? 'Accepted automatically when the 7-day review window ended (' + fmtDate(d.decided_at) + ').' : d.ruling ? '<b>Cupel\'s ruling on the revision request:</b> ' + esc(d.ruling) : 'Accepted ' + fmtDate(d.decided_at) + '.') + '</p>' : '') +
       (d.status === 'revision_requested' ? '<p>You asked for a revision on ' + esc((d.revision_requirements || []).join(', ')) + ': "' + esc(d.revision_reason) + '". Cupel decides within one working day whether it goes back to the expert (72 hours) or is outside the written requirements.</p>' : '') +
@@ -1911,7 +2034,7 @@ VIEWS.order = async (id) => {
   if (o.refund_owed_cents || (o.refunds || []).length) html += '<div class="notice">' + (o.refund_owed_cents ? money(o.refund_owed_cents, 'USD') + ' is owed back to you for cancelled items; Cupel refunds it through PayPal. ' : '') + (o.refunds || []).map((r) => money(r.amount_cents, 'USD') + ' refunded ' + fmtDate(r.recorded_at) + ' (' + esc(r.reference) + ')').join('; ') + '</div>';
   if (o.status !== 'draft' && o.status !== 'returned') html += '<details><summary>The request as written</summary>' + specHtml(o) + '</details>';
   if (o.attachment) html += '<p><button class="btn sm" data-act="workDownload" data-kind="brief" data-id="' + esc(o.id) + '">Download ' + esc(o.attachment.name) + '</button> <span class="muted" style="font-size:14px">the input file you attached</span></p>';
-  html += aiChecksHtml(o, owner);
+  html += aiChecksHtml(o, owner) + aiHelpHtml(o, owner);
   if (o.status !== 'draft') html += noteForm(o, false);
   html += eventsHtml(o, false);
   if (owner && ['draft', 'requested', 'returned', 'quoted', 'awaiting_payment'].includes(o.status)) html += '<details><summary>Cancel this work</summary><form data-form="workCancel" data-id="' + esc(o.id) + '" class="inline"><label class="fld">Reason<input type="text" name="reason" required minlength="5" maxlength="300"></label><button class="btn" type="submit" data-confirm="Cancel this work? Any unpaid invoice is voided.">Cancel the work</button><p class="err" role="alert" style="flex-basis:100%"></p></form></details>';
@@ -1929,6 +2052,19 @@ function aiChecksHtml(o, owner) {
         (on ? '' : ' data-confirm="Allow AI checks on this order? Cupel may then send your task text and the experts\' work to Anthropic\'s API to check it. You can switch this off at any time."') + '>' + (on ? 'Switch AI checks off' : 'Allow AI checks') + '</button></div>'
       : '<p class="muted" style="font-size:14px">An owner of the business can change this.</p>') + '</div>';
 }
+// 2.8: AI help on an order: off unless an owner allows experts to use AI tools (declared on each delivery)
+function aiHelpHtml(o, owner) {
+  if (o.status === 'closed') return '';
+  const on = Boolean(o.ai_help_ok);
+  return '<div class="slip ' + (on ? 'st-info' : '') + '" id="aihelp"><div class="slip-h"><div><h3>AI help for experts: ' + (on ? 'allowed' : 'off') + '</h3><p>' +
+    (on ? 'Experts may use AI tools on this order. They check every part, run the code themselves and put the work in their own words, and each delivery says which tools were used.'
+        : 'Experts do the work on this order without AI tools. Choose this if you train models and cannot have model output in your data.') +
+    ' <a href="/ai-policy" target="_blank" rel="noopener">AI-use policy</a></p></div></div>' +
+    (owner ? '<div class="actions"><button class="btn sm' + (on ? ' quiet' : '') + '" data-act="workAiHelp" data-id="' + esc(o.id) + '" data-on="' + (on ? '0' : '1') + '"' +
+        (on ? '' : ' data-confirm="Allow experts to use AI tools on this order? They declare the tools on each delivery. Your material may then be pasted into AI tools that do not train on it. You can switch this off at any time."') + '>' + (on ? 'Switch AI help off' : 'Allow AI help') + '</button></div>'
+      : '<p class="muted" style="font-size:14px">An owner of the business can change this.</p>') + '</div>';
+}
+ACTS.workAiHelp = async (d) => { await api('POST', '/business/orders/' + d.id + '/ai-help', { on: d.on === '1' }); await after(d.on === '1' ? 'AI help allowed on this order.' : 'AI help switched off. Experts work without AI tools.'); };
 ACTS.workAiChecks = async (d) => { await api('POST', '/business/orders/' + d.id + '/ai-checks', { on: d.on === '1' }); await after(d.on === '1' ? 'AI checks allowed on this order.' : 'AI checks switched off. Cupel checks this work by hand.'); };
 ACTS.workSubmit = async (d) => { await api('POST', '/business/orders/' + d.id + '/submit'); notifyCupel('Work sent for review', S.bizName, { id: d.id, title: document.querySelector('h1') ? document.querySelector('h1').textContent : '' }); await after('Sent to Cupel. Cupel replies within one working day.'); };
 ACTS.workWithdraw = async (d) => { await api('POST', '/business/orders/' + d.id + '/withdraw'); await after('Taken back. Edit it and send it again.'); };
@@ -1961,7 +2097,7 @@ ADMIN.work = async () => {
     '<div><dt>Appeals to decide</dt><dd class="num">' + esc(c.appeals || 0) + '</dd></div><div><dt>Reminders to send</dt><dd class="num">' + esc(c.reminders || 0) + '</dd></div></dl>' +
     '<details><summary>Fee: ' + esc(w.fee_pct) + '% of expert pay</summary><form data-form="workFee" class="inline"><label class="fld">Cupel fee, percent of expert pay<input type="number" name="pct" min="0" max="100" value="' + esc(w.fee_pct) + '" required></label><button class="btn" type="submit">Save</button><p class="err" role="alert" style="flex-basis:100%"></p></form><p class="muted" style="font-size:14px">Applies to quotes sent from now on.</p></details>';
   const head = (o) => '<div class="slip-h"><div><h3>' + esc(o.title) + ' <span class="muted" style="font-size:14px;font-weight:500">' + esc(kindName(o.kind)) + '</span></h3><p>' + esc(o.org) + (o.business ? ' (' + esc(o.business.country) + (o.business.website ? ', ' + esc(o.business.website.replace(/^https?:\/\//, '')) : '') + ', invoices to ' + esc(o.business.billing_email) + ')' : '') +
-    ' · ' + esc(o.domain || '') + (o.confidential ? ' · confidential' : '') + ' · AI checks ' + (o.ai_checks_ok ? 'allowed' : 'off') + (o.wanted_by ? ' · wanted by ' + dayText(o.wanted_by) : '') + (o.budget_cents ? ' · budget ' + money(o.budget_cents, 'USD') : '') + (o.submitted_at ? ' · sent ' + fmtTime(o.submitted_at) : '') + '</p></div>' + wStamp(W_STATE, o.status) + '</div>';
+    ' · ' + esc(o.domain || '') + (o.confidential ? ' · confidential' : '') + ' · AI checks ' + (o.ai_checks_ok ? 'allowed' : 'off') + ' · AI help ' + (o.ai_help_ok ? 'allowed' : 'off') + (o.wanted_by ? ' · wanted by ' + dayText(o.wanted_by) : '') + (o.budget_cents ? ' · budget ' + money(o.budget_cents, 'USD') : '') + (o.submitted_at ? ' · sent ' + fmtTime(o.submitted_at) : '') + '</p></div>' + wStamp(W_STATE, o.status) + '</div>';
   const draftTask = (i) => { const t = byId[i.task_id]; return '<div class="slip"><div class="slip-h"><div><h3>' + esc(i.title) + ' <span class="muted code" style="font-size:14px">' + esc(i.code) + '</span></h3><p>Expert pay ' + money(i.pay_cents, 'USD') + ' + fee = ' + money(Math.round(i.pay_cents * (1 + w.fee_pct / 100)), 'USD') + ' · ' + esc(i.hours_allowed) + ' hours</p></div>' + tStamp('draft') + '</div>' +
     (t ? '<details><summary>Edit the task the expert will see</summary>' + taskForm(t, doms, projects) + '</details>' : '') + '</div>'; };
   const review = (o) => {

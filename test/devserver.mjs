@@ -55,7 +55,34 @@ const fakeAi = process.env.CUPEL_FAKE_AI === '1' ? { configured: true, model: 's
       breaker: weak ? { idea: 'Return the middle item of the sorted list without averaging.', sketch: 'def median(nums):\n    return sorted(nums)[len(nums) // 2]' } : null,
       questions: ['Should an empty list raise an error?'], confidence: 'high', model: 'stand-in-strong', usage: { input_tokens: 900, output_tokens: 700 } };
   } } : null;
-const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' } }, log: { error: (...a) => console.error(...a), warn() {} } });
+// CUPEL_FAKE_DEEPSEEK=1 (2.8): a stand-in DeepSeek next to the stand-in Claude. Results say which one answered. A file named "disagree..."
+// makes DeepSeek read R1 as not met; "DISAGREE" in assessment answers makes DeepSeek grade every criterion 1.
+const fakeDs = process.env.CUPEL_FAKE_DEEPSEEK === '1';
+if (fakeAi) {
+  const base = { firstLook: fakeAi.firstLook, gradeAssessment: fakeAi.gradeAssessment, checkTask: fakeAi.checkTask };
+  const tag = (route) => (route && route.use === 'deepseek' && fakeDs ? 'deepseek' : 'claude');
+  Object.assign(fakeAi, {
+    deepseekConfigured: fakeDs,
+    providers: () => ({ claude: { configured: true, fast: 'stand-in', strong: 'stand-in-strong' }, deepseek: { configured: fakeDs, fast: 'deepseek-flash', strong: 'deepseek-v4-pro' } }),
+    async ping() { return { ok: true, fast: { ok: true, ms: 420, model: 'fast' }, strong: { ok: true, ms: 910, model: 'strong' } }; },
+    async firstLook(input, route) {
+      const p = tag(route); const r = await base.firstLook(input);
+      if (p === 'deepseek' && input.files.some((f) => /disagree/i.test(f.path))) r.requirements = r.requirements.map((x, i) => (i === 0 ? { ...x, verdict: 'not_met', note: 'Stand-in DeepSeek reads this as missing.' } : x));
+      return { ...r, provider: p, model: p === 'deepseek' ? 'deepseek-stand-in' : r.model };
+    },
+    async gradeAssessment(args, route) {
+      const p = tag(route); const g = await base.gradeAssessment(args);
+      if (p === 'deepseek' && JSON.stringify(args.answers || {}).includes('DISAGREE')) { g.scores = Object.fromEntries(Object.keys(g.scores).map((k) => [k, 1])); g.found = []; }
+      return { ...g, provider: p, model: p === 'deepseek' ? 'deepseek-stand-in' : g.model };
+    },
+    async checkTask(input, route) { return { ...(await base.checkTask(input)), provider: tag(route) }; },
+  });
+}
+// CUPEL_FAKE_MAIL=1 (2.8): a stand-in email service; what it "sends" is at /__test/mail; an address containing "bounce" is refused
+const sentMail = [];
+const fakeMailer = process.env.CUPEL_FAKE_MAIL === '1' ? { configured: true, from: 'Cupel <hello@getcupel.com>', replyTo: 'owner@cupel.test',
+  async send(m) { if (/bounce/.test(m.to)) throw new Error('the email service answered 422: the address was refused'); sentMail.push(m); return { id: 'fake-' + sentMail.length }; } } : null;
+const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, mailer: fakeMailer, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' }, siteUrl: 'http://127.0.0.1:' + PORT, mailSecret: 'test-mail-secret' }, log: { error: (...a) => console.error(...a), warn() {} } });
 
 // headers per path, parsed the way Netlify reads _headers (exact paths and trailing /* wildcards)
 const blocks = []; let cur = null;
@@ -108,6 +135,8 @@ http.createServer(async (req, res) => {
   try {
     if (path.startsWith('/.netlify/identity')) return identity(req, res, path.replace('/.netlify/identity', ''), body);
     if (path === '/__test/emails') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(emails)); }
+    if (path === '/__test/mail') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(sentMail)); }
+    if (path === '/__test/nudges') { const r = await api.runNudges({ max: 25 }); res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(r)); }
     if (path === '/api-bg/review-queue' && req.method === 'POST') {   // the review queue (2.5.3): here it runs before answering, so tests see the result at once
       if (bearer(req)) await api.runReviewQueue();
       res.writeHead(202); return res.end();
@@ -137,6 +166,7 @@ http.createServer(async (req, res) => {
     if (path === '/terms/business') file = 'business-terms.html';
     if (path === '/ai-policy') file = 'ai-policy.html';
     if (path === '/check') file = 'check.html';
+    if (path === '/unsubscribe') file = 'unsubscribe.html';
     if (file.includes('..') || !existsSync(STATIC + file)) { res.writeHead(404, { 'content-type': 'text/html', ...Object.fromEntries(headersFor('/404.html')) }); return res.end(readFileSync(STATIC + '404.html')); }
     const hs = Object.fromEntries(headersFor(path));
     res.writeHead(200, { 'content-type': TYPES[file.split('.').pop()] || 'application/octet-stream', ...hs }); res.end(readFileSync(STATIC + file));

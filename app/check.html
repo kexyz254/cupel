@@ -67,7 +67,7 @@
       </details>
       <div class="hp" aria-hidden="true"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
       <label class="consent"><input type="checkbox" name="consent" required>
-        <span>I may share this item. It is sent to Claude (Anthropic's API) for this check only. Cupel deletes what I paste as soon as the check is done, and the report after 24 hours. I won't paste anything I am not allowed to share.</span></label>
+        <span>I may share this item. It is sent to <span id="ckWho">Claude (Anthropic's API)</span> for this check only. Cupel deletes what I paste as soon as the check is done, and the report after 24 hours. I won't paste anything I am not allowed to share.</span></label>
       <div class="ck-actions">
         <button class="btn seal" type="submit" id="ckGo">Check this task</button>
         <span class="muted" id="ckCount">0 / 40,000 characters</span>
@@ -80,7 +80,7 @@
   <section class="wrap ck-how">
     <h2>What it checks</h2>
     <div id="dimList" class="dims"></div>
-    <p class="muted small">The checker is Claude, the same model Cupel uses to check expert work (see our <a href="/ai-policy">AI-use policy</a>). It reasons about your item; it does not run code. Treat what it finds as leads for a person to confirm. A Cupel audit is that person: experts run every test, try to break every grader and confirm each finding by hand.</p>
+    <p class="muted small">The checker is <span id="ckWho2">Claude</span>, a model Cupel also uses to check expert work (see our <a href="/ai-policy">AI-use policy</a>). It reasons about your item; it does not run code. Treat what it finds as leads for a person to confirm. A Cupel audit is that person: experts run every test, try to break every grader and confirm each finding by hand.</p>
   </section>
 </main>
 <footer class="ck-foot"><div class="wrap"><p><a href="/">Cupel</a> · <a href="/#audit">Task audit</a> · <a href="/ai-policy">AI-use policy</a> · <a href="/terms/business">Business terms</a> · <a href="/app#business">Business workspace</a></p><p class="muted">Cupel is operated by Peter Ndungu, Nairobi, Kenya.</p></div></footer>

@@ -35,6 +35,17 @@ Work through the steps in order and finish each before starting the next. Never 
     - Replace the SkillGrid email drafts with Cupel versions that link to the live site.
     - Make the old public SkillGrid artifact private.
 
+## 2.8: DeepSeek and email (after the release is live)
+
+11. **DeepSeek.** In Netlify, Environment variables, add `DEEPSEEK_API_KEY` (scope: Functions) with the key from platform.deepseek.com, then
+    redeploy. In the workspace, Admin, AI: DeepSeek shows "connected"; press "Test the connection" (both models answer). The four switches
+    are there; Task Check on DeepSeek stays off unless you want it. Client work never goes to DeepSeek.
+12. **Email from Cupel.** Create a Resend account (resend.com), add the domain `getcupel.com`, and add the DNS records Resend shows (SPF,
+    DKIM, and the return path) where the domain's DNS is managed. When Resend shows the domain as verified, create an API key with
+    sending access and add to Netlify (scope: Functions): `RESEND_API_KEY`, `CUPEL_MAIL_FROM` (for example `Cupel <hello@getcupel.com>`)
+    and `CUPEL_MAIL_REPLY_TO` (where replies should reach you). Redeploy. In Admin, Email desk: "Send" appears beside each person; send
+    one to yourself first, then switch on automatic nudges.
+
 ## If something fails
 
 - **Build fails on Python:** the Netlify build image includes Python 3. If it is missing, set the build command to install it, or run `python3 build.py` locally and commit `dist/netlify`.

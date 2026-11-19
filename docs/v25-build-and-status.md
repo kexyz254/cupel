@@ -283,3 +283,49 @@ for the admin panel.
 - Tests: db/test/run_v271_tests.sql (2 groups), test/v271_e2e.py (26). All earlier suites pass (DB 196 checks, API 168, tasks 83,
   work 140, check 35, function 10, checks 25, grading 22, browser 2.1 to 2.7 and portal). test/site_test.py still points at an old
   folder and does not run (not from this change).
+
+## 2.8: DeepSeek next to Claude, the AI-use policy for paid work, email from Cupel, payout details (19 Nov 2026)
+
+Peter asked (19 Nov): connect his DeepSeek V4 subscription so it serves inside Cupel alongside the Claude API (roles: backup, cheaper
+first readings, second opinion, Task Check on DeepSeek; data: expert work only); loosen the AI-use policy so AI agents can be used,
+humanized where appropriate (chosen: paid work, declared); send nudge emails automatically from a Cupel address; and let experts give
+where they want to be paid (a PayPal link or an M-PESA number for now; Paystack after the company is registered).
+
+- **Two providers.** `server/ai.mjs` now has Claude and DeepSeek (DeepSeek's Anthropic-compatible endpoint, `deepseek-v4-pro` and
+  `deepseek-flash`, tool_choice auto because DeepSeek refuses a forced tool while it thinks). Every reading, grading and Task Check takes
+  a route `{use, backup}`; any failure of the first tries the backup once; results say which provider answered (and, for the owner, for
+  whom a backup stood in and why). Test with AI stays on Claude. On only when `DEEPSEEK_API_KEY` is set.
+- **Four switches** (Admin, AI; `app.ai_settings`, `app.set_ai_settings`, audit-logged): backup (on), cheaper first readings (on),
+  second opinion (on), Task Check on DeepSeek (off). Client (business) work is routed to Claude only, whatever the switches say
+  (`app.expert_work_task`: starter and calibration tasks only; assessments are expert work). The AI tab also has a connection test and
+  the week's counts per provider (`app.ai_usage`).
+- **Cheaper first readings.** The full check before hand-in and the queue's first reading go to DeepSeek first, Claude as backup. A
+  DeepSeek first reading can settle a free starter task; paid calibration work always gets Claude's strong reading.
+- **Second opinion.** Paid calibration decisions and assessment outcomes are read again by the other provider. Agreement: decided as
+  before. Disagreement: held for Cupel (task hand-ins `auto_state 'cupel'` with the second opinion in the reading; assessments now can be
+  held too, `app.hold_assessment_grading`, with the reason and both readings; "grade it again" requeues). A failed second opinion is
+  noted and the first decision stands. The expert never sees the second opinion or the first reading (`app.ai_for_worker`).
+- **Task Check.** `/api/config` says which service the page should name; the consent text and the report follow it. A paste goes to
+  DeepSeek only when the page named DeepSeek when it was sent and the switch is still on; examples may use the backup.
+- **AI-use policy 2026-11b** (and expert terms tasks-2026-11e, business terms business-2026-11c; both re-accepted before the next claim
+  or quote). Assessments and starter tasks stay AI-free. Paid calibration tasks: AI tools and agents allowed, declared. Client work: only
+  when an owner allows **AI help** on the order (new per-order switch next to AI checks, logged on the order). At hand-in the expert
+  says whether they used AI tools, names them and confirms they checked, ran and rewrote the work (`task_submissions.ai_used`,
+  `tools_used`); the owner sees it with each hand-in, and the business on each delivery. The policy page table now has a column for
+  each kind of work. DeepSeek is named in the terms and the policy (expert work only, data processed in China).
+- **Email from Cupel** (`server/mail.mjs`, Resend, on only when `RESEND_API_KEY` is set). The Email desk gets "Send" per person and
+  "Send to all ticked from Cupel" (each a personal copy, 50 per request, people who unsubscribed skipped), recorded in `email_log`
+  (now with status sent/failed/drafted, auto, provider id, error). **Automatic nudges** (switch on the desk, off by default): the
+  5-minute sweep emails people who signed up in the last 30 days and have not started, a day after signing up and once more three
+  days later, never more (`app.nudges_due`); administrators are never nudged. Every email has an unsubscribe line (`/unsubscribe`, a
+  one-button page) and one-click List-Unsubscribe headers (`POST /api/unsubscribe`, signed per person). Sign-in emails are unchanged.
+- **How you get paid.** Experts save a PayPal link (paypal.me) or PayPal email and/or a Kenyan M-PESA number, one as the default
+  (`app.payout_details`, private to the person and administrators; the audit log records that they changed, never the values). A
+  passport holder saves them before claiming paid work; payout requests use them. Cupel still pays by hand.
+- Migrations 0027 (AI switches, expert-work helpers, holds, AI help, declarations, worker view, terms versions), 0028 (nudge emails),
+  0029 (payout details).
+- Tests: test/v28_test.mjs (81), db/test/run_v28_tests.sql (4 groups), test/v28_e2e.py (21). Every earlier suite passes after
+  updating them for the intended changes (terms versions, payout details before paid claims, the new policy wording): DB 200 checks,
+  API 168, tasks 83, work 140, check 35, function 10, checks 25, grading 22, browser 2.1 to 2.8.
+- Peter does: add `DEEPSEEK_API_KEY` in Netlify and press "Test the connection"; create a Resend account, verify getcupel.com, add
+  `RESEND_API_KEY`, `CUPEL_MAIL_FROM`, `CUPEL_MAIL_REPLY_TO`; then switch on automatic nudges.

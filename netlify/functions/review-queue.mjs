@@ -10,6 +10,7 @@ export default async (req) => {
   const t = sweepToken();
   const sweep = Boolean(t) && req.headers.get('x-cupel-sweep') === t;
   if (!sweep && !(await identityUser(req.headers.get('authorization')))) return;
+  if (sweep) await getApi().runNudges({ max: 25 });   // 2.8: automatic nudge emails (quick; only from the sweep)
   await getApi().runReviewQueue({ max: 40, budgetMs: 13 * 60_000 });
 };
 

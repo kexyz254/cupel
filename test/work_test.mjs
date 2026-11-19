@@ -34,9 +34,9 @@ psql(['-d', DB, '-c', `do $$ declare tpl uuid; a uuid; begin select id into tpl 
 // ===== the business account =====
 let res = await call(boss, 'POST', '/business', { name: 'Acme Evals', country: 'Kenya', billing_email: 'ap@acme.test' });
 check('a business account needs the business terms accepted', res.status === 400 && /terms/.test(res.body.error), res.body);
-res = await call(boss, 'POST', '/business', { name: 'Acme Evals', country: 'Kenya', billing_email: 'not an email', terms_version: 'business-2026-11b' });
+res = await call(boss, 'POST', '/business', { name: 'Acme Evals', country: 'Kenya', billing_email: 'not an email', terms_version: 'business-2026-11c' });
 check('a business account needs a real billing email', res.status === 400 && /email/.test(res.body.error), res.body);
-res = await call(boss, 'POST', '/business', { name: 'Acme Evals', website: 'acme.test', country: 'Kenya', billing_email: 'ap@acme.test', about: 'We build agent evals.', terms_version: 'business-2026-11b' });
+res = await call(boss, 'POST', '/business', { name: 'Acme Evals', website: 'acme.test', country: 'Kenya', billing_email: 'ap@acme.test', about: 'We build agent evals.', terms_version: 'business-2026-11c' });
 const org = res.body.org_id;
 check('the owner opens a business account', ok(res) && org, res.body);
 res = await call(boss, 'POST', '/client/orgs/' + org + '/members', { email: 'eng@acme.test', role: 'member' });
@@ -108,7 +108,7 @@ check('the work is active and the item open to verified experts', o.status === '
 // ===== the expert =====
 res = await call(expert, 'POST', '/tasks/terms', { version: 'tasks-2026-11' });
 check('the old terms are refused', res.status === 400 && /updated/.test(res.body.error), res.body);
-await call(expert, 'POST', '/tasks/terms', { version: 'tasks-2026-11d' });
+await call(expert, 'POST', '/tasks/terms', { version: 'tasks-2026-11e' }); await call(expert, 'PUT', '/me/payout', { paypal: 'https://paypal.me/expert' });
 res = await call(expert, 'GET', '/tasks');
 const card = res.body.tasks.find((x) => x.id === task);
 check('the expert sees confidential client work, without the business name', card && card.confidential && !JSON.stringify(res.body).includes('Acme'), card);
@@ -222,7 +222,7 @@ res = await call(boss, 'POST', '/business/deliveries/' + o.items[0].deliveries[0
 check('a delivery the business accepted itself cannot be appealed', res.status === 400 && /appeal is for/.test(res.body.error), res.body);
 res = await call(boss, 'POST', '/business/' + org + '/terms', { version: 'business-2020-01' });
 check('old business terms cannot be accepted', res.status === 400 && /updated/.test(res.body.error), res.body);
-res = await call(boss, 'POST', '/business/' + org + '/terms', { version: 'business-2026-11b' });
+res = await call(boss, 'POST', '/business/' + org + '/terms', { version: 'business-2026-11c' });
 check('the owner can accept the current business terms again', ok(res), res.body);
 res = await call(admin, 'GET', '/admin/work/ledger');
 check('the ledger lists the PayPal payment and totals', ok(res) && res.body.payments.some((x) => x.provider_ref === '8XY12345AB678') && res.body.totals.paid_in_cents >= 7200, res.body.totals);
@@ -235,7 +235,7 @@ await call(learner, 'GET', '/me');
 res = await call(learner, 'GET', '/tasks');
 const st = res.body.tasks.filter((x) => x.kind === 'starter');
 check('a new account sees nine free starter tasks it can take, with progress per field', st.length === 9 && st.every((x) => x.eligible && x.pay_cents === 0 && x.instructions) && res.body.starter.length === 3, res.body.starter);
-await call(learner, 'POST', '/tasks/terms', { version: 'tasks-2026-11d' });
+await call(learner, 'POST', '/tasks/terms', { version: 'tasks-2026-11e' }); await call(learner, 'PUT', '/me/payout', { mpesa: '0712345678' });
 res = await call(learner, 'POST', '/tasks/' + st.find((x) => x.code === 'S-0010').id + '/claim');
 check('without a passport, the learner starts a starter task', ok(res) && res.body.claim_id, res.body);
 const lc = res.body.claim_id;
@@ -343,7 +343,7 @@ const solReader = { configured: true, model: 'stand-in', testModel: 'stand-in-st
 const api4 = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: solReader, config: { adminEmails: ['admin@cupel.test'] }, log: quiet });
 const call4 = async (user, method, path, body) => api4.handle({ method, path, user, rawBody: body === undefined ? '' : JSON.stringify(body) });
 const learner2 = U(31, 'learner25@cupel.test', 'Lerato Two');
-await call4(learner2, 'GET', '/me'); await call4(learner2, 'POST', '/tasks/terms', { version: 'tasks-2026-11d' });
+await call4(learner2, 'GET', '/me'); await call4(learner2, 'POST', '/tasks/terms', { version: 'tasks-2026-11e' }); await call4(learner2, 'PUT', '/me/payout', { mpesa: '0712345679' });
 res = await call4(learner2, 'GET', '/tasks');
 const s11 = res.body.tasks.find((x) => x.code === 'S-0011');
 check('2.5: the pool never carries a hidden solution', ok(res) && s11 && !JSON.stringify(res.body).includes('HIDDEN SOLUTION') && !('solution' in s11), s11 && Object.keys(s11));

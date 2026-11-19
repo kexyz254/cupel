@@ -92,6 +92,7 @@ try:
         psql(f"""insert into app.expert_profiles(user_id, headline) values ('{uid}', 'Python developer') on conflict do nothing;
           with a as (insert into app.assessment_assignments(template_id, expert_id, assigned_by, status) select id, '{uid}', '{uid}', 'decided' from app.assessment_templates where code = 'code-tasks' returning id)
           insert into app.passports(public_code, expert_id, domain_id, assignment_id, weighted_score, level, expires_at) select 'CP-E2E22TASK1', '{uid}', 'software-engineering', id, 3.1, 'verified', now() + interval '1 year' from a""")
+        psql(f"insert into app.payout_details (user_id, paypal, mpesa, preferred) values ('{uid}', 'wanjiru@cupel.test', '0712345678', 'paypal')")   # 2.8: paid work needs payout details
         wk.goto(BASE + '/app#overview'); wk.reload(); settle(wk)
         check('the overview tells a passport holder that paid tasks are open', 'Expert work is open to you' in wk.inner_text('#main'))
         wk.goto(BASE + '/app#tasks'); settle(wk)
@@ -143,7 +144,7 @@ try:
         # ---- the worker is paid ----
         wk.reload(); settle(wk)
         check('the worker sees "Accepted, score 5 of 5" with the feedback and a $5 balance', 'Accepted, score 5 of 5' in wk.inner_text('#main') and 'handle an empty file' in wk.inner_text('#main') and '$5.00' in wk.inner_text('#main'))
-        wk.select_option('form[data-form="taskPayout"] select[name="method"]', 'mpesa'); wk.fill('form[data-form="taskPayout"] input[name="destination"]', '0712 345 678')
+        wk.select_option('form[data-form="taskPayout"] select[name="method"]', 'mpesa')   # 2.8: the saved details, M-PESA picked
         wk.click('form[data-form="taskPayout"] button[type="submit"]'); wk.wait_for_selector('text=Payout requested'); settle(wk)
         check('the payout request shows as waiting', 'M-PESA to 0712345678' in wk.inner_text('#main'))
         own.reload(); settle(own)

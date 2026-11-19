@@ -56,7 +56,8 @@ try:
         psql("""do $$ declare tpl uuid; a uuid; w uuid; begin select id into w from app.profiles where email = 'wanjiru@cupel.test'; select id into tpl from app.assessment_templates where code = 'code-tasks';
           insert into app.expert_profiles(user_id, headline, status) values (w, 'Python', 'verified') on conflict (user_id) do nothing;
           insert into app.assessment_assignments(template_id, expert_id, assigned_by, status) values (tpl, w, (select id from app.profiles where email = 'admin@cupel.test'), 'decided') returning id into a;
-          insert into app.passports(public_code, expert_id, domain_id, assignment_id, weighted_score, level, expires_at) values ('CP-E2E23WANJ', w, 'software-engineering', a, 3.5, 'verified', now() + interval '1 year'); end $$""")
+          insert into app.passports(public_code, expert_id, domain_id, assignment_id, weighted_score, level, expires_at) values ('CP-E2E23WANJ', w, 'software-engineering', a, 3.5, 'verified', now() + interval '1 year');
+          insert into app.payout_details (user_id, mpesa, preferred) values (w, '0712345678', 'mpesa'); end $$""")
 
         # ---- the business opens an account and writes a task ----
         biz = person(); signup(biz, 'Amina CTO', 'amina@acme.test')
@@ -195,7 +196,7 @@ try:
         site.goto(BASE + '/disputes'); site.wait_for_timeout(200)
         check('the public disputes page sets out revisions, appeals, re-review and arbitration with time limits', all(x in site.inner_text('main') for x in ['Ask for a revision', 'Appeal', '5 working days', 'arbitration', 'Time limits']))
         site.goto(BASE + '/terms/business'); site.wait_for_timeout(200)
-        check('the public business terms show their version', 'business-2026-11b' in site.inner_text('main') and 'Payment first' in site.inner_text('main'))
+        check('the public business terms show their version', 'business-2026-11c' in site.inner_text('main') and 'Payment first' in site.inner_text('main'))
         phone = person(390, 844); phone.goto(BASE + '/app'); phone.wait_for_selector('form[data-form="signin"]')
         phone.fill('form[data-form="signin"] input[name="email"]', 'amina@acme.test'); phone.fill('form[data-form="signin"] input[name="password"]', PW)
         phone.click('form[data-form="signin"] button[type="submit"]'); phone.wait_for_selector('#tabrow a', timeout=10000); settle(phone)
