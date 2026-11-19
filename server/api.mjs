@@ -161,6 +161,7 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     'reviews_pending', (select count(*)::int from app.review_assignments ra left join app.reviews r on r.review_assignment_id = ra.id
                         where ra.reviewer_id = app.uid() and r.submitted_at is null),
     'pods', (select count(*)::int from app.project_members where expert_id = app.uid()),
+    'project_lead', app.is_project_lead(),
     'tasks', app.my_task_summary(),
     'business_actions', app.my_business_actions(),
     'business_due', app.my_business_due()
@@ -503,6 +504,30 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     const items = b.items.map((x, i) => ({ task: v.str(x && x.task, 'task ' + (i + 1), 3, 60), price_cents: v.cents(x && x.price_cents, 'the price of task ' + (i + 1)), exclusive: (x && x.exclusive) === true }));
     return asUser(ctx, (tx) => tx.value('select app.record_frontier_sale($1::text, $2::text, $3::text, $4::jsonb)',
       [v.str(b.buyer, 'the buyer', 2, 200), v.optStr(b.reference, 'the reference', 200) || '', v.optStr(b.note, 'the note', 2000) || '', J(items)]));
+  });
+  // 2.9.1: an administrator or a project lead posts and edits briefs (the database decides who may change which); an administrator corrects a task's title, domain or brief
+  route('GET', '/admin/frontier/briefs', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.admin_frontier_briefs()')));
+  function briefInput(b) {
+    return { domain: v.oneOf(b.domain, 'domain', Object.keys(FRONTIER_DOMAINS)), title: v.str(b.title, 'the title', 5, 160), problem: v.str(b.problem, 'the problem', 80, 3000),
+      shape: v.str(b.shape, 'what the agent builds', 200, 4000), answer: v.str(b.answer, 'what the verifier decides', 100, 3000),
+      why_hard: v.str(b.why_hard, 'why agents fail', 80, 3000), limits: v.optStr(b.limits, 'the limits', 2000) || '' };
+  }
+  route('POST', '/admin/frontier/briefs', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.save_frontier_brief(null, $1::jsonb)', [J(briefInput(ctx.body))])));
+  route('PUT', '/admin/frontier/briefs/:id', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'brief');
+    return asUser(ctx, (tx) => tx.value('select app.save_frontier_brief($1::uuid, $2::jsonb)', [id, J(briefInput(ctx.body))]));
+  });
+  route('POST', '/admin/frontier/briefs/:id/open', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'brief');
+    return asUser(ctx, (tx) => tx.value('select app.set_frontier_brief_open($1::uuid, $2::boolean)', [id, v.bool(ctx.body.open, 'open')]));
+  });
+  route('PATCH', '/admin/frontier/:id', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task'); const b = ctx.body; const p = {};
+    if (b.title !== undefined) p.title = v.str(b.title, 'the title', 3, 200);
+    if (b.domain !== undefined) p.domain = v.oneOf(b.domain, 'domain', Object.keys(FRONTIER_DOMAINS));
+    if (b.brief_id !== undefined) p.brief_id = b.brief_id ? v.uuid(b.brief_id, 'brief') : '';
+    if (!Object.keys(p).length) throw bad('nothing to change');
+    return asUser(ctx, (tx) => tx.value('select app.admin_edit_frontier_task($1::uuid, $2::jsonb)', [id, J(p)]));
   });
   route('POST', '/admin/frontier/ping', 'user', async (ctx) => {
     const set = await asUser(ctx, async (tx) => { await requireAdmin(tx); return tx.value('select app.admin_frontier()'); });
