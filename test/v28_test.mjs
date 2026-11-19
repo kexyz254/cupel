@@ -361,5 +361,21 @@ check('nor sent desk emails', ok(r) && r.body.skipped === 1 && r.body.sent === 0
 r = await call(admin, 'GET', '/admin/emails/status');
 check('the desk shows the switch, the week\'s counts and recent emails', ok(r) && r.body.configured && r.body.auto_nudge && r.body.sent_7d >= 1 && r.body.failed_7d >= 1 && r.body.opted_out === 1 && r.body.recent.length >= 1, r.body);
 
+// --- 2.8.1: an administrator removes an assessment nobody has handed in ---
+{
+  const c9 = U(69, 'c9@cupel.test', 'Remove Me');
+  const s0 = await call(c9, 'POST', '/expert/start', { code: 'data-analysis', preflight: PF, headline: 'Careful analyst', links: ['https://example.com/me'], hours_per_week: 8 });
+  const id = s0.body.assignment_id;
+  r = await call(c9, 'POST', `/admin/assignments/${id}/remove`);
+  check('a candidate cannot remove an assessment', r.status === 403, r.body);
+  const listed = (await call(admin, 'GET', '/admin/assignments')).body.find((x) => x.id === id);
+  check('the admin list shows it as not handed in', listed && listed.status === 'assigned' && !listed.submitted_at, listed);
+  r = await call(admin, 'POST', `/admin/assignments/${id}/remove`);
+  check('an administrator removes it, and it is gone from both lists', ok(r) && r.body.removed &&
+    !(await call(admin, 'GET', '/admin/assignments')).body.some((x) => x.id === id) && !(await call(c9, 'GET', '/expert/assignments')).body.some((x) => x.id === id), r.body);
+  r = await call(admin, 'POST', `/admin/assignments/${a1.id}/remove`);
+  check('a handed-in assessment is refused', r.status === 400 && /handed in/.test(r.body.error), r.body);
+}
+
 console.log(failed ? `${failed} FAILED, ${passed} passed` : `ALL 2.8 TESTS PASSED (${passed})`);
 process.exit(failed ? 1 : 0);
