@@ -259,3 +259,27 @@ and ends every report with the audit offer.
   (Admin, Assessments, Grade now).
 
 Tests: DB 2.7 (3, new); Task Check API (35, new); browser 2.7 (17, new); every earlier suite green.
+
+## 2.7.1: point new people to a role, and an email desk (19 Nov 2026)
+
+Peter asked (19 Nov, 12:18 and 12:26): engage new users and guide them to apply for a role, or make it a dropdown; and an email desk
+for the admin panel.
+
+- **What you know best, at sign-up.** The sign-up form has an optional dropdown with the role finder's eleven areas ("Not sure yet"
+  by default). It is sent with the sign-up (Identity user metadata) and kept on this device; on the first load after the email is
+  confirmed the portal saves it to the account (`PATCH /me {background}`), so any device opens on it. The role finder saves a pick too.
+- **Your next step.** The welcome guide opens with a box naming the best-fit role for that area (the first role of the area), its
+  length, a Start button and a link to the free starter tasks.
+- **Who has not started.** `app.not_started(user)` (administrators only): no application, task claim, passport, platform role or
+  business. The Lead's overview counts them and links to the Email desk; People shows each person's field, "Not started" and a
+  "Nudge by email" button (a Gmail draft to them with their best-fit role and links).
+- **Email desk** (Admin, after People). Who: signed up and not started, applied with no passport yet, passport holders, business
+  members, everyone (never the Lead writing). What: "Your next step", "New paid tasks", or blank; subject and message are editable and
+  filled in per person ({first_name}, {field}, {next_step}, {tasks_link}, {app_link}, {my_name}) with a live preview. "Open in Gmail"
+  opens that person's draft; "One draft to all ticked (Bcc)" opens one draft with the general wording. Nothing is sent from Cupel:
+  Peter presses Send in Gmail, then "Mark as sent" records it (`app.email_log` through `app.log_emails`, administrators only, in the
+  audit log) and People shows "Last emailed". Sending straight from Cupel would need an email service (D-3), not set up.
+- Migration 0026 (profiles.background with a check on the eleven areas, column grant; not_started; email_log; log_emails).
+- Tests: db/test/run_v271_tests.sql (2 groups), test/v271_e2e.py (26). All earlier suites pass (DB 196 checks, API 168, tasks 83,
+  work 140, check 35, function 10, checks 25, grading 22, browser 2.1 to 2.7 and portal). test/site_test.py still points at an old
+  folder and does not run (not from this change).
