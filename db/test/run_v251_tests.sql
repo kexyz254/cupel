@@ -11,11 +11,11 @@ reset role;
 insert into app.profiles(id, full_name) values ('00000000-0000-0000-0000-0000000e2511', 'Version Candidate'), ('00000000-0000-0000-0000-0000000e2512', 'Later Candidate');
 
 do $$ begin
-  if (select count(*) from app.assessment_templates where active and version = '2.0') <> 12 then raise exception 'FAIL: twelve assessments at 2.0'; end if;
+  if (select count(*) from app.assessment_templates where active and version in ('2.0', '2.1')) <> 12 then raise exception 'FAIL: twelve assessments at 2.0 or later (finance-reasoning 2.1 since 2.9.3)'; end if;
   if (select count(*) from app.assessment_keys k join app.assessment_templates t on t.id = k.template_id
-      where t.version = '2.0' and k.key ? 'decoys' and length(k.key -> 'model_answers' ->> 'p1') > 100 and length(k.key -> 'model_answers' ->> 'p2') > 100
+      where t.version in ('2.0', '2.1') and t.active and k.key ? 'decoys' and length(k.key -> 'model_answers' ->> 'p1') > 100 and length(k.key -> 'model_answers' ->> 'p2') > 100
         and jsonb_array_length(k.key -> 'defects') >= 11) <> 12 then raise exception 'FAIL: every key has at least 11 defects, decoys and model answers for both parts'; end if;
-  if exists (select 1 from app.assessment_templates t where t.version = '2.0' and (t.brief -> 'parts' -> 0 ->> 'prompt') not similar to '%(false claim|counts against you|Calling a sound item|do not invent|do not mark correct)%') then
+  if exists (select 1 from app.assessment_templates t where t.version in ('2.0', '2.1') and t.active and (t.brief -> 'parts' -> 0 ->> 'prompt') not similar to '%(false claim|counts against you|Calling a sound item|do not invent|do not mark correct)%') then
     raise exception 'FAIL: every Part 1 warns that false claims count'; end if;
   if (select (r -> 'bands') from app.assessment_templates t, jsonb_array_elements(t.rubric) r where t.code = 'code-tasks' and (r ->> 'objective')::boolean) <> '[3, 6, 9, 12]'::jsonb then raise exception 'FAIL: harder bands'; end if;
   if (select brief -> 'parts' -> 0 ->> 'material' from app.assessment_templates where code = 'eval-items') not like '%Q12. Estimate the number of piano tuners%' then raise exception 'FAIL: the new material'; end if;

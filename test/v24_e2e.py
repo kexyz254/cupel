@@ -23,7 +23,7 @@ def make_zip(path, files):
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
         for n, t in files.items(): z.writestr(n, t)
     return str(path)
-zips = {'S-0010': make_zip('/tmp/e24_1.zip', {'sla.py': 'def deadline(a, m):\n    return a\n', 'test_sla.py': 'def test_a():\n    assert True\n', 'answers.txt': 'x\n', 'README.md': 'pytest\n'}),
+zips = {'S-0022': make_zip('/tmp/e24_1.zip', {'sla.py': 'def deadline(a, m):\n    return a\n', 'test_sla.py': 'def test_a():\n    assert True\n', 'answers.txt': 'x\n', 'README.md': 'pytest\n'}),
         'S-0011': make_zip('/tmp/e24_2.zip', {'resolver.py': 'def max_satisfying(v, r):\n    return None\n', 'test_resolver.py': 'def test_a():\n    assert True\n', 'answers.txt': 'none\n', 'README.md': 'pytest\n'}),
         'S-0012': make_zip('/tmp/e24_3.zip', {'sheet.py': 'def evaluate(cells):\n    # TODO: precedence\n    return {}\n', 'test_sheet.py': 'def test_a():\n    assert True\n', 'answers.txt': 'A1=10\n', 'README.md': 'The parser is not finished.\n'})}
 zips['S-0011'] = make_zip('/tmp/e24_2.zip', {'resolver.py': 'def max_satisfying(v, r):\n    return None\n', 'test_resolver.py': 'def test_a():\n    assert True\n', 'answers.txt': 'none\n', 'README.md': 'pytest\n', 'unsure_cases.md': 'Ranges I was not sure about.\n'})
@@ -74,7 +74,7 @@ try:
             rv.locator('select[name="decision"]').select_option('accepted'); rv.locator('select[name="score"]').select_option(str(score))
             rv.locator('textarea[name="feedback"]').fill('Meets the requirements; tests could cover more invalid input.')
             rv.locator('button[type="submit"]').click(); toast(own, 'Decision recorded')
-        go(lr, '#tasks'); lr.locator('.taskcard.starter:has-text("S-0010") button[data-act="claimTask"]').click(); toast(lr, 'Task claimed')
+        go(lr, '#tasks'); lr.locator('.taskcard.starter:has-text("S-0022") button[data-act="claimTask"]').click(); toast(lr, 'Task claimed')
         slip = lr.locator('.slip:has(form[data-form="submitTask"])')
         check('the held starter task says it is free and allows 3 automatic readings', 'Starter task, free' in slip.inner_text() and 'of 3' in slip.inner_text())
         f = 'form[data-form="submitTask"] '
@@ -94,10 +94,10 @@ try:
         check('changing the work after the check locks Submit again', sub_btn.is_disabled())
         lr.click(f + 'button[value="check"]'); lr.wait_for_selector(f + '[data-submit]:not([disabled])', timeout=20000)
         lr.click(f + 'button[value="submit"]'); toast(lr, 'Submitted and reviewed: accepted, score 4 of 5')
-        row = psql("select s.file_name || '|' || s.ai_status || '|' || (select string_agg(m->>'path', ',' order by m->>'path') from jsonb_array_elements(s.manifest) m) from app.task_submissions s join app.task_claims c on c.id = s.claim_id join app.paid_tasks t on t.id = c.task_id where t.code = 'S-0010'")
+        row = psql("select s.file_name || '|' || s.ai_status || '|' || (select string_agg(m->>'path', ',' order by m->>'path') from jsonb_array_elements(s.manifest) m) from app.task_submissions s join app.task_claims c on c.id = s.claim_id join app.paid_tasks t on t.id = c.task_id where t.code = 'S-0022'")
         check('the typed answer arrives as a zip of the four files, matched to its automatic reading', row == 'answer.zip|done|README.md,answers.txt,sla.py,test_sla.py', row)
         done = lr.locator('.slip:has-text("Accepted, score 4 of 5")').first.inner_text()
-        check('starter work is reviewed automatically at once: accepted with a score and feedback, no wait for Cupel', 'S-0010' in done and "Reviewed automatically by Cupel's checker" in done, done[:400])
+        check('starter work is reviewed automatically at once: accepted with a score and feedback, no wait for Cupel', 'S-0022' in done and "Reviewed automatically by Cupel's checker" in done, done[:400])
         check('after one accepted task the learner sees 1 of 3', lr.locator('.sprog:has-text("Software Engineering"):has-text("1 of 3 accepted")').count() == 1)
         lr.screenshot(path=str(OUT / 'v241_auto_accepted.png'), full_page=True)
         # 2.5.3: an unsure first reading gets a second, stronger reading, which decides at once (no wait for Cupel)
@@ -109,7 +109,7 @@ try:
         go(own, '#admin/tasks')
         check('nothing is left waiting for Cupel', own.locator('.slip:has(form[data-form="taskReview"])').count() == 0)
         auto = own.inner_text('#main')
-        conds = ['Work reviewed automatically' in auto, 'Starter tasks: on' in auto, 'Paid calibration tasks (a second, stronger reading decides' in auto, 'S-0011' in auto, 'S-0010' in auto]
+        conds = ['Work reviewed automatically' in auto, 'Starter tasks: on' in auto, 'Paid calibration tasks (a second, stronger reading decides' in auto, 'S-0011' in auto, 'S-0022' in auto]
         check('Cupel sees every automatic decision, with the feedback the learner got', all(conds), [conds, auto[auto.find('Work reviewed automatically'):][:500]])
         own.screenshot(path=str(OUT / 'v24_admin_starter_review.png'), full_page=True)
         # work that misses a requirement is sent back with what to fix; the new version, typed, is accepted

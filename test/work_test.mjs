@@ -236,7 +236,7 @@ res = await call(learner, 'GET', '/tasks');
 const st = res.body.tasks.filter((x) => x.kind === 'starter');
 check('a new account sees twelve free starter tasks it can take, with progress per field', st.length === 12 && st.every((x) => x.eligible && x.pay_cents === 0 && x.instructions) && res.body.starter.length === 5, res.body.starter);
 await call(learner, 'POST', '/tasks/terms', { version: 'tasks-2026-11e' }); await call(learner, 'PUT', '/me/payout', { mpesa: '0712345678' });
-res = await call(learner, 'POST', '/tasks/' + st.find((x) => x.code === 'S-0010').id + '/claim');
+res = await call(learner, 'POST', '/tasks/' + st.find((x) => x.code === 'S-0022').id + '/claim');
 check('without a passport, the learner starts a starter task', ok(res) && res.body.claim_id, res.body);
 const lc = res.body.claim_id;
 const lzip = makeZip([{ path: 'sla.py', data: 'x' }, { path: 'test_sla.py', data: 'y' }, { path: 'answers.txt', data: 'a' }, { path: 'README.md', data: 'z' }]).toString('base64');
@@ -276,7 +276,7 @@ check('the learner sees the acceptance and the automatic feedback', lcl && lcl.s
 res = await call2(admin, 'POST', '/admin/tasks/submissions/' + lsid + '/auto-review');
 check('work already decided is not reviewed twice', res.status === 404, res.body);
 res = await call2(admin, 'GET', '/admin/tasks');
-check('the automatic decision is listed for Cupel with the learner and the task', ok(res) && res.body.auto_reviews.some((x) => x.submission_id === lsid && x.decision === 'accepted' && x.task.code === 'S-0010'), res.body.auto_reviews && res.body.auto_reviews[0]);
+check('the automatic decision is listed for Cupel with the learner and the task', ok(res) && res.body.auto_reviews.some((x) => x.submission_id === lsid && x.decision === 'accepted' && x.task.code === 'S-0022'), res.body.auto_reviews && res.body.auto_reviews[0]);
 
 // ===== 2.4.3: paid calibration work reviewed automatically (client work stays with Cupel) =====
 res = await call(admin, 'POST', '/admin/tasks', { kind: 'practice', domain_id: 'software-engineering', title: 'Clamp a number into a range', summary: 'Write clamp(x, lo, hi) with tests.',
@@ -438,7 +438,7 @@ check('2.5.2: and the AI is off for that work again', ok(res) && res.body.ai_sta
 
 // ===== 2.5.3: the queue retries a failed reading; a first reading that would send work back is checked by the strong model =====
 res = await call4(learner2, 'GET', '/tasks');
-const s13 = res.body.tasks.find((x) => x.code === 'S-0013');
+const s13 = res.body.tasks.find((x) => x.code === 'S-0023');
 res = await call4(learner2, 'POST', '/tasks/' + s13.id + '/claim');
 const c13 = res.body.claim_id;
 const z13 = makeZip([{ path: 'reconcile.py', data: 'x' }, { path: 'test_reconcile.py', data: 'y' }, { path: 'answers.txt', data: 'a' }, { path: 'README.md', data: 'z' }]).toString('base64');

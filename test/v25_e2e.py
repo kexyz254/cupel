@@ -43,29 +43,29 @@ try:
         own = person(); signup(own, 'Peter Owner', 'admin@cupel.test')
         go(own, '#admin/tasks')
         main = own.inner_text('#main')
-        s10 = own.locator('.slip:has(h3:has-text("S-0010"))').first
+        s10 = own.locator('.slip:has(h3:has-text("S-0022"))').first
         check('each current task shows that it has a hidden solution, and can be tested against AI',
               'Hidden solution: yes' in s10.inner_text() and s10.locator('button[data-act="aiTest"]').count() == 1 and s10.locator('button[data-act="loadSolution"]').count() == 1, s10.inner_text()[:300])
         check('the solution text itself is not on the page until the owner opens it', 'Common wrong answers' not in main and 'Reference implementation' not in main)
-        check('the prototypes are grouped as retired, without Reopen', own.locator('summary:has-text("Retired prototype tasks (19)")').count() == 1 and
-              own.locator('details:has(summary:has-text("Retired prototype tasks")) button[data-status="open"]').count() == 0)
+        check('the prototypes are grouped as retired, without Reopen', own.locator('summary:has-text("Retired tasks (25)")').count() == 1 and
+              own.locator('details:has(summary:has-text("Retired tasks")) button[data-status="open"]').count() == 0)
         c1 = own.locator('.slip:has(h3:has-text("C-0001"))').first
         check('since 2.6.2 the paid calibration drafts pay by level: $150.00 for three Advanced hours at $50', '$150.00' in c1.inner_text() and 'Draft' in c1.inner_text(), c1.inner_text()[:200])
         s10.locator('button[data-act="loadSolution"]').click()
         own.wait_for_selector('#main form[data-form="saveSolution"] textarea[name="solution"]')
         sol = own.input_value('form[data-form="saveSolution"] textarea[name="solution"]')
-        check('the owner opens the hidden solution with its exact answers', sol.startswith('HIDDEN SOLUTION, S-0010') and '2026-12-14T08:30:00+03:00' in sol and '2027-01-07T17:00:00+03:00' in own.input_value('form[data-form="saveSolution"] textarea[name="keys"]'))
+        check('the owner opens the hidden solution with its exact answers', sol.startswith('HIDDEN SOLUTION, S-0022') and '2026-08-17T09:30:00+05:30' in sol and '2027-01-07T18:00:00+05:30' in own.input_value('form[data-form="saveSolution"] textarea[name="keys"]'))
         own.screenshot(path=str(OUT / 'v25_hidden_solution.png'), full_page=False)
         own.fill('form[data-form="saveSolution"] textarea[name="solution"]', sol + '\nOwner note: accept a README with either pytest or python -m pytest.')
         own.click('form[data-form="saveSolution"] button[type="submit"]'); toast(own, 'Hidden solution saved')
-        check('the owner edits and saves it', 'Owner note: accept a README' in psql("select solution from app.task_solutions s join app.paid_tasks t on t.id = s.task_id where t.code = 'S-0010'"))
-        s10 = own.locator('.slip:has(h3:has-text("S-0010"))').first
+        check('the owner edits and saves it', 'Owner note: accept a README' in psql("select solution from app.task_solutions s join app.paid_tasks t on t.id = s.task_id where t.code = 'S-0022'"))
+        s10 = own.locator('.slip:has(h3:has-text("S-0022"))').first
         s10.locator('button[data-act="aiTest"]').click(); toast(own, 'Test with AI started')
         for _ in range(40):
-            if psql("select count(*) from app.task_ai_tests x join app.paid_tasks t on t.id = x.task_id where t.code = 'S-0010' and x.status = 'done'") == '1': break
+            if psql("select count(*) from app.task_ai_tests x join app.paid_tasks t on t.id = x.task_id where t.code = 'S-0022' and x.status = 'done'") == '1': break
             time.sleep(0.25)
         go(own, '#admin/tasks')
-        s10 = own.locator('.slip:has(h3:has-text("S-0010"))').first
+        s10 = own.locator('.slip:has(h3:has-text("S-0022"))').first
         check('the test runs in the background and the board shows the result', 'AI tests: 0 of 1 solved by AI' in s10.inner_text() and 'AI failed: its work was sent back' in s10.inner_text(), s10.inner_text()[-400:])
         s10.locator('button[data-act="loadSolution"]').click(); own.wait_for_selector('#main form[data-form="saveSolution"]')
         det = own.locator('details:has(summary:has-text("What the AI handed in (4 files)"))')
@@ -78,7 +78,7 @@ try:
         go(lr, '#tasks')
         txt = lr.inner_text('#main')
         check('a learner sees the twelve hard starter tasks (nine from 2.5, three frontier), none of the prototypes', lr.locator('.taskcard.starter').count() == 12 and 'Business-hours SLA deadlines' in txt and 'Parse durations like 1h30m' not in txt)
-        lr.locator('.taskcard.starter:has-text("S-0010") summary:has-text("Read the full task")').first.click()
+        lr.locator('.taskcard.starter:has-text("S-0022") summary:has-text("Read the full task")').first.click()
         txt = lr.inner_text('#main')
         check('the full task is there, but never the hidden solution or its answers', 'Challenge inputs' in txt and 'HIDDEN SOLUTION' not in txt and '2026-12-14T08:30:00+03:00' not in txt and 'Owner note' not in txt)
         lr.screenshot(path=str(OUT / 'v25_learner_pool.png'), full_page=False)

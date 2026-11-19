@@ -74,7 +74,7 @@ try:
         own.screenshot(path=str(OUT / 'v22_admin_preview.png'), full_page=True)
         mine.locator('button[data-act="taskStatus"][data-status="open"]').click(); own.wait_for_selector('text=Task published'); settle(own)
         check('the owner publishes it', own.locator('.slip:has-text("Total the payments in a CSV") .stamp:has-text("Open")').count() == 1)
-        check('the four hard calibration drafts are waiting for the owner, unpublished, and the prototypes are retired out of the way', own.locator('.slip:has-text("C-0004") .stamp:has-text("Draft")').count() == 1 and own.locator('.slip:has-text("Natural sort with Unicode")').count() == 1 and own.locator('summary:has-text("Retired prototype tasks (19)")').count() == 1)
+        check('the four hard calibration drafts are waiting for the owner, unpublished, and the prototypes are retired out of the way', own.locator('.slip:has-text("C-0004") .stamp:has-text("Draft")').count() == 1 and own.locator('.slip:has-text("Natural sort with Unicode")').count() == 1 and own.locator('summary:has-text("Retired tasks (25)")').count() == 1)
         own.screenshot(path=str(OUT / 'v22_admin_tasks.png'), full_page=True)
 
         # ---- someone without a passport ----
