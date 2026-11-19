@@ -333,6 +333,8 @@ function catalogHtml(cat, busy, lead) {
   }).join('');
 }
 // 2.6.2: a getting-started guide for people who have not begun, and role suggestions from what they know best
+// a field name inside a sentence: lower-case the first letter only, so 'Cybersecurity or IT' reads 'cybersecurity or IT' and 'AI or ...' stays
+const inSentence = (s) => /^[A-Z][a-z]/.test(String(s)) ? String(s)[0].toLowerCase() + String(s).slice(1) : String(s);
 const BACKGROUNDS = [
   ['software', 'Software engineering', ['code-tasks', 'security-review', 'eval-items']],
   ['data', 'Data, analytics or statistics', ['data-analysis', 'output-review', 'research-methods']],
@@ -355,7 +357,7 @@ function roleFinderHtml(cat, starters) {
     const ts = row[2].map((c) => (cat.templates || []).find((t) => t.code === c)).filter(Boolean);
     const fields = [...new Set(ts.map((t) => dn[t.domain_id]).filter(Boolean))];
     const free = (starters || []).length ? fields.filter((f) => starters.some((t) => t.domain === f)) : [];
-    picks = '<div class="rolepicks"><p class="muted" style="margin:14px 0 4px">Suggested for ' + esc(row[1].toLowerCase()) + ', best fit first:</p>' +
+    picks = '<div class="rolepicks"><p class="muted" style="margin:14px 0 4px">Suggested for ' + esc(inSentence(row[1])) + ', best fit first:</p>' +
       ts.map((t, i) => '<div class="rolepick"><div><b>' + esc(t.title) + '</b>' + (i === 0 ? ' <span class="stamp ok">Best fit</span>' : '') + '<div class="muted">' + esc(dn[t.domain_id] || '') + ', about ' + hours(t.brief && t.brief.minutes) + '. ' + esc(((t.brief && t.brief.who) || '').split('. ')[0].replace(/\.$/, '')) + '.</div></div>' +
         '<a class="btn sm' + (i === 0 ? ' seal' : '') + '" href="#start/' + encodeURIComponent(t.code) + '">Read more and start</a></div>').join('') +
       (free.length ? '<p class="muted" style="margin:10px 0 0">Prefer to start small? There are free starter tasks in ' + esc(free.join(' and ')) + ': three accepted in a field earn the same passport. <a href="#tasks">See starter tasks</a></p>' : '') +
@@ -386,7 +388,7 @@ function bestFit(cat, bg) {
 }
 function nextStepHtml(cat) {
   const fit = bestFit(cat, store.get('cupel.bg')); if (!fit) return '';
-  return '<div class="nextstep" data-nextstep><p class="eyebrow">Your next step</p><p>For ' + esc(fit.row[1].toLowerCase()) + ', your best fit is <b>' + esc(fit.t.title) + '</b>, about ' + hours(fit.t.brief && fit.t.brief.minutes) + ' of work.</p>' +
+  return '<div class="nextstep" data-nextstep><p class="eyebrow">Your next step</p><p>For ' + esc(inSentence(fit.row[1])) + ', your best fit is <b>' + esc(fit.t.title) + '</b>, about ' + hours(fit.t.brief && fit.t.brief.minutes) + ' of work.</p>' +
     '<div class="actions"><a class="btn seal" href="#start/' + encodeURIComponent(fit.t.code) + '">Start it</a><a class="btn quiet" href="#tasks">Or try a free starter task</a></div></div>';
 }
 function guideHtml(cat, starters) {
@@ -1466,8 +1468,8 @@ const inSeg = (p, seg) => (seg === 'not_started' ? !!p.not_started : seg === 'ap
 function deskFill(text, p, cat) {
   const base = location.origin + '/app'; const fit = p ? bestFit(cat, p.background) : null;
   const first = (p && String(p.full_name || '').trim().split(/\s+/)[0]) || 'there';
-  const field = p && knownBg(p.background) ? BACKGROUNDS.find((b) => b[0] === p.background)[1].toLowerCase() : 'your field';
-  const next = fit ? 'You told us you know ' + fit.row[1].toLowerCase() + ' best, so your best fit is the ' + fit.t.title + ' assessment: about ' + hours(fit.t.brief && fit.t.brief.minutes) + ' of work, with up to 7 days to hand it in, and your result usually arrives within the hour.\n\nStart it here: ' + base + '#start/' + encodeURIComponent(fit.t.code)
+  const field = p && knownBg(p.background) ? inSentence(BACKGROUNDS.find((b) => b[0] === p.background)[1]) : 'your field';
+  const next = fit ? 'You told us you know ' + inSentence(fit.row[1]) + ' best, so your best fit is the ' + fit.t.title + ' assessment: about ' + hours(fit.t.brief && fit.t.brief.minutes) + ' of work, with up to 7 days to hand it in, and your result usually arrives within the hour.\n\nStart it here: ' + base + '#start/' + encodeURIComponent(fit.t.code)
     : 'To get started, pick what you know best and Cupel suggests the assessment that fits you: ' + base + '#overview';
   const me = (S.me && S.me.profile && S.me.profile.full_name) || 'Cupel';
   return String(text).replace(/\{first_name\}/g, first).replace(/\{field\}/g, field).replace(/\{next_step\}/g, next).replace(/\{tasks_link\}/g, base + '#tasks').replace(/\{app_link\}/g, base).replace(/\{my_name\}/g, me);
@@ -1602,6 +1604,7 @@ ADMIN.assessments = async () => {
     const pstat = a.passport_code ? '<form data-form="passportStatus" data-code="' + esc(a.passport_code) + '" class="inline"><label class="fld" style="flex:0 0 160px">Passport status<select name="status">' + opt('active', 'Active') + opt('suspended', 'Suspended') + opt('revoked', 'Revoked') + '</select></label><label class="fld">Reason<input type="text" name="reason" required minlength="10"></label><button class="btn" type="submit" data-confirm="Change this passport\'s status? Clients checking the code see it at once.">Change status</button><p class="err" role="alert" style="flex-basis:100%"></p></form>' : '';
     return '<div class="slip ' + slipCls(a.decision ? a.decision.outcome : a.status) + '" data-asg="' + esc(a.id) + '"><div class="slip-h"><div><h3>' + esc(a.expert_name) + ': ' + esc(a.title) + '</h3><p>Submission ' + short(a.id) + ', assigned ' + fmtDate(a.assigned_at) + (a.submitted_at ? ', submitted ' + fmtDate(a.submitted_at) : '') + '</p></div>' + stamp(a.status) + '</div>' +
       '<p class="muted" style="font-size:14px">' + (a.origin === 'self' ? 'Started by the candidate' : 'Set by an administrator') + (a.preflight_done ? ', preflight confirmed' : ', preflight not yet confirmed') + (a.checks && a.checks.flags ? ', ' + a.checks.flags.length + ' check flag(s)' : '') + (a.hint && a.hint.found !== undefined ? ', key hint ' + a.hint.found + ' of ' + a.hint.of + ' (suggests ' + a.hint.suggested + ')' : '') + '.</p>' +
+      (a.status === 'assigned' && !a.submitted_at ? '<div class="actions"><button type="button" class="btn sm quiet" data-act="removeAssessment" data-id="' + esc(a.id) + '" data-confirm="' + esc('Remove this assessment for ' + a.expert_name + '? ' + (a.started_at ? 'They have started it: their saved draft answers are deleted too. ' : '') + 'This cannot be undone; the audit log keeps a record.') + '">Remove assessment</button></div>' : '') +
       (a.answers ? '<details><summary>Answers</summary>' + Object.entries(a.answers).map(([k, val]) => '<h3 style="margin-top:10px">' + esc(k) + '</h3><div class="answer">' + esc(val) + '</div>').join('') + checksHtml(a.checks, 'Automated checks') + hintHtml(a.hint) + '</details>' : '') +
       (reviews || pickers || ag ? '<section>' + pickers + reviews + agreementHtml(ag) + (a.adjudication ? '<div class="notice">Adjudicated ' + fmtDate(a.adjudication.decided_at) + ': ' + esc(a.adjudication.notes) + '</div>' : '') + adj + decide + '</section>' : '') +
       (a.decision ? '<section><dl class="facts"><div><dt>Decision</dt><dd>' + stamp(a.decision.outcome) + '</dd></div><div><dt>Weighted score</dt><dd class="num">' + Number(a.decision.weighted_score).toFixed(3) + '</dd></div><div><dt>Passport</dt><dd>' + (a.passport_code ? verifyLink(a.passport_code) : 'none') + '</dd></div></dl>' + issue + pstat + '</section>' : '') + gradingPanel(a.id, G) + '</div>';
@@ -1611,6 +1614,7 @@ ADMIN.assessments = async () => {
     (G.ai ? '' : ' <span class="err">The Anthropic key is not set, so nothing is graded automatically.</span>') + ' <button class="btn sm quiet" data-act="assessAuto" data-on="' + (on ? 'false' : 'true') + '" data-confirm="' + (on ? 'Switch automatic grading off? New submissions will wait for reviewers.' : 'Switch automatic grading on? Claude decides new submissions.') + '">' + (on ? 'Switch off' : 'Switch on') + '</button></div>' : '';
   return '<div class="head"><div><h1>Assessments</h1><p>' + (on ? 'Graded and decided by Claude against the rubric and answer key; you audit and can overturn within 14 days.' : 'Two independent reviews, adjudication when they disagree, then a decision and passport.') + ' Each step is checked in the database and written to the audit log.</p></div></div>' + sw + (slips || empty('No assessments assigned yet. Assign one from the People tab.'));
 };
+ACTS.removeAssessment = async (d) => { await api('POST', '/admin/assignments/' + d.id + '/remove'); await after('Assessment removed.'); };
 FORMS.reviewers = async (f, v) => { await api('POST', '/admin/assignments/' + f.dataset.id + '/reviewers', { reviewer_1: v.r1, reviewer_2: v.r2 }); await after('Reviewers assigned.'); };
 FORMS.adjudicate = async (f, v) => { const scores = {}; for (const [k, val] of Object.entries(v)) if (k.startsWith('s:')) scores[k.slice(2)] = Number(val); await api('POST', '/admin/assignments/' + f.dataset.id + '/adjudicate', { scores, notes: v.notes }); await after('Adjudication recorded.'); };
 // 2.5.2: suspend, reinstate or revoke any passport (assessment or starter) from People, with a reason the audit log keeps
