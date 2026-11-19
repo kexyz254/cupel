@@ -51,7 +51,7 @@ try:
         site.screenshot(path=str(OUT / 'v252_ai_policy.png'), full_page=True)
         site.goto(BASE + '/terms/business'); site.wait_for_selector('h1')
         check('the business terms are at the new version and say client work goes to AI only with the business\'s OK',
-              'business-2026-11b' in site.inner_text('main') and 'only if an owner of your business allows AI checks' in site.inner_text('main') and site.locator('main a[href="/ai-policy"]').count() == 1)
+              'business-2026-11c' in site.inner_text('main') and 'only if an owner of your business allows AI checks' in site.inner_text('main') and site.locator('main a[href="/ai-policy"]').count() == 1)
         site.goto(BASE + '/'); site.wait_for_selector('footer')
         check('the home page FAQ says no AI tools and links the policy', site.locator('footer a[href="/ai-policy"]').count() == 1 and site.locator('details:has-text("Can experts use AI tools?") a[href="/ai-policy"]').count() == 1)
 
@@ -89,13 +89,13 @@ try:
         lr = person(); signup(lr, 'Lerato Learner', 'lerato@cupel.test')
         go(lr, '#tasks')
         terms = lr.inner_text('#main')
-        conds = ['Your own work and AI' in terms, '$25 to $70 an hour by level' in terms, '$1 to $20' not in terms, lr.locator('#main a[href="/ai-policy"]').count() >= 1]
+        conds = ['Your work and AI' in terms, '$25 to $70 an hour by level' in terms, '$1 to $20' not in terms, lr.locator('#main a[href="/ai-policy"]').count() >= 1]
         check('the expert terms state the AI rule, the hourly pay and link the policy', all(conds), [conds, terms[max(0, terms.find('$1 to $20') - 300):][:400]])
         lr.click('form[data-form="taskTerms"] input[name="agree"]'); lr.click('form[data-form="taskTerms"] button'); toast(lr, 'Terms accepted')
-        check('the learner accepted the new terms version', psql("select version from app.task_terms where user_id = (select id from app.profiles where email = 'lerato@cupel.test')") == 'tasks-2026-11d')
+        check('the learner accepted the new terms version', psql("select version from app.task_terms where user_id = (select id from app.profiles where email = 'lerato@cupel.test')") == 'tasks-2026-11e')
         lr.locator('.taskcard.starter:has-text("S-0010") button[data-act="claimTask"]').click(); toast(lr, 'Task claimed')
         hf = lr.locator('form[data-form="submitTask"]')
-        check('the hand-in says submitting confirms the AI-use policy, with a link', 'Submitting confirms that you followed the AI-use policy' in hf.inner_text() and hf.locator('a[href="/ai-policy"]').count() == 1
+        check('the hand-in says a starter task is done without AI tools and links the policy', 'Done without AI tools' in hf.inner_text() and hf.locator('a[href="/ai-policy"]').count() == 1
               and 'You confirm that you followed the AI-use policy' in hf.locator('button[value="submit"]').get_attribute('data-confirm'))
         hf.locator('button[data-handin="text"]').click() if hf.locator('button[data-handin="text"]').count() else None
         for t in hf.locator('textarea[name^="tf:"]').all(): t.fill('placeholder work ' + t.get_attribute('name'))

@@ -165,12 +165,13 @@ check('the owner publishes it', ok(res), res.body);
 res = await call(nobody, 'GET', '/tasks');
 const paidOnly = (ok(res) ? res.body.tasks : []).filter((x) => x.kind !== 'starter');
 check('someone without a passport sees the paid pool but cannot claim, and not the instructions', ok(res) && paidOnly.length === 1 && paidOnly[0].eligible === false && !paidOnly[0].instructions, res.body);
+await call(w1, 'PUT', '/me/payout', { paypal: 'w1@cupel.test' });   // 2.8: paid work needs payout details
 res = await call(w1, 'POST', '/tasks/' + taskId + '/claim');
 check('claiming needs the terms first', res.status === 400 && /terms/.test(res.body.error), res.body);
-await call(w1, 'POST', '/tasks/terms', { version: 'tasks-2026-11d' });
+await call(w1, 'POST', '/tasks/terms', { version: 'tasks-2026-11e' });
 res = await call(w1, 'POST', '/tasks/' + taskId + '/claim'); const claimId = res.body.claim_id;
 check('a passport holder claims the task', ok(res) && claimId, res.body);
-await call(w2, 'POST', '/tasks/terms', { version: 'tasks-2026-11d' });
+await call(w2, 'POST', '/tasks/terms', { version: 'tasks-2026-11e' }); await call(w2, 'PUT', '/me/payout', { mpesa: '0712345678' });
 res = await call(w2, 'POST', '/tasks/' + taskId + '/claim');
 check('a second passport holder cannot take the held task', res.status === 400, res.body);
 res = await call(w1, 'GET', '/tasks/files/starter/' + taskId);

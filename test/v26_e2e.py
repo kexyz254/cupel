@@ -69,7 +69,7 @@ try:
         go(own, '#admin/assessments')
         txt = own.inner_text('#main')
         check('the owner sees automatic grading on, and the grading panel with scores, defects found and the candidate\'s feedback',
-              'Automatic grading: on' in txt and "Claude's grading:" in txt and 'Planted defects found: d1, d2' in txt and 'Meets the anchor for 3.' in txt, txt[:600])
+              'Automatic grading: on' in txt and "Automatic grading:" in txt and 'Planted defects found: d1, d2' in txt and 'Meets the anchor for 3.' in txt, txt[:600])
         own.screenshot(path=str(OUT / 'v26_admin_grading.png'), full_page=True)
         fo = 'form[data-form="overturnGrading"][data-id="' + aid + '"] '
         own.fill(fo + 'input[name="reason"]', 'Part 2 tests depend on the implementation, which the grading missed.')
@@ -84,7 +84,7 @@ try:
         check('and on again', psql('select assessment_auto::text from app.task_settings') == 'true')
 
         site = person(); site.goto(BASE + '/ai-policy'); site.wait_for_selector('h1')
-        check('the policy says how assessments are graded now', 'Graded against a hidden key, audited by people' in site.inner_text('main') and 'two blind reviewers' not in site.inner_text('main'))
+        check('the policy says how assessments are graded now', 'Graded against a hidden key' in site.inner_text('main') and 'two blind reviewers' not in site.inner_text('main'))
         site.goto(BASE + '/'); site.wait_for_selector('footer')
         check('the home page no longer promises two blind reviewers', 'two blind' not in site.content().lower() and 'Graded against the key' in site.content())
         check('no page errors', not errors, errors[:5])

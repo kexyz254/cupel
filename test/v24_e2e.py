@@ -124,6 +124,7 @@ try:
         lr.fill(f + 'textarea[name="tf:README.md"]', 'The parser is finished and tested.\n')
         lr.click(f + 'button[value="check"]'); lr.wait_for_selector(f + '[data-submit]:not([disabled])', timeout=20000)
         lr.click(f + 'button[value="submit"]'); toast(lr, 'Submitted and reviewed: accepted, score 4 of 5')
+        psql("insert into app.payout_details (user_id, mpesa, preferred) select id, '0712345678', 'mpesa' from app.profiles where email = 'lerato@cupel.test'")   # 2.8
         go(lr, '#tasks')
         code = psql("select public_code from app.passports p join app.profiles pr on pr.id = p.expert_id where pr.email = 'lerato@cupel.test'")
         check('three accepted starter tasks earn a passport, shown in the progress', code.startswith('CP-') and lr.locator('.sprog:has-text("Passport")').count() == 1 and code in lr.inner_text('.sprog:has-text("Software Engineering")'))
