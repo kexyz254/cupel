@@ -16,8 +16,8 @@ end $$;
 reset role;
 
 do $$ begin
-  if (select terms_version from app.task_settings where id) <> 'tasks-2026-11d' then raise exception 'FAIL: expert terms at tasks-2026-11d'; end if;
-  if (select business_terms_version from app.task_settings where id) <> 'business-2026-11b' then raise exception 'FAIL: business terms at business-2026-11b'; end if;
+  if (select terms_version from app.task_settings where id) <> 'tasks-2026-11e' then raise exception 'FAIL: expert terms at tasks-2026-11e'; end if;
+  if (select business_terms_version from app.task_settings where id) <> 'business-2026-11c' then raise exception 'FAIL: business terms at business-2026-11c'; end if;
   raise notice 'PASS: the expert and business terms moved to new versions';
 end $$;
 

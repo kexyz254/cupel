@@ -1,7 +1,7 @@
 -- Cupel 2.6.2 database tests: expert pay of $25 to $70 an hour. A task's rate defaults to its level and can be set within $25 to
 -- $70; pay is the rate times the estimated hours, to the dollar; rates outside the range are refused; starter tasks stay free;
 -- client work already open keeps its quoted pay; a client draft from a work order is priced at the Standard rate; the rate travels
--- with the task; the task terms moved to tasks-2026-11d. Runs after 2.6.1 (its Lead is the administrator here).
+-- with the task; the task terms moved to tasks-2026-11e. Runs after 2.6.1 (its Lead is the administrator here).
 \set ON_ERROR_STOP 1
 \set QUIET 1
 create or replace function pg_temp.as_user(u text) returns void language plpgsql as $$
@@ -36,7 +36,7 @@ do $$ declare a uuid; b uuid; c uuid; d uuid; begin
   if pg_temp.v(format('select rate_cents || ''/'' || pay_cents from app.paid_tasks where id = %L', a)) <> '7000/10500' then raise exception 'FAIL: an edit re-prices a draft'; end if;
   if pg_temp.v(format('select app.task_json(t, false) ->> ''rate_cents'' from app.paid_tasks t where id = %L', a)) <> '7000' then raise exception 'FAIL: the rate travels with the task'; end if;
   if (app.task_public_stats() ->> 'min_rate_cents') <> '2500' or (app.task_public_stats() ->> 'max_rate_cents') <> '7000' then raise exception 'FAIL: public rates'; end if;
-  if pg_temp.v('select terms_version from app.task_settings') <> 'tasks-2026-11d' then raise exception 'FAIL: task terms version'; end if;
+  if pg_temp.v('select terms_version from app.task_settings') <> 'tasks-2026-11e' then raise exception 'FAIL: task terms version'; end if;
   raise notice 'PASS: the rate defaults to the level or is set within $25 to $70; pay is the rate times the hours, to the dollar; starters stay free';
 end $$;
 
