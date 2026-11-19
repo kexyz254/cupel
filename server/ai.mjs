@@ -388,6 +388,22 @@ export function makeAi({ apiKey, baseUrl, model, testModel, fetchImpl = (...a) =
   const base = String(baseUrl || 'https://api.anthropic.com').replace(/\/+$/, '');
   const useModel = model || 'claude-haiku-5-5';
   const useTestModel = testModel || 'claude-opus-5-5';
+  // Some models refuse a forced tool choice ({type: 'tool'}) with a 400 that names tool_choice (for example when they always think first).
+  // Then the same request goes again with tool_choice auto: the prompts all say to answer by calling the tool, and a reply without the tool
+  // call is still read from JSON in the text. The model is remembered, so later calls skip the refused attempt.
+  const autoOnly = new Set();
+  async function toolCall(body, what, timeout) {
+    const wanted = body.tool_choice;
+    const send = (b) => call({ fetchImpl, base, apiKey, timeoutMs: timeout, what, body: b });
+    if (wanted && wanted.type === 'tool' && autoOnly.has(body.model)) return send({ ...body, tool_choice: { type: 'auto' } });
+    try { return await send(body); } catch (e) {
+      if (wanted && wanted.type === 'tool' && / 400 /.test(String(e.message)) && /tool_choice/.test(String(e.message))) {
+        autoOnly.add(body.model);
+        return send({ ...body, tool_choice: { type: 'auto' } });
+      }
+      throw e;
+    }
+  }
   return {
     configured: Boolean(apiKey),
     model: useModel,
@@ -401,7 +417,7 @@ export function makeAi({ apiKey, baseUrl, model, testModel, fetchImpl = (...a) =
         messages: [{ role: 'user', content: buildPrompt({ ...input, second: strong }) }] };
       let err = null;
       for (let attempt = 0; attempt < 2; attempt++) {
-        const j = await call({ fetchImpl, base, apiKey, timeoutMs: strong ? strongTimeoutMs : timeoutMs, what: 'the first look', body });
+        const j = await toolCall(body, 'the first look', strong ? strongTimeoutMs : timeoutMs);
         try {
           const tu = (Array.isArray(j.content) ? j.content : []).find((c) => c && c.type === 'tool_use' && c.name === READING_TOOL.name);
           const raw = tu && tu.input && typeof tu.input === 'object' && Object.keys(tu.input).length ? tu.input : readingObject(textOf(j), j.stop_reason);
@@ -418,7 +434,7 @@ export function makeAi({ apiKey, baseUrl, model, testModel, fetchImpl = (...a) =
         messages: [{ role: 'user', content: gradingPrompt({ template, key, answers, second }) }] };
       let err = null;
       for (let attempt = 0; attempt < 2; attempt++) {
-        const j = await call({ fetchImpl, base, apiKey, timeoutMs: strongTimeoutMs, what: 'the grading', body });
+        const j = await toolCall(body, 'the grading', strongTimeoutMs);
         try {
           const tu = (Array.isArray(j.content) ? j.content : []).find((c) => c && c.type === 'tool_use' && c.name === GRADING_TOOL.name);
           const raw = tu && tu.input && typeof tu.input === 'object' && Object.keys(tu.input).length ? tu.input : readingObject(textOf(j), j.stop_reason);
@@ -438,7 +454,7 @@ export function makeAi({ apiKey, baseUrl, model, testModel, fetchImpl = (...a) =
         messages: [{ role: 'user', content: checkPrompt(input) }] };
       let err = null;
       for (let attempt = 0; attempt < 2; attempt++) {
-        const j = await call({ fetchImpl, base, apiKey, timeoutMs: strongTimeoutMs, what: 'the task check', body });
+        const j = await toolCall(body, 'the task check', strongTimeoutMs);
         try {
           const tu = (Array.isArray(j.content) ? j.content : []).find((c) => c && c.type === 'tool_use' && c.name === CHECK_TOOL.name);
           const raw = tu && tu.input && typeof tu.input === 'object' && Object.keys(tu.input).length ? tu.input : readingObject(textOf(j), j.stop_reason);
