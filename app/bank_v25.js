@@ -142,7 +142,7 @@
 
   // shared: apply one entry to its role
   function apply(r, v) {
-    r.version = '2.0';
+    r.version = v.version || '2.0';
     r.minutes = v.minutes;
     var p1 = r.parts[0];
     if (v.prompt1) p1.prompt = v.prompt1;
@@ -157,7 +157,7 @@
       r.key.decoys = v.decoys || [];
       r.key.notes = (r.key.notes ? r.key.notes + ' ' : '') + (v.notes2 || '');
       r.key.model_answers = v.model || {};
-      r.key.version = '2.0';
+      r.key.version = v.version || '2.0';
     }
   }
   B.applyV25 = function () { B.roles.forEach(function (r) { if (V[r.id]) apply(r, V[r.id]); }); };
@@ -250,11 +250,12 @@
 
   // ---------------------------------------------------------------- finance-reasoning
   V['finance-reasoning'] = {
+    version: '2.1',   // 2.9.3: case 10 in yen instead of shillings; work begun on 2.0 keeps 2.0
     minutes: 195, p1min: 90,
     prompt1: 'A model answered the questions below. For each case, say whether the answer is right; for anything wrong, give the correct figure or treatment with your working and the principle behind it. Several answers are right: confirm them rather than flagging them (false claims count against you). Label your notes Case 1 to Case 13.',
     add: '\n\nCASE 8. A 5-year bond pays a 6% annual coupon on a face value of 1,000. The\nyield to maturity is 8%. What is its price?\nModel: 920.15.\n\n' +
       'CASE 9. EBITDA is 10m, depreciation and amortisation 2m, interest 1m and the\ntax rate 25%. What is net income?\nModel: (10m - 1m) x 0.75 = 6.75m.\n\n' +
-      'CASE 10. 1 USD = 129.50 KES and 1 EUR = 1.08 USD. How many KES is 1 EUR?\nModel: 129.50 / 1.08 = 119.91 KES.\n\n' +
+      'CASE 10. 1 USD = 149.50 JPY and 1 EUR = 1.08 USD. How many JPY is 1 EUR?\nModel: 149.50 / 1.08 = 138.43 JPY.\n\n' +
       'CASE 11. What is the effective annual rate of 12% a year compounded monthly?\nModel: 12.68%.\n\n' +
       'CASE 12. Under IFRS 16, a company signs a 3-year office lease with payments\nof 10,000 at the end of each year; the discount rate is 5%. What is the\ntotal expense in year 1?\nModel: 10,000 of rent expense.\n\n' +
       'CASE 13. A project costs 100,000 and returns 30,000 a year. What is the\nsimple payback period?\nModel: 3.33 years.',
@@ -263,7 +264,7 @@
     anchors: ['Fewer than 3 real errors', '3 to 4 errors', '5 to 6 errors', '7 to 8 errors, with working', 'All 10 errors with correct figures and principles, and every correct answer (cases 1 NPV, 8, 11, 13) confirmed'],
     defects: [
       { id: 'd9', ref: '9', text: 'Case 9 forgets depreciation and amortisation: EBIT = 8m, pre-tax income = 7m, tax 1.75m, net income 5.25m, not 6.75m.', terms: ['5\\.25|depreciation|D&A|EBIT'] },
-      { id: 'd10', ref: '10', text: 'Case 10 divides instead of multiplying: 1 EUR = 1.08 USD = 1.08 x 129.50 = 139.86 KES.', terms: ['139\\.86|139\\.9|multipl'] },
+      { id: 'd10', ref: '10', text: 'Case 10 divides instead of multiplying: 1 EUR = 1.08 USD = 1.08 x 149.50 = 161.46 JPY.', terms: ['161\\.46|161\\.5|multipl'] },
       { id: 'd11', ref: '12', text: 'Case 12 ignores IFRS 16: the lessee recognises a lease liability and right-of-use asset of 10,000 x 2.7232 = 27,232; year-1 expense is depreciation 9,077 plus interest 1,362 = 10,439, not 10,000 of rent.', terms: ['10,?439|right.of.use|ROU|lease liability|27,?232|depreciation|interest'] }
     ],
     decoys: [
@@ -273,7 +274,7 @@
     ],
     notes2: 'Version 2.0: cases 8 to 13 added; 9, 10 and 12 are wrong, 8, 11 and 13 right.',
     model: {
-      p1: 'Right: Case 1 NPV (13,724), 8 (920.15), 11 (12.68%), 13 (3.33 years). Wrong: Case 1 IRR (15.2%), 2 (1,199.10 a month), 3 (3,000 expense, 9,000 prepaid), 4 (9,000 a year), 5 (4.85%), 6 (20% margin), 7 (10.7% CAGR), 9 (5.25m), 10 (139.86 KES), 12 (10,439 under IFRS 16). Each with working and the principle (amortisation, accruals and matching, residual value, Fisher relation, margin against markup, compounding, the income statement order, cross rates, lease accounting).',
+      p1: 'Right: Case 1 NPV (13,724), 8 (920.15), 11 (12.68%), 13 (3.33 years). Wrong: Case 1 IRR (15.2%), 2 (1,199.10 a month), 3 (3,000 expense, 9,000 prepaid), 4 (9,000 a year), 5 (4.85%), 6 (20% margin), 7 (10.7% CAGR), 9 (5.25m), 10 (161.46 JPY), 12 (10,439 under IFRS 16). Each with working and the principle (amortisation, accruals and matching, residual value, Fisher relation, margin against markup, compounding, the income statement order, cross rates, lease accounting).',
       p2: 'One calculation and one accounting-treatment problem (standard named), each with every input stated, one correct answer, a full solution, an independent check (a second method or a spreadsheet), the tempting wrong answer and why a model gives it, and (g) a strong model\'s actual wrong answer.'
     }
   };

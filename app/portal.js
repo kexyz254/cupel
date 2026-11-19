@@ -1252,7 +1252,7 @@ ADMIN.tasks = async () => {
       solutionLine(t, xt(t), b) + '<div class="actions">' + actions(t) + '</div></div>';
   const current = b.tasks.filter((t) => !xt(t).retired); const retired = b.tasks.filter((t) => xt(t).retired);
   const list = '<h2>Tasks</h2>' + (current.length ? current.map(taskSlip).join('') : empty('No tasks yet. Write the first one below.')) +
-    (retired.length ? '<details><summary>Retired prototype tasks (' + retired.length + '): no one new can take them; work already started can finish</summary>' + retired.map(taskSlip).join('') + '</details>' : '') +
+    (retired.length ? '<details><summary>Retired tasks (' + retired.length + '): prototypes and tasks replaced by global versions; no one new can take them; work already started can finish</summary>' + retired.map(taskSlip).join('') + '</details>' : '') +
     '<details' + (b.tasks.length ? '' : ' open') + '><summary>Write a new task</summary><div class="slip st-info">' + taskForm(null, doms, projects) + '</div></details>';
   return '<div class="head"><div><h1>Expert work</h1><p>Write every task the way a benchmark task is written, as calibration work from the monthly budget or as part of a client project you hand to passport holders. Workers run the full check before submitting; you review every submission yourself, with no reviewer limit. Accepted work is owed to the worker and counts on their passport. Starter and paid calibration work is reviewed automatically when the reading is sure (highly confident, for paid work); client work and anything unsure waits for you.</p></div></div>' + budget + reviews + autoReviewsHtml(b) + payouts + list;
 };
