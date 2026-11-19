@@ -14,6 +14,8 @@ import { CHECK_EXAMPLES } from './check-examples.mjs';
 const J = (x) => JSON.stringify(x);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BODY = 200_000;
+// 2.7.1: the eleven areas the sign-up form and the role finder offer (app/portal.js BACKGROUNDS, profiles_background_check)
+export const BACKGROUND_KEYS = ['software', 'data', 'finance', 'law', 'health', 'science', 'teaching', 'security', 'research', 'ai', 'general'];
 
 export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; this.expose = true; }
@@ -123,7 +125,7 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
 
   // ===== signed-in: everyone =====
   route('GET', '/me', 'user', (ctx) => asUser(ctx, (tx) => tx.value(`select json_build_object(
-    'profile', (select json_build_object('id', id, 'full_name', full_name, 'email', email, 'created_at', created_at) from app.profiles where id = app.uid()),
+    'profile', (select json_build_object('id', id, 'full_name', full_name, 'email', email, 'created_at', created_at, 'background', background) from app.profiles where id = app.uid()),
     'roles', (select coalesce(json_agg(role order by role), '[]') from app.platform_roles where user_id = app.uid()),
     'expert', (select row_to_json(e) from (select headline, links, hours_per_week, status, updated_at from app.expert_profiles where user_id = app.uid()) e),
     'orgs', (select coalesce(json_agg(json_build_object('id', o.id, 'name', o.name, 'role', m.role) order by o.name), '[]')
@@ -140,8 +142,14 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
   )`)));
 
   route('PATCH', '/me', 'user', async (ctx) => {
-    const name = v.str(ctx.body.full_name, 'full_name', 1, 200);
-    await asUser(ctx, (tx) => tx.rows('update app.profiles set full_name = $1::text where id = app.uid()', [name]));
+    const b = ctx.body; const hasName = b.full_name !== undefined; const hasBg = b.background !== undefined;
+    if (!hasName && !hasBg) throw bad('nothing to change');
+    const name = hasName ? v.str(b.full_name, 'full_name', 1, 200) : null;
+    const bg = hasBg && b.background !== null ? v.oneOf(b.background, 'background', BACKGROUND_KEYS) : null;   // 2.7.1: what they know best
+    await asUser(ctx, async (tx) => {
+      if (hasName) await tx.rows('update app.profiles set full_name = $1::text where id = app.uid()', [name]);
+      if (hasBg) await tx.rows('update app.profiles set background = $1::text where id = app.uid()', [bg]);
+    });
     return { ok: true };
   });
 
@@ -290,13 +298,15 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
         'agents_pending', (select count(*)::int from app.agents where status in ('registered', 'assessment_pending', 'under_evaluation')),
         'task_reviews', (app.task_queue_counts() ->> 'reviews')::int,
         'task_payouts', (app.task_queue_counts() ->> 'payouts')::int,
+        'not_started', (select count(*)::int from app.profiles p where app.not_started(p.id)),
         'work', app.work_queue_counts()))`);
   }));
 
   route('GET', '/admin/people', 'user', (ctx) => asUser(ctx, async (tx) => {
     await requireAdmin(tx);
     return tx.value(`select coalesce(json_agg(x order by x.created_at desc), '[]') from (
-      select p.id, p.full_name, p.email, p.created_at,
+      select p.id, p.full_name, p.email, p.created_at, p.background, app.not_started(p.id) as not_started,
+        (select max(l.at) from app.email_log l where l.user_id = p.id) as last_emailed_at,
         (select coalesce(json_agg(role order by role), '[]') from app.platform_roles r where r.user_id = p.id) as roles,
         e.status as expert_status, e.headline, e.links, e.hours_per_week,
         (select coalesce(json_agg(json_build_object('code', pp.public_code, 'level', pp.level, 'status', pp.status, 'domain_id', pp.domain_id, 'expires_at', pp.expires_at)), '[]')
@@ -304,6 +314,17 @@ export function createApi({ db, paypal, ai = null, config = {}, log = console })
         (select coalesce(json_agg(json_build_object('id', o.id, 'name', o.name, 'role', m.role)), '[]') from app.org_members m join app.organizations o on o.id = m.org_id where m.user_id = p.id) as orgs
       from app.profiles p left join app.expert_profiles e on e.user_id = p.id order by p.created_at desc limit 500) x`);
   }));
+
+  // 2.7.1 email desk: record who the administrator emailed from their own mail (nothing is sent from Cupel)
+  route('POST', '/admin/emails/log', 'user', async (ctx) => {
+    const b = ctx.body;
+    if (!Array.isArray(b.user_ids) || !b.user_ids.length || b.user_ids.length > 500) throw bad('choose between 1 and 500 people');
+    const ids = b.user_ids.map((x) => v.uuid(x, 'user_ids'));
+    const subject = v.str(b.subject, 'subject', 1, 300);
+    const template = v.oneOf(b.template || 'custom', 'template', ['next_step', 'paid_tasks', 'custom']);
+    const n = await asUser(ctx, (tx) => tx.value('select app.log_emails($1::uuid[], $2::text, $3::text)', [ids, subject, template]));
+    return { recorded: n };
+  });
 
   route('POST', '/admin/roles', 'user', async (ctx) => {
     const user = v.uuid(ctx.body.user_id, 'user_id');
