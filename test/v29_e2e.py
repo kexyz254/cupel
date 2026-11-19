@@ -105,7 +105,7 @@ try:
         signup(ad, 'Peter Owner', 'admin@cupel.test')
         go(ad, '#admin/frontier')
         t = ad.inner_text('#main')
-        check('Admin -> Frontier tasks shows the task with the author, Cupel\'s notes and the cost', 'FT-0001: Exact ledger sums' in t and 'wanjiku@cupel.test' in t and 'stand-in notes for Cupel' in t and '$0.50' in t, t[:500])
+        check('Admin -> Frontier tasks shows the task with the author, Cupel\'s notes and the cost', 'FT-0001: Exact ledger sums' in t and 'wanjiku@cupel.test' in t and 'stand-in notes for Cupel' in t and '$0.52' in t, t[t.find('FT-0001'):][:500])   # 2.9.2: Claude 50 cents + DeepSeek 2
         fm = 'form[data-form="fTrials"] '
         ad.fill(fm + 'input[name=agent]', 'terminus-2'); ad.fill(fm + 'input[name=fail]', '3'); ad.fill(fm + 'input[name=cost]', '45'); ad.fill(fm + 'input[name=minutes]', '240')
         ad.click(fm + 'button.btn'); settle(ad)
