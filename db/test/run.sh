@@ -22,3 +22,4 @@ $PSQL -d cupel_test -f db/test/run_v253_tests.sql 2>&1 | grep -E "PASS|FAIL|ERRO
 $PSQL -d cupel_test -f db/test/run_v26_tests.sql 2>&1 | grep -E "PASS|FAIL|ERROR|ALL 2.6" | sed -e "s/^psql:[^ ]* NOTICE:  //"
 $PSQL -d cupel_test -f db/test/run_v261_tests.sql 2>&1 | grep -E "PASS|FAIL|ERROR|ALL 2.6.1" | sed -e "s/^psql:[^ ]* NOTICE:  //"
 $PSQL -d cupel_test -f db/test/run_v262_tests.sql 2>&1 | grep -E "PASS|FAIL|ERROR|ALL 2.6.2" | sed -e "s/^psql:[^ ]* NOTICE:  //"
+$PSQL -d cupel_test -f db/test/run_v27_tests.sql 2>&1 | grep -E "PASS|FAIL|ERROR|ALL 2.7" | sed -e "s/^psql:[^ ]* NOTICE:  //"
