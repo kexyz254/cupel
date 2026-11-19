@@ -180,6 +180,7 @@ async function renderNow() {
   if (!S.me) {
     main('<div class="wrap loading">Loading your account</div>');
     try { S.me = await api('GET', '/me'); } catch (e) { if (!S.session) return renderNow(); renderWho(); return main(errBox(e)); }
+    syncBackground(S.me);
   }
   renderWho();
   const ts = tabsFor(S.me); const [tab0, sub] = parseHash(); const tab = tab0 === 'business' ? 'client' : tab0;
@@ -207,7 +208,9 @@ function renderAuth() {
     const up = m === 'signup';
     card = '<div class="seg" role="group" aria-label="Account"><button type="button" data-act="authmode" data-mode="signin" aria-pressed="' + !up + '">Sign in</button><button type="button" data-act="authmode" data-mode="signup" aria-pressed="' + up + '">Create account</button></div>' +
       '<form data-form="' + (up ? 'signup' : 'signin') + '">' +
-      (up ? '<label class="fld">Full name<input type="text" name="name" autocomplete="name" required maxlength="200"></label>' : '') +
+      (up ? '<label class="fld">Full name<input type="text" name="name" autocomplete="name" required maxlength="200"></label>' +
+        '<label class="fld">What do you know best?<select name="bg"><option value="">Not sure yet</option>' + BACKGROUNDS.map(([k, label]) => '<option value="' + k + '">' + esc(label) + '</option>').join('') + '</select>' +
+        '<small>Cupel suggests the role that fits you. You can change it later.</small></label>' : '') +
       '<label class="fld">Email<input type="email" name="email" autocomplete="email" required></label>' +
       '<label class="fld">Password<input type="password" name="password" autocomplete="' + (up ? 'new-password' : 'current-password') + '" ' + (up ? 'minlength="10" ' : '') + 'required>' + (up ? '<small>At least 10 characters.</small>' : '') + '</label>' +
       '<p class="err" role="alert"></p><button class="btn seal" type="submit">' + (up ? 'Create account' : 'Sign in') + '</button></form>' +
@@ -229,7 +232,9 @@ FORMS.signin = async (f, v) => {
   S.authMode = 'signin'; await render();
 };
 FORMS.signup = async (f, v) => {
-  const r = await idp('POST', '/signup', { email: v.email.trim(), password: v.password, data: { full_name: v.name.trim() } });
+  const bg = BACKGROUNDS.some((b) => b[0] === v.bg) ? v.bg : '';   // 2.7.1: kept here and in the account, so any device opens on it
+  if (bg) store.set('cupel.bg', bg);
+  const r = await idp('POST', '/signup', { email: v.email.trim(), password: v.password, data: bg ? { full_name: v.name.trim(), background: bg } : { full_name: v.name.trim() } });
   if (r.access_token) { setSession(r); return render(); }
   S.authMode = 'checkemail'; S.notice = 'We sent a confirmation link to ' + v.email.trim() + '. Open it to finish creating your account.'; renderAuth();
 };
@@ -287,6 +292,7 @@ VIEWS.overview = async () => {
       [q.needs_passport, 'pass(es) without a passport', '#admin/assessments'], [q.projects_requested, 'project request(s) to quote', '#admin/clients'], [q.deliverables_waiting, 'deliverable(s) waiting on clients', '#admin/clients'],
       [q.unmatched_payments, 'payment(s) to match to invoices', '#admin/payments'], [q.agents_pending, 'agent(s) in evaluation', '#agents'],
       [q.task_reviews, 'expert work submission(s) to review', '#admin/tasks'], [q.task_payouts, 'task payout(s) to send', '#admin/tasks'],
+      [q.not_started, 'new sign-up(s) not started yet: send a nudge', '#admin/email'],
       [(q.work || {}).to_review, 'business request(s) to review', '#admin/work'], [(q.work || {}).revisions, 'revision request(s)', '#admin/work'], [(q.work || {}).appeals, 'appeal(s) to decide', '#admin/work'],
       [(q.work || {}).reminders, 'auto-accept reminder(s) to send', '#admin/work'], [(q.work || {}).payments_reported, 'business payment(s) reported', '#admin/payments'], [(q.work || {}).refunds_owed, 'refund(s) owed to businesses', '#admin/work']];
     items.filter((i) => i[0] > 0).forEach((i) => todo.push(['wait', i[0] + ' ' + i[1], '', i[2], 'Open']));
@@ -357,9 +363,35 @@ function roleFinderHtml(cat, starters) {
   }
   return '<div class="finder" data-finder><h3>Find your role</h3><p class="muted" style="margin:2px 0 10px">What do you know best? Pick one and Cupel suggests the assessments that fit. Nothing is recorded until you start one.</p><div class="bgchips">' + chips + '</div>' + picks + '</div>';
 }
+// 2.7.1: what someone knows best lives in their account (chosen at sign-up or in the role finder); this device keeps a copy
+const knownBg = (k) => BACKGROUNDS.some((b) => b[0] === k);
+function tokenMeta() {
+  try {
+    const part = String((S.session && S.session.access_token) || '').split('.')[1]; if (!part) return {};
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/'); const pad = b64 + '==='.slice((b64.length + 3) % 4);
+    return JSON.parse(decodeURIComponent(Array.prototype.map.call(atob(pad), (ch) => '%' + ('00' + ch.charCodeAt(0).toString(16)).slice(-2)).join(''))).user_metadata || {};
+  } catch (e) { return {}; }
+}
+function syncBackground(me) {
+  if (!me || !me.profile) return;
+  if (me.profile.background) { store.set('cupel.bg', me.profile.background); return; }
+  const local = store.get('cupel.bg'); const meta = tokenMeta().background;
+  const bg = knownBg(local) ? local : knownBg(meta) ? meta : null; if (!bg) return;
+  store.set('cupel.bg', bg); me.profile.background = bg;
+  api('PATCH', '/me', { background: bg }).catch(() => { me.profile.background = null; /* kept on this device; saved next time */ });
+}
+function bestFit(cat, bg) {
+  const row = BACKGROUNDS.find((b) => b[0] === bg); if (!row) return null;
+  const t = ((cat && cat.templates) || []).find((x) => x.code === row[2][0]); return t ? { row, t } : null;
+}
+function nextStepHtml(cat) {
+  const fit = bestFit(cat, store.get('cupel.bg')); if (!fit) return '';
+  return '<div class="nextstep" data-nextstep><p class="eyebrow">Your next step</p><p>For ' + esc(fit.row[1].toLowerCase()) + ', your best fit is <b>' + esc(fit.t.title) + '</b>, about ' + hours(fit.t.brief && fit.t.brief.minutes) + ' of work.</p>' +
+    '<div class="actions"><a class="btn seal" href="#start/' + encodeURIComponent(fit.t.code) + '">Start it</a><a class="btn quiet" href="#tasks">Or try a free starter task</a></div></div>';
+}
 function guideHtml(cat, starters) {
   return '<section class="guide" data-guide><div class="slip-h"><div><h2 style="margin:0">Welcome to Cupel</h2><p>Cupel verifies experts on real written work, then pays them for checked work that trains and tests AI. Four steps:</p></div>' +
-    '<button type="button" class="btn sm quiet" data-act="hideGuide">Hide this guide</button></div>' +
+    '<button type="button" class="btn sm quiet" data-act="hideGuide">Hide this guide</button></div>' + nextStepHtml(cat) +
     '<ol class="gsteps">' +
     '<li><b>Find your role.</b> Pick what you know best below and see the assessments that fit. Not sure? The generalist ones need no specialist degree.</li>' +
     '<li><b>Take the assessment.</b> Four short preflight steps, then 7 days to hand in about 2.5 to 4 hours of work. Drafts save to your account as you type.</li>' +
@@ -369,8 +401,11 @@ function guideHtml(cat, starters) {
 }
 ACTS.pickBg = async (d) => {
   store.set('cupel.bg', d.bg);
+  if (S.me && S.me.profile && knownBg(d.bg)) { S.me.profile.background = d.bg; api('PATCH', '/me', { background: d.bg }).catch(() => { /* kept on this device */ }); }
+  const cat = await catalog(); const guide = document.querySelector('[data-guide]');
+  if (guide) guide.outerHTML = guideHtml(cat, S.starters);
   const box = document.querySelector('[data-finder]'); if (!box) return;
-  box.outerHTML = roleFinderHtml(await catalog(), S.starters);
+  if (!guide) box.outerHTML = roleFinderHtml(cat, S.starters);
   const first = document.querySelector('.rolepick a'); if (first) first.focus({ preventScroll: true });
 };
 ACTS.hideGuide = async () => { store.set('cupel.guide.hidden', true); S.me = null; await render(); toast('Guide hidden. Assessments has the role finder any time.'); };
@@ -786,7 +821,7 @@ FORMS.agentApprove = async (f, v) => { const r = await api('POST', '/admin/versi
 FORMS.agentOwnership = async (f, v) => { await api('POST', '/admin/agents/' + f.dataset.id + '/ownership', { evidence: v.evidence }); await after('Ownership verified.'); };
 
 // ---------- admin ----------
-const ADMIN_TABS = [['queue', 'Queue and quality'], ['people', 'People'], ['assessments', 'Assessments'], ['tasks', 'Expert work'], ['work', 'Business work'], ['clients', 'Audits and pilots'], ['checks', 'Task Check'], ['payments', 'Payments'], ['audit', 'Audit log']];
+const ADMIN_TABS = [['queue', 'Queue and quality'], ['people', 'People'], ['email', 'Email desk'], ['assessments', 'Assessments'], ['tasks', 'Expert work'], ['work', 'Business work'], ['clients', 'Audits and pilots'], ['checks', 'Task Check'], ['payments', 'Payments'], ['audit', 'Audit log']];
 VIEWS.admin = async (sub) => {
   const cur = ADMIN_TABS.find((t) => t[0] === sub) ? sub : 'queue';
   const nav = '<div class="subnav">' + ADMIN_TABS.map((t) => '<a href="#admin/' + t[0] + '" aria-current="' + (t[0] === cur) + '">' + esc(t[1]) + '</a>').join('') + '</div>';
@@ -1329,6 +1364,78 @@ ADMIN.queue = async () => {
     qrows.map((r) => '<tr><td>' + (r[1] ? '<a href="' + r[2] + '">' + esc(r[0]) + '</a>' : esc(r[0])) + '</td><td class="num">' + esc(r[1]) + '</td></tr>').join('') + '</tbody></table></div><div><h2>Quality</h2><table class="tbl metric-tbl"><tbody>' +
     mrows.map((r) => '<tr><td>' + esc(r[0]) + '</td><td class="num">' + r[1] + '</td></tr>').join('') + '</tbody></table></div></div>';
 };
+// 2.7.1 email desk: ready-made emails from the Lead, filled in per person (name, field, best-fit role, links) and opened as Gmail drafts.
+// Nothing is sent from Cupel; the Lead presses Send in Gmail, then records it here so People shows when they last wrote.
+const DESK_TPL = {
+  next_step: ['Your next step', 'Your next step on Cupel', 'Hi {first_name},\n\nThanks for joining Cupel. {next_step}\n\nPrefer to start small? Some fields also have free starter tasks, and three accepted earn the same passport: {tasks_link}\n\nA passport opens paid tasks in your field at $25 to $70 an hour, each showing its pay before you claim it.\n\nAny questions, just reply to this email.\n\n{my_name}\nCupel'],
+  paid_tasks: ['New paid tasks', 'New paid tasks are open on Cupel', 'Hi {first_name},\n\nNew paid tasks are open on Cupel, at $25 to $70 an hour, each showing its pay before you claim it. They go to passport holders in the task\'s field.\n\nSee them here: {tasks_link}\n\n{my_name}\nCupel'],
+  custom: ['Blank', '', 'Hi {first_name},\n\n\n\n{my_name}\nCupel'],
+};
+const DESK_SEGS = [['not_started', 'Signed up, not started'], ['applied', 'Applied, no passport yet'], ['passport', 'Passport holders'], ['business', 'Business members'], ['everyone', 'Everyone']];
+const activePass = (p) => (p.passports || []).some((x) => x.status === 'active');
+const inSeg = (p, seg) => (seg === 'not_started' ? !!p.not_started : seg === 'applied' ? !!p.expert_status && !activePass(p) : seg === 'passport' ? activePass(p) : seg === 'business' ? (p.orgs || []).length > 0 : true);
+function deskFill(text, p, cat) {
+  const base = location.origin + '/app'; const fit = p ? bestFit(cat, p.background) : null;
+  const first = (p && String(p.full_name || '').trim().split(/\s+/)[0]) || 'there';
+  const field = p && knownBg(p.background) ? BACKGROUNDS.find((b) => b[0] === p.background)[1].toLowerCase() : 'your field';
+  const next = fit ? 'You told us you know ' + fit.row[1].toLowerCase() + ' best, so your best fit is the ' + fit.t.title + ' assessment: about ' + hours(fit.t.brief && fit.t.brief.minutes) + ' of work, with up to 7 days to hand it in, and your result usually arrives within the hour.\n\nStart it here: ' + base + '#start/' + encodeURIComponent(fit.t.code)
+    : 'To get started, pick what you know best and Cupel suggests the assessment that fits you: ' + base + '#overview';
+  const me = (S.me && S.me.profile && S.me.profile.full_name) || 'Cupel';
+  return String(text).replace(/\{first_name\}/g, first).replace(/\{field\}/g, field).replace(/\{next_step\}/g, next).replace(/\{tasks_link\}/g, base + '#tasks').replace(/\{app_link\}/g, base).replace(/\{my_name\}/g, me);
+}
+const gmailUrl = (o) => 'https://mail.google.com/mail/?view=cm&fs=1' + (o.to ? '&to=' + encodeURIComponent(o.to) : '') + (o.bcc ? '&bcc=' + encodeURIComponent(o.bcc) : '') + '&su=' + encodeURIComponent(o.subject || '') + '&body=' + encodeURIComponent(o.body || '');
+function nudgeHref(p, cat) { const t = DESK_TPL.next_step; return gmailUrl({ to: p.email, subject: deskFill(t[1], p, cat), body: deskFill(t[2], p, cat) }); }
+ADMIN.email = async () => {
+  const [people, cat] = await Promise.all([api('GET', '/admin/people'), catalog()]);
+  const d = S.desk || (S.desk = { seg: 'not_started', tpl: 'next_step', subject: DESK_TPL.next_step[1], body: DESK_TPL.next_step[2] });
+  S.deskPeople = people; S.deskCat = cat;
+  const meId = S.me.profile.id; const mail = (p) => p.email && p.id !== meId;
+  const list = people.filter((p) => mail(p) && inSeg(p, d.seg));
+  const segs = DESK_SEGS.map(([k, label]) => '<button type="button" class="bgchip' + (k === d.seg ? ' on' : '') + '" data-act="deskSeg" data-seg="' + k + '" aria-pressed="' + (k === d.seg) + '">' + esc(label) + ' (' + people.filter((p) => mail(p) && inSeg(p, k)).length + ')</button>').join('');
+  const tpls = Object.entries(DESK_TPL).map(([k, t]) => '<button type="button" class="bgchip' + (k === d.tpl ? ' on' : '') + '" data-act="deskTpl" data-tpl="' + k + '" aria-pressed="' + (k === d.tpl) + '">' + esc(t[0]) + '</button>').join('');
+  const rows = list.map((p) => '<tr data-desk-row="' + esc(p.id) + '"><td><label class="check"><input type="checkbox" name="pick" value="' + esc(p.id) + '" checked><span><b>' + esc(p.full_name) + '</b><span class="muted" style="display:block;font-size:13.5px">' + esc(p.email) + '</span></span></label></td>' +
+    '<td>' + (knownBg(p.background) ? esc(BACKGROUNDS.find((b) => b[0] === p.background)[1]) : '<span class="muted">not chosen</span>') + '<div class="muted" style="font-size:13px">Joined ' + fmtDate(p.created_at) + '</div></td>' +
+    '<td>' + (p.last_emailed_at ? fmtDate(p.last_emailed_at) : '<span class="muted">never</span>') + '</td>' +
+    '<td><div class="actions"><button type="button" class="btn sm" data-act="deskOpen" data-user="' + esc(p.id) + '">Open in Gmail</button><button type="button" class="btn sm quiet" data-act="deskLog" data-user="' + esc(p.id) + '">Mark as sent</button></div></td></tr>').join('');
+  return '<div class="head"><div><h1>Email desk</h1><p>Write to people from your own Gmail. Cupel fills in each person\'s name, field and best-fit role and opens the draft; nothing is sent until you press Send in Gmail. Then mark it as sent here, and People shows when you last wrote.</p></div></div>' +
+    '<div class="slip st-info" data-desk><h3 style="margin-top:0">Who</h3><div class="bgchips">' + segs + '</div><h3>What</h3><div class="bgchips">' + tpls + '</div>' +
+    '<label class="fld" style="margin-top:12px">Subject<input type="text" name="deskSubject" maxlength="300" value="' + esc(d.subject) + '"></label>' +
+    '<label class="fld">Message<textarea name="deskBody" rows="14">' + esc(d.body) + '</textarea><small>Filled in for each person: {first_name}, {field}, {next_step} (their best-fit role and its link), {tasks_link}, {app_link}, {my_name}.</small></label>' +
+    (list.length ? '<details><summary>Preview for ' + esc(list[0].full_name) + '</summary><pre class="desk-pre" data-desk-preview data-user="' + esc(list[0].id) + '">' + esc(deskFill(d.subject, list[0], cat) + '\n\n' + deskFill(d.body, list[0], cat)) + '</pre></details>' : '') + '</div>' +
+    (list.length ? '<div class="actions" style="margin:14px 0"><button type="button" class="btn" data-act="deskBcc">One draft to all ticked (Bcc)</button><button type="button" class="btn quiet" data-act="deskLogAll">Mark all ticked as sent</button></div>' +
+      '<div class="tblwrap"><table class="tbl"><thead><tr><th>Person</th><th>Field</th><th>Last emailed</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+      : '<p class="muted" data-desk-empty>Nobody in this group yet.</p>');
+};
+function deskSave() {
+  const box = document.querySelector('[data-desk]'); if (!box || !S.desk) return;
+  S.desk.subject = box.querySelector('[name=deskSubject]').value; S.desk.body = box.querySelector('[name=deskBody]').value;
+}
+document.addEventListener('input', (e) => {
+  if (!e.target.closest('[data-desk]')) return;
+  deskSave(); const pre = document.querySelector('[data-desk-preview]'); if (!pre) return;
+  const p = deskPerson(pre.dataset.user); if (p) pre.textContent = deskFill(S.desk.subject, p, S.deskCat) + '\n\n' + deskFill(S.desk.body, p, S.deskCat);
+});
+const deskPerson = (id) => (S.deskPeople || []).find((p) => p.id === id);
+const deskTicked = () => [...document.querySelectorAll('[data-desk-row] input[name=pick]:checked')].map((x) => deskPerson(x.value)).filter(Boolean);
+const deskAgain = () => VIEWS.admin('email');
+const needSubject = () => { if (!S.desk.subject.trim()) throw new Error('Write a subject first.'); };
+ACTS.deskSeg = async (d) => { deskSave(); S.desk.seg = d.seg; await deskAgain(); };
+ACTS.deskTpl = async (d) => { deskSave(); const t = DESK_TPL[d.tpl]; Object.assign(S.desk, { tpl: d.tpl, subject: t[1], body: t[2] }); await deskAgain(); };
+ACTS.deskOpen = async (d) => {   // opens at once, inside the click, so the browser allows the new tab
+  deskSave(); needSubject(); const p = deskPerson(d.user); if (!p) return;
+  window.open(gmailUrl({ to: p.email, subject: deskFill(S.desk.subject, p, S.deskCat), body: deskFill(S.desk.body, p, S.deskCat) }), '_blank', 'noopener');
+};
+ACTS.deskBcc = async () => {
+  deskSave(); needSubject(); const ps = deskTicked(); if (!ps.length) throw new Error('Tick at least one person.');
+  window.open(gmailUrl({ to: S.me.profile.email, bcc: ps.map((p) => p.email).join(','), subject: deskFill(S.desk.subject, null, S.deskCat), body: deskFill(S.desk.body, null, S.deskCat) }), '_blank', 'noopener');
+  toast('Gmail draft opened to ' + ps.length + ' in Bcc, with the general wording (no names or personal roles).');
+};
+ACTS.deskLog = async (d) => { deskSave(); needSubject(); await api('POST', '/admin/emails/log', { user_ids: [d.user], subject: S.desk.subject.trim(), template: S.desk.tpl }); toast('Recorded as emailed.'); await deskAgain(); };
+ACTS.deskLogAll = async () => {
+  deskSave(); needSubject(); const ps = deskTicked(); if (!ps.length) throw new Error('Tick at least one person.');
+  const r = await api('POST', '/admin/emails/log', { user_ids: ps.map((p) => p.id), subject: S.desk.subject.trim(), template: S.desk.tpl });
+  toast('Recorded as emailed: ' + r.recorded + '.'); await deskAgain();
+};
 ADMIN.people = async () => {
   const [people, cat] = await Promise.all([api('GET', '/admin/people'), catalog()]);
   const tpl = cat.templates.map((t) => opt(t.id, t.title + ' (' + t.code + ')')).join('');
@@ -1341,11 +1448,17 @@ ADMIN.people = async () => {
       (adminsByMe ? '<button class="btn sm quiet" data-act="role" data-user="' + esc(p.id) + '" data-role="admin" data-action="' + (isAdm ? 'revoke' : 'grant') + '"' + (isAdm ? '' : ' data-confirm="Give ' + esc(p.full_name) + ' full administrator access?"') + '>' + (isAdm ? 'Remove admin' : 'Make admin') + '</button>' : '') + '</div>';
     return '<tr><td><b>' + esc(p.full_name) + '</b><div class="muted" style="font-size:13.5px">' + esc(p.email || '') + '</div><div class="muted" style="font-size:13px">Joined ' + fmtDate(p.created_at) + '</div></td>' +
       '<td>' + (p.roles.length ? (pLead ? ['lead'].concat(p.roles.filter((r) => r !== 'lead')) : p.roles).map(stamp).join('') : '<span class="muted">none</span>') + roleBtns + '</td>' +
-      '<td>' + (p.expert_status ? stamp(p.expert_status) + '<div>' + esc(p.headline) + '</div>' + (p.links || []).map((l) => '<div><a href="' + esc(l) + '" rel="noopener noreferrer" target="_blank" style="font-size:13.5px">' + esc(l) + '</a></div>').join('') + (p.hours_per_week != null ? '<div class="muted" style="font-size:13.5px">' + esc(p.hours_per_week) + ' hours a week</div>' : '') : '<span class="muted">not applied</span>') +
+      '<td>' + (p.background ? '<div class="muted" style="font-size:13.5px">Knows: ' + esc((BACKGROUNDS.find((b) => b[0] === p.background) || [0, p.background])[1]) + '</div>' : '') +
+      (p.last_emailed_at ? '<div class="muted" style="font-size:13px">Last emailed ' + fmtDate(p.last_emailed_at) + '</div>' : '') +
+      (p.not_started ? '<div><span class="stamp wait">Not started</span></div>' + (p.email ? '<a class="btn sm" data-nudge target="_blank" rel="noopener noreferrer" href="' + esc(nudgeHref(p, cat)) + '" style="margin-top:6px">Nudge by email</a>' : '') : '') +
+      (p.expert_status ? stamp(p.expert_status) + '<div>' + esc(p.headline) + '</div>' + (p.links || []).map((l) => '<div><a href="' + esc(l) + '" rel="noopener noreferrer" target="_blank" style="font-size:13.5px">' + esc(l) + '</a></div>').join('') + (p.hours_per_week != null ? '<div class="muted" style="font-size:13.5px">' + esc(p.hours_per_week) + ' hours a week</div>' : '') : p.not_started ? '' : '<span class="muted">not applied</span>') +
       p.passports.map((x) => '<div>' + verifyLink(x.code) + ' ' + stamp(x.status) + passportStatusForm(x) + '</div>').join('') + '</td>' +
       '<td>' + (p.expert_status ? '<form data-form="assign" data-expert="' + esc(p.id) + '"><select name="template" aria-label="Assessment">' + tpl + '</select><input type="date" name="due" aria-label="Due date" style="margin-top:6px"><p class="err" role="alert"></p><button class="btn sm" type="submit" style="margin-top:6px">Assign assessment</button></form>' : '') + '</td></tr>';
   }).join('');
-  return '<div class="head"><div><h1>People</h1><p>Roles, applications and passports. Reviewers you appoint here can then be assigned to submissions.</p></div></div><div class="tblwrap"><table class="tbl"><thead><tr><th>Person</th><th>Roles</th><th>Expert</th><th>Assess</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  const waiting = people.filter((p) => p.not_started).length;
+  return '<div class="head"><div><h1>People</h1><p>Roles, applications and passports. Reviewers you appoint here can then be assigned to submissions.</p></div></div>' +
+    (waiting ? '<div class="notice" data-notstarted style="margin-bottom:14px"><b>' + waiting + (waiting === 1 ? ' person has' : ' people have') + ' signed up but not started yet.</b> "Nudge by email" opens a Gmail draft from you with their best-fit role and links; the <a href="#admin/email">Email desk</a> writes to many at once.</div>' : '') +
+    '<div class="tblwrap"><table class="tbl"><thead><tr><th>Person</th><th>Roles</th><th>Expert</th><th>Assess</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
 };
 ACTS.role = async (d) => { await api('POST', '/admin/roles', { user_id: d.user, role: d.role, action: d.action }); await after('Role updated.'); };
 FORMS.assign = async (f, v) => { await api('POST', '/admin/assignments', { expert_id: f.dataset.expert, template_id: v.template, due_at: v.due ? new Date(v.due + 'T23:59:00').toISOString() : null }); await after('Assessment assigned.'); };

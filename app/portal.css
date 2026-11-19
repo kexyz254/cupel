@@ -257,6 +257,10 @@ form[data-form="submitTask"] .fld .code{font-weight:700}
 .bgchips{display:flex;flex-wrap:wrap;gap:8px}
 .bgchip{font:inherit;font-size:14px;font-weight:600;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--sheet);color:var(--ink);cursor:pointer}
 .bgchip:hover{border-color:var(--ink)}
+.nextstep{border:2px solid var(--seal);border-radius:8px;padding:14px 16px;margin:14px 0;background:var(--sheet)}
+.nextstep .eyebrow{color:var(--seal);font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:13px;margin:0 0 4px}
+.nextstep p{margin:0 0 10px}
+.desk-pre{white-space:pre-wrap;font:14px/1.5 var(--f-mono, ui-monospace, monospace);background:#fff;border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:8px 0 0}
 .bgchip.on{background:var(--ink);border-color:var(--ink);color:#fff}
 .rolepick{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .rolepick>div{flex:1 1 380px}
