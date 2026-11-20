@@ -1328,10 +1328,33 @@ function diffRunsSummary(L) {
     [n((r) => r.outcome === 'unclear'), 'unsure'], [n((r) => r.outcome === 'error'), 'error']].filter((x) => x[0]);
   return parts.map((x) => x[0] + ' ' + x[1]).join(', ') || 'starting';
 }
+// 2.9.5: attempts run one at a time, cheapest first, each with a hard cap. An easy task stops at the first solve (usually the screen);
+// a task that resists costs every cap of every round at most.
 function diffEstimate(d) {
   const pv = (S.taskBoard && S.taskBoard.difficulty_providers) || {};
-  const models = ((d && d.models) || []).filter((m) => pv[m.provider]).length || 1; const rounds = (d && d.attempts) || 3;
-  return { models, rounds, low: models * 100, high: models * rounds * 500 };
+  const plan = ((d && (d.plan || d.models)) || []).filter((m) => pv[m.provider]);
+  const cap = (m) => Number(m.cap_cents) || (d && d.attempt_cap_cents) || 1500;
+  const rounds = (d && d.attempts) || 3;
+  return { models: plan.length || 1, rounds, names: plan.map((m) => m.model), low: plan.length ? cap(plan[0]) : 0, high: rounds * plan.reduce((a, m) => a + cap(m), 0) };
+}
+// the plan as lines the owner can edit: "anthropic claude-fable-5-2 max $15"
+const planLines = (models) => (models || []).map((m) => [m.provider, m.model, m.effort || '', m.cap_cents ? '$' + (m.cap_cents / 100) : ''].filter(Boolean).join(' ')).join('\n');
+function parsePlan(text) {
+  const out = [];
+  for (const raw of String(text || '').split('\n')) {
+    const line = raw.trim(); if (!line) continue;
+    const parts = line.split(/\s+/);
+    const m = { provider: (parts[0] || '').toLowerCase(), model: parts[1] || '' };
+    if (!['anthropic', 'openai'].includes(m.provider) || !m.model) throw new Error('Write each model as: provider model [effort] [$cap], for example "anthropic claude-fable-5-2 max $15".');
+    for (const p of parts.slice(2)) {
+      if (['high', 'xhigh', 'max'].includes(p)) m.effort = p;
+      else if (/^\$?\d+(\.\d+)?$/.test(p)) m.cap_cents = Math.round(Number(p.replace('$', '')) * 100);
+      else throw new Error('"' + p + '" is not an effort (high, xhigh, max) or a cap in dollars.');
+    }
+    out.push(m);
+  }
+  if (!out.length || out.length > 4) throw new Error('Name one to four models, one per line.');
+  return out;
 }
 function difficultyLine(t, x, b) {
   const d = (b.difficulty || {})[t.id]; if (!d || !d.testable) return '';
@@ -1345,7 +1368,7 @@ function difficultyLine(t, x, b) {
   const override = d.required && !d.override && !(L && L.verdict === 'resisted') ? '<form data-form="diffOverride" data-id="' + esc(t.id) + '" class="inline"><label class="fld">Or open it without passing, with the reason<input type="text" name="reason" minlength="10" maxlength="1000" required></label><button class="btn sm quiet" type="submit">Record the reason</button><p class="err" role="alert" style="flex-basis:100%"></p></form>' : '';
   const can = x.has_solution && !x.retired && pv.anthropic && !(L && L.status === 'running');
   const why = !pv.anthropic ? ' disabled title="Needs ANTHROPIC_API_KEY in Netlify"' : !x.has_solution ? ' disabled title="Add the hidden solution first"' : '';
-  const run = !(L && L.status === 'running') && !x.retired ? '<button class="btn sm" data-act="diffRun" data-id="' + esc(t.id) + '"' + (can ? ' data-confirm="Run the frontier difficulty test? ' + esc(est.models === 2 ? 'Claude Fable and GPT each attempt' : 'The model attempts') + ' the task as an agent, up to ' + esc(est.rounds) + ' time' + (est.rounds === 1 ? '' : 's') + ' each, and Claude grades every attempt against the hidden solution. It stops at the first solve. An attempt usually costs $1 to $5 (about ' + usd(est.low) + ' to ' + usd(est.high) + ' in all) from the monthly difficulty budget, and a round can take one to three hours."' : why) + '>' + (L ? 'Run the test again' : 'Run the difficulty test') + '</button>' : '';
+  const run = !(L && L.status === 'running') && !x.retired ? '<button class="btn sm" data-act="diffRun" data-id="' + esc(t.id) + '"' + (can ? ' data-confirm="Run the frontier difficulty test? ' + esc(est.names.join(', then ')) + ' attempt the task as agents, one at a time, up to ' + esc(est.rounds) + ' round' + (est.rounds === 1 ? '' : 's') + '; Claude grades every attempt against the hidden solution and the first solve ends the test. Every attempt has a hard cap: an easy task usually stops at the first (' + usd2(est.low) + ' at most), and a task that resists costs ' + usd2(est.high) + ' at most, from the monthly difficulty budget. A round can take a few hours."' : why) + '>' + (L ? 'Run the test again' : 'Run the difficulty test') + '</button>' : '';
   const more = (L ? ' <button class="btn sm quiet" data-act="diffShow" data-id="' + esc(L.id) + '" data-task="' + esc(t.id) + '">Show the attempts</button>' : '') +
     (L && L.status === 'running' ? ' <button class="btn sm quiet" data-act="diffStop" data-id="' + esc(L.id) + '" data-confirm="Stop this test? Attempts in flight are dropped; what they cost so far stays recorded.">Stop</button>' : '');
   return '<h4 style="margin-top:14px">Frontier difficulty test</h4><p style="font-size:14.5px" data-diff="' + esc(L ? L.verdict || L.status : 'none') + '">' + head + '</p>' + gate + override +
@@ -1373,9 +1396,10 @@ ACTS.diffShow = async (d) => {
     const o = DIFF_OUTCOME[r.outcome] || (r.status === 'waiting' ? ['Waiting', 'wait'] : ['Working', 'wait']);
     const u = r.usage || {};
     return '<div class="slip ' + ({ act: 'st-act', ok: 'st-ok', wait: 'st-wait' }[o[1]] || '') + '" style="margin:10px 0"><div class="slip-h"><div><p><b>Round ' + esc(r.round) + ': ' + esc(PROVIDER_LABEL[r.provider] || r.provider) + ' ' + esc(r.model) + '</b>, effort ' + esc(r.effort) +
-      '. ' + (u.turns ? esc(u.turns) + ' turn' + (u.turns === 1 ? '' : 's') + ', ' : '') + Math.round(((u.input_tokens || 0) + (u.output_tokens || 0)) / 1000) + 'k tokens, ' + usd2(r.cost_cents) + '.' +
+      '. ' + (u.turns ? esc(u.turns) + ' turn' + (u.turns === 1 ? '' : 's') + ', ' : '') + Math.round(((u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_read_tokens || 0)) / 1000) + 'k tokens' +
+      (u.cache_read_tokens ? ' (' + Math.round(u.cache_read_tokens / 1000) + 'k read from the cache)' : '') + ', ' + usd2(r.cost_cents) + (r.cap_cents ? ' of its ' + usd2(r.cap_cents) + ' cap' : '') + '.' +
       (r.key_hits && r.key_hits.total ? ' Exact answers in the work: ' + esc(r.key_hits.found) + ' of ' + esc(r.key_hits.total) + '.' : '') + '</p>' +
-      (r.flags && r.flags.length ? '<p class="muted" style="font-size:14px">' + r.flags.map((fl) => esc({ most_answers_present: 'The grading failed it, but the work holds most exact answers: check it by hand.', few_answers_present: 'The grading passed it, but few exact answers appear in the work.', text_answer: 'It answered in text, not with files.', no_answer: 'No work handed in within the budget.' }[fl] || fl)).join(' ') + '</p>' : '') +
+      (r.flags && r.flags.length ? '<p class="muted" style="font-size:14px">' + r.flags.map((fl) => esc({ most_answers_present: 'The grading failed it, but the work holds most exact answers: check it by hand.', few_answers_present: 'The grading passed it, but few exact answers appear in the work.', text_answer: 'It answered in text, not with files.', no_answer: 'No work handed in within the budget.', attempt_budget: 'It reached its cap per attempt: the task held out longer than its budget.' }[fl] || fl)).join(' ') + '</p>' : '') +
       (r.error ? '<p class="muted" style="font-size:14px">' + esc(r.error) + '</p>' : '') + (r.resolved ? '<p class="muted" style="font-size:14px">Settled by hand: ' + esc(r.resolved_note || '') + '</p>' : '') + '</div>' +
       '<span class="stamp ' + o[1] + '">' + esc(o[0]) + '</span></div>' +
       (r.attempt && (r.attempt.files || []).length ? '<details><summary>What the model handed in (' + r.attempt.files.length + ' file' + (r.attempt.files.length === 1 ? '' : 's') + ')</summary>' + (r.attempt.note ? '<p class="muted">' + esc(r.attempt.note) + '</p>' : '') +
@@ -1391,26 +1415,31 @@ FORMS.diffSettle = async (f, v) => { await api('POST', '/admin/difficulty/runs/'
 function difficultyHtml(d) {
   if (!d) return '';
   const pv = d.providers || {};
-  const model = (p) => ((d.models || []).find((m) => m.provider === p) || {}).model || '';
+  const plan = d.plan || d.models || [];
   const tests = (d.tests || []).slice(0, 12).map((x) => '<li><span class="code">' + esc(x.code) + '</span> ' + esc(x.title) + ': <b>' + esc(x.status === 'running' ? 'running, round ' + x.round + ' of ' + x.rounds : (DIFF_VERDICT[x.verdict] || DIFF_VERDICT.inconclusive)[0]) + '</b>, ' + usd2(x.cost_cents) + ', ' + fmtTime(x.created_at) + '</li>').join('');
-  return '<h2>Frontier difficulty test</h2><p class="muted">Before frontier content opens, the strongest models attempt it as agents with a Python sandbox, at ' + esc(d.effort) + ' effort, up to ' + esc(d.attempts) + ' time' + (d.attempts === 1 ? '' : 's') + ' each; Claude grades every attempt against the hidden solution. A task is frontier-hard only when every attempt fails. One solve ends the test.</p>' +
+  const ladder = plan.map((m) => '<li>' + esc(PROVIDER_LABEL[m.provider] || m.provider) + ' <span class="code">' + esc(m.model) + '</span>, effort ' + esc(m.effort || d.effort) + ', at most ' + usd2(m.cap_cents || d.attempt_cap_cents) + ' an attempt' +
+    (pv[m.provider] ? '' : ' <span class="muted">(skipped: add ' + (m.provider === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY') + ' in Netlify)</span>') + '</li>').join('');
+  return '<h2>Frontier difficulty test</h2><p class="muted">Paid work opens only when the strongest agents fail on it. The models below attempt a task one at a time, in this order, each as an agent with a Python sandbox, up to ' + esc(d.attempts) + ' round' + (d.attempts === 1 ? '' : 's') + '; Claude grades every attempt against the hidden solution. The first solve ends the test, so an easy task is caught by the cheap first model. Every attempt has a hard cap; one that reaches it without finishing counts as failed. A task is frontier-hard only when every attempt fails.</p>' +
+    '<ol style="font-size:14.5px">' + ladder + '</ol>' +
     '<dl class="facts"><div><dt>Spent ' + esc(d.month) + '</dt><dd class="num">' + usd2(d.spent_cents) + '</dd></div><div><dt>Monthly cap</dt><dd class="num">' + usd2(d.cap_cents) + '</dd></div><div><dt>Left</dt><dd class="num">' + usd2(d.left_cents) + '</dd></div>' +
-    '<div><dt>Claude</dt><dd>' + (pv.anthropic ? esc(model('anthropic') || 'not in the plan') : 'Add ANTHROPIC_API_KEY') + '</dd></div><div><dt>GPT</dt><dd>' + (pv.openai ? esc(model('openai') || 'not in the plan') : 'Add OPENAI_API_KEY in Netlify') + '</dd></div></dl>' +
+    '<div><dt>One round, at most</dt><dd class="num">' + usd2(d.round_cents) + '</dd></div><div><dt>A task that resists, at most</dt><dd class="num">' + usd2((d.round_cents || 0) * (d.attempts || 1)) + '</dd></div></dl>' +
     '<details><summary>Difficulty test settings</summary><form data-form="diffSettings"><div class="grid"><label class="fld">Monthly cap (USD)<input type="text" name="cap" value="' + esc(d.cap_cents / 100) + '" required></label>' +
-    '<label class="fld">Attempts per model<select name="attempts">' + [1, 2, 3, 4, 5].map((n) => opt(n, String(n), n === d.attempts)).join('') + '</select></label>' +
-    '<label class="fld">Effort<select name="effort">' + [['max', 'Maximum'], ['xhigh', 'Extra high'], ['high', 'High']].map((e) => opt(e[0], e[1], e[0] === d.effort)).join('') + '</select></label>' +
-    '<label class="fld">Claude model (empty: leave Claude out)<input type="text" name="anthropic" value="' + esc(model('anthropic')) + '"></label>' +
-    '<label class="fld">OpenAI model (empty: leave GPT out)<input type="text" name="openai" value="' + esc(model('openai')) + '"></label>' +
-    '<label class="check wide"><input type="checkbox" name="gate"' + (d.gate ? ' checked' : '') + '> Tasks marked for the test cannot open until they resist it</label></div>' +
+    '<label class="fld">Cap per attempt when a model has none (USD)<input type="text" name="attempt_cap" value="' + esc((d.attempt_cap_cents || 1500) / 100) + '" required></label>' +
+    '<label class="fld">Rounds (attempts per model)<select name="attempts">' + [1, 2, 3, 4, 5].map((n) => opt(n, String(n), n === d.attempts)).join('') + '</select></label>' +
+    '<label class="fld">Attempts at once<select name="parallel">' + [1, 2, 3, 4].map((n) => opt(n, n === 1 ? '1 (cheapest: the ladder stops at the first solve)' : String(n), n === (d.parallel || 1))).join('') + '</select></label>' +
+    '<label class="fld">Effort when a model has none<select name="effort">' + [['max', 'Maximum'], ['xhigh', 'Extra high'], ['high', 'High']].map((e) => opt(e[0], e[1], e[0] === d.effort)).join('') + '</select></label>' +
+    '<label class="fld wide">Models, in order, one per line: provider, model, then optional effort and cap<textarea name="plan" rows="4" style="font-family:var(--mono,monospace)" placeholder="anthropic claude-opus-5-5 high $3&#10;anthropic claude-fable-5-2 max $15&#10;openai gpt-6.2-astra max $15">' + esc(planLines(d.models)) + '</textarea></label>' +
+    '<label class="check wide"><input type="checkbox" name="gate"' + (d.gate ? ' checked' : '') + '> Tasks marked for the test cannot open until they resist it (new paid tasks are marked when they are created)</label></div>' +
     '<p class="err" role="alert"></p><div class="actions"><button class="btn" type="submit">Save</button></div></form></details>' +
     (tests ? '<details><summary>Latest tests (' + (d.tests || []).length + ')</summary><ul style="font-size:14px">' + tests + '</ul></details>' : '');
 }
 FORMS.diffSettings = async (f, v) => {
   const cap = Math.round(Number(String(v.cap).replace(/[$,\s]/g, '')) * 100);
   if (!(cap >= 0)) throw new Error('Give the monthly cap in dollars.');
-  const models = [['anthropic', v.anthropic], ['openai', v.openai]].filter((m) => String(m[1] || '').trim()).map((m) => ({ provider: m[0], model: String(m[1]).trim() }));
-  if (!models.length) throw new Error('Name at least one model.');
-  await api('PATCH', '/admin/difficulty/settings', { cap_cents: cap, attempts: Number(v.attempts), effort: v.effort, gate: v.gate === 'on', models });
+  const attemptCap = Math.round(Number(String(v.attempt_cap).replace(/[$,\s]/g, '')) * 100);
+  if (!(attemptCap >= 100)) throw new Error('Give the cap per attempt in dollars: $1 or more.');
+  const models = parsePlan(v.plan);
+  await api('PATCH', '/admin/difficulty/settings', { cap_cents: cap, attempt_cap_cents: attemptCap, parallel: Number(v.parallel) || 1, attempts: Number(v.attempts), effort: v.effort, gate: v.gate === 'on', models });
   await after('Difficulty test settings saved.');
 };
 ACTS.loadSolution = async (d) => {
