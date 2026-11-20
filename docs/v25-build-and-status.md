@@ -434,3 +434,29 @@ where they want to be paid (a PayPal link or an M-PESA number for now; Paystack 
 - Keys: ANTHROPIC_API_KEY (already set) and OPENAI_API_KEY (Peter adds it in Netlify, Functions scope; without it Claude runs alone).
 - Tests: test/v294_test.mjs (74: both solvers against stubbed APIs, the worker, rounds, verdicts, the cap, the gate, settling,
   stopping, errors), db/test/run_v294_tests.sql (4), test/v294_e2e.py (17).
+
+## 2.9.5: the difficulty test, affordable; paid work must resist it (20 Nov 2026)
+
+- Why: the first three 2.9.4 tests (S-0019, S-0020, S-0021, Fable only, maximum effort) cost $45.82, $42.52 and $49.85 for one turn
+  each and ended inconclusive. Nothing was cached, so every step of the agent re-read its whole history (about 10 million input tokens a
+  turn) at full price; the budget kept only $5 aside per attempt; and the three ran at once, so the month ended at $138.19 of $100.
+- Caching: every Anthropic turn asks for automatic prompt caching (top-level cache_control, 5 minutes; makeDifficulty's cacheTtl can
+  ask for 1 hour). Refused, it is dropped for that attempt. Costs follow the bill: cache reads at 0.025x the input price for Fable and
+  Mythos, 0.05x for Opus and Sonnet 5.5, 0.1x otherwise; cache writes 1.25x (5 minutes) or 2x (1 hour); half in a batch. The attempt
+  records the tokens read from and written to the cache.
+- Caps: every attempt has a hard cap (its model's, or the default cap per attempt, $15). An attempt that reaches it without handing in
+  work ends as "no work handed in", flagged attempt_budget: a failure for the verdict (one turn may run over the cap; none follows it).
+  The monthly budget keeps aside, for every attempt in flight, all it may still spend (its cap less what it spent). A test needs a
+  whole round's caps to start, and each new round too.
+- The ladder: the plan's models run one at a time (setting: attempts at once, default 1), in order, a test already under way first.
+  The default plan: Claude Opus 5.5 at high effort, $3 an attempt (the screen), then Fable 5.2 and GPT-6.2 Astra at maximum effort,
+  $15 each. One solve ends the test, so an easy task costs a few dollars and never reaches the expensive models. A round costs $33 at
+  most and a task that resists three rounds $99 at most. The owner edits the ladder as lines ("anthropic claude-fable-5-2 max $15").
+- No credit: an account with no credit (Anthropic "credit balance is too low", OpenAI insufficient_quota) ends the attempt at once
+  with "the ... account has no credit left: top it up" instead of being tried again.
+- Paid work: a new paid task of Cupel's own (practice, no client project) is marked for the test when it is created, so it cannot open
+  until the strongest agents fail on it, unless the owner unmarks it or records why. Existing paid drafts were marked. Open tasks are
+  left as they are. Test setups (db/test/run.sh, the older unit suites and test/devserver.mjs unless CUPEL_GATE=1) switch the gate off,
+  because the older suites publish paid tasks freely.
+- Migration 0041. Tests: test/v295_test.mjs (27), db/test/run_v295_tests.sql (5), test/v295_e2e.py (14); test/v294_test.mjs and
+  test/v294_e2e.py now set the 2.9.4 plan to keep checking its logic.
