@@ -98,7 +98,15 @@ const fakeFrontier = process.env.CUPEL_FAKE_FRONTIER === '1' ? { configured: tru
     const runs = [...(second ? [{ model: 'stand-in-deepseek', input_tokens: 800, output_tokens: 80, cost_cents: 2, ms: 8 }] : []), { model: 'stand-in-opus', input_tokens: 1000, output_tokens: 100, cost_cents: 50, ms: 10 }];
     return { review: combineReviews(claude, sec), run: runs[runs.length - 1], runs };
   } } : null;
-const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, mailer: fakeMailer, frontier: fakeFrontier, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' }, siteUrl: 'http://127.0.0.1:' + PORT, mailSecret: 'test-mail-secret' }, log: { error: (...a) => console.error(...a), warn() {} } });
+// CUPEL_FAKE_DIFFICULTY=1 (2.9.4): stand-in solvers for the difficulty test. They answer at once with one file; a task whose title has "EASY"
+// gets a file named test_answer.py, which the stand-in reading passes (solved); otherwise answer.md, which it fails (the task resists).
+const fakeDifficulty = process.env.CUPEL_FAKE_DIFFICULTY === '1' ? { providers: () => ({ anthropic: true, openai: process.env.CUPEL_FAKE_NO_GPT !== '1' }), has: () => true,
+  async step(run) {
+    const easy = /EASY/.test(run.task.title);
+    return { state: { phase: 'grade', turns: 1 }, next_seconds: 0, cost_cents: run.provider === 'openai' ? 180 : 95, usage: { input_tokens: 40000, output_tokens: 12000, turns: 1 },
+      result: { kind: 'answer', attempt: { files: [{ path: easy ? 'test_answer.py' : 'answer.md', content: 'Stand-in attempt by ' + run.model + ' for ' + run.task.code }], note: 'stand-in note', finish: 'submitted' } } };
+  } } : null;
+const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, mailer: fakeMailer, frontier: fakeFrontier, difficulty: fakeDifficulty, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' }, siteUrl: 'http://127.0.0.1:' + PORT, mailSecret: 'test-mail-secret' }, log: { error: (...a) => console.error(...a), warn() {} } });
 
 // headers per path, parsed the way Netlify reads _headers (exact paths and trailing /* wildcards)
 const blocks = []; let cur = null;
@@ -159,6 +167,10 @@ http.createServer(async (req, res) => {
     }
     if (path === '/api-bg/frontier-queue' && req.method === 'POST') {   // 2.9: the frontier review queue runs before answering, so tests see the result at once
       if (bearer(req)) await api.runFrontierQueue();
+      res.writeHead(202); return res.end();
+    }
+    if (path === '/api-bg/difficulty' && req.method === 'POST') {   // 2.9.4: the difficulty worker runs before answering, so tests see the verdict at once
+      if (bearer(req)) await api.runDifficulty();
       res.writeHead(202); return res.end();
     }
     if (path === '/api-bg/task-check' && req.method === 'POST') {   // 2.7: the Task Check worker: answer 202 at once, run afterwards (as on Netlify)

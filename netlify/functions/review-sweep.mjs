@@ -11,6 +11,8 @@ export default async () => {
   try { await fetch(site + '/api-bg/task-check', { method: 'POST', headers: { 'x-cupel-sweep': t } }); } catch { /* the next sweep tries again */ }
   // 2.9: and the frontier-task queue (bundle reviews)
   try { await fetch(site + '/api-bg/frontier-queue', { method: 'POST', headers: { 'x-cupel-sweep': t } }); } catch { /* the next sweep tries again */ }
+  // 2.9.4: and the frontier difficulty test (collects finished turns, sends the next ones, grades the work)
+  try { await fetch(site + '/api-bg/difficulty', { method: 'POST', headers: { 'x-cupel-sweep': t } }); } catch { /* the next sweep tries again */ }
 };
 
 export const config = { schedule: '*/5 * * * *' };

@@ -10,7 +10,8 @@ import { createHash } from 'node:crypto';
 import { CHECK_VERSION, CHECK_KINDS, PROVIDER_NAMES } from './ai.mjs';
 import { unsubscribeToken, unsubscribeOk, nudgeEmail, withFooter, BEST_FIT } from './mail.mjs';
 import { CHECK_EXAMPLES } from './check-examples.mjs';
-import { DOMAINS as FRONTIER_DOMAINS } from './frontier.mjs';
+import { DOMAINS as FRONTIER_DOMAINS, costCents } from './frontier.mjs';
+import { keyHits, outcomeOf as attemptOutcome } from './difficulty.mjs';
 import { bundleChecks, MAX_BUNDLE_BYTES } from './bundle.mjs';
 
 // jsonb parameters are always sent as JSON text: node-postgres would turn a JS array into a Postgres array literal
@@ -57,7 +58,7 @@ export const v = {
 };
 
 // ---------- the API ----------
-export function createApi({ db, paypal, ai = null, mailer = null, frontier = null, config = {}, log = console }) {
+export function createApi({ db, paypal, ai = null, mailer = null, frontier = null, difficulty = null, config = {}, log = console }) {
   const adminEmails = new Set((config.adminEmails || []).map((e) => e.trim().toLowerCase()).filter(Boolean));
   // 2.6.1: the Lead of Cupel is locked on the first sign-in from this address; it never reaches the browser
   const leadEmail = String(config.leadEmail || [...adminEmails][0] || '').trim().toLowerCase();
@@ -1444,7 +1445,9 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     return { ...board, projects: await tx.value('select app.task_project_choices()'), ai_first_look: Boolean(ai && ai.configured),
       auto_reviews: await tx.value('select app.admin_auto_reviews(40)'), starter_auto_review: await tx.value("select app.auto_review_on('starter')"), paid_auto_review: await tx.value("select app.auto_review_on('practice')"),
       extras: await tx.value('select app.admin_task_extras()'), ai_test_model: ai && ai.configured ? ai.testModel || null : null,
-      auto_queue: await tx.value('select app.admin_auto_queue()'), ai_settings: await tx.value('select app.ai_settings()') };
+      auto_queue: await tx.value('select app.admin_auto_queue()'), ai_settings: await tx.value('select app.ai_settings()'),
+      // 2.9.4: the frontier difficulty test, per task, and which solvers can be reached
+      difficulty: await tx.value('select app.admin_task_difficulty()'), difficulty_providers: difficulty ? difficulty.providers() : { anthropic: false, openai: false } };
   }));
   // Cupel 2.5: the hidden solution (administrators only) and the Test with AI runs
   route('GET', '/admin/tasks/:id/solution', 'user', async (ctx) => {
@@ -1465,6 +1468,58 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     if (!(await db.asService((tx) => tx.value('select app.ai_allowed_for_task($1::uuid)', [id])))) throw bad('this business has not allowed AI checks on its work, so its tasks are not sent to an AI model');
     const testId = await asUser(ctx, (tx) => tx.value('select app.start_ai_test($1::uuid)', [id]));
     return { test_id: testId, model: ai.testModel || null };
+  });
+  // ---------- 2.9.4: the frontier difficulty test ----------
+  const reachable = () => Object.entries(difficulty ? difficulty.providers() : {}).filter(([, on]) => on).map(([k]) => k);
+  route('GET', '/admin/difficulty', 'user', async (ctx) => {
+    const out = await asUser(ctx, (tx) => tx.value('select app.admin_difficulty()'));
+    return { ...out, providers: difficulty ? difficulty.providers() : { anthropic: false, openai: false }, grader: ai && ai.configured ? ai.testModel || null : null };
+  });
+  route('PATCH', '/admin/difficulty/settings', 'user', async (ctx) => {
+    const b = ctx.body; const p = {};
+    if (b.cap_cents !== undefined) p.cap_cents = v.int(b.cap_cents, 'the monthly cap', 0, 1000000);
+    if (b.attempts !== undefined) p.attempts = v.int(b.attempts, 'the attempts per model', 1, 5);
+    if (b.effort !== undefined) p.effort = v.oneOf(b.effort, 'the effort', ['high', 'xhigh', 'max']);
+    if (b.gate !== undefined) p.gate = v.bool(b.gate, 'the gate');
+    if (b.models !== undefined) {
+      if (!Array.isArray(b.models) || !b.models.length || b.models.length > 4) throw bad('name one to four models');
+      p.models = b.models.map((m, i) => {
+        const model = v.str(m && m.model, 'model ' + (i + 1), 3, 60);
+        if (!/^[a-z0-9][a-z0-9.-]{2,59}$/.test(model)) throw bad('name each model as its API id, for example claude-fable-5-2');
+        return { provider: v.oneOf(m && m.provider, 'the provider of model ' + (i + 1), ['anthropic', 'openai']), model };
+      });
+    }
+    if (!Object.keys(p).length) throw bad('nothing to change');
+    return asUser(ctx, async (tx) => { await tx.value('select app.set_difficulty_settings($1::jsonb)', [J(p)]); return tx.value('select app.difficulty_settings()'); });
+  });
+  route('POST', '/admin/tasks/:id/difficulty', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    if (!ai || !ai.configured) throw new HttpError(503, 'the difficulty test needs Claude to grade the attempts: add ANTHROPIC_API_KEY in Netlify (Functions) and redeploy');
+    const testId = await asUser(ctx, (tx) => tx.value('select app.start_difficulty_test($1::uuid, $2::text[])', [id, reachable()]));
+    return { test_id: testId };
+  });
+  route('POST', '/admin/tasks/:id/difficulty-gate', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task'); const b = ctx.body;
+    if (b.required === undefined && b.override === undefined) throw bad('nothing to change');
+    await asUser(ctx, async (tx) => {
+      if (b.required !== undefined) await tx.value('select app.set_difficulty_required($1::uuid, $2::boolean)', [id, v.bool(b.required, 'required')]);
+      if (b.override !== undefined) await tx.value('select app.set_difficulty_override($1::uuid, $2::text)', [id, b.override === null || b.override === '' ? null : v.str(b.override, 'the reason', 10, 1000)]);
+    });
+    return { ok: true };
+  });
+  route('GET', '/admin/difficulty/:id', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'test');
+    return asUser(ctx, (tx) => tx.value('select app.admin_difficulty_test($1::uuid)', [id]));
+  });
+  route('POST', '/admin/difficulty/:id/stop', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'test');
+    await asUser(ctx, (tx) => tx.value('select app.stop_difficulty_test($1::uuid)', [id])); return { ok: true };
+  });
+  route('POST', '/admin/difficulty/runs/:id/resolve', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'attempt');
+    await asUser(ctx, (tx) => tx.value('select app.resolve_difficulty_run($1::uuid, $2::text, $3::text)',
+      [id, v.oneOf(ctx.body.outcome, 'outcome', ['solved', 'failed']), v.str(ctx.body.note, 'the reason', 10, 1000)]));
+    return { ok: true };
   });
   // starter work handed in before the reading was switched on (or that failed): Cupel runs the automatic review on request
   route('POST', '/admin/tasks/submissions/:id/auto-review', 'user', async (ctx) => {
@@ -1795,6 +1850,81 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     }
   }
 
+  // 2.9.4: the difficulty test's worker, run by a background function (started by the owner's page and by the 5-minute sweep). Each step of
+  // an attempt is short (send a turn, or collect it when it is done), so one run steps every attempt that is due and ends; the grading
+  // (Claude against the hidden solution, up to a few minutes) starts only while there is time left. Never throws.
+  async function runDifficulty({ windowMs = 12 * 60_000, max = 40 } = {}) {
+    const until = Date.now() + windowMs; let steps = 0;
+    if (!difficulty) return { steps };
+    try {
+      while (steps < max && Date.now() < until - 60_000) {
+        const run = await svc('select app.claim_difficulty_run($1::int)', [900]);
+        if (!run) break;
+        steps++;
+        await stepDifficultyRun(run, until);
+      }
+    } catch (e) { log.error && log.error('difficulty test stopped:', e && e.message); }
+    return { steps };
+  }
+  async function stepDifficultyRun(run, until) {
+    const save = (state, next, cost, usage, error) => svc('select app.save_difficulty_step($1::uuid, $2::jsonb, $3::int, $4::int, $5::jsonb, $6::text)',
+      [run.id, state === null ? null : J(state), next, cost || 0, usage ? J(usage) : null, error || null]);
+    const finish = (outcome, { attempt = null, reading = null, hits = null, flags = [], cost = 0, usage = null, error = null } = {}) => svc(
+      'select app.finish_difficulty_run($1::uuid, $2::text, $3::jsonb, $4::jsonb, $5::jsonb, $6::text[], $7::int, $8::jsonb, $9::text)',
+      [run.id, outcome, attempt === null ? null : J(attempt), reading === null ? null : J(reading), hits === null ? null : J(hits), flags, cost || 0, usage ? J(usage) : null, error]);
+    const msg = (e) => String((e && e.message) || 'failed').slice(0, 300);
+    const st = run.state || {};
+    try {
+      if (st.phase === 'grade') {
+        if (!run.test_running) return await finish('skipped', { attempt: st.attempt || null, usage: run.usage });   // another attempt already decided the test
+        return await gradeDifficultyRun(run, st.attempt, until, save, finish);
+      }
+      if (!run.test_running && st.phase !== 'poll') return await finish('skipped', { usage: run.usage });   // the test ended: nothing in flight to collect
+      if (st.phase !== 'poll') {
+        const left = await svc('select app.difficulty_left_cents()');
+        if (left < (run.status === 'waiting' ? 500 : 0)) return await finish('error', { usage: run.usage, error: 'this month\'s difficulty budget ran out' });
+      }
+      let out;
+      try { out = await difficulty.step(run); }
+      catch (e) {
+        if (e && e.permanent) return await finish('error', { cost: e.cost || 0, usage: run.usage, error: msg(e) });
+        return await save(e && e.state ? e.state : null, 300, (e && e.cost) || 0, null, msg(e));
+      }
+      if (!out.result) return await save(out.state, out.next_seconds, out.cost_cents, out.usage, null);
+      if (!run.test_running) return await finish('skipped', { cost: out.cost_cents, usage: out.usage });
+      const r = out.result;
+      if (r.kind === 'refused') return await finish('error', { cost: out.cost_cents, usage: out.usage, error: r.reason + ': check that the task is safe and clearly worded' });
+      if (r.kind === 'no_answer') return await finish('no_answer', { flags: ['no_answer'], cost: out.cost_cents, usage: out.usage, error: 'No work handed in: ' + r.reason });
+      // keep the work before grading it, so a failed grading never sends the attempt again
+      const keep = { ...out.state, phase: 'grade', attempt: r.attempt };
+      await save(keep, 0, out.cost_cents, out.usage, null);
+      return await gradeDifficultyRun({ ...run, usage: out.usage, state: keep }, r.attempt, until, save, finish);
+    } catch (e) {
+      log.warn && log.warn('difficulty step failed:', msg(e));
+      try { await save(null, 300, 0, null, msg(e)); } catch { /* the lease runs out and the step is tried again */ }
+    }
+  }
+  async function gradeDifficultyRun(run, attempt, until, save, finish) {
+    if (Date.now() > until - 6 * 60_000) return save(null, 120, 0, null, null);   // not enough time left here: a later run grades it
+    if (!ai || !ai.configured) return finish('error', { attempt, usage: run.usage, error: 'Claude cannot grade: ANTHROPIC_API_KEY is not set' });
+    const solution = await svc('select app.task_solution_for_review($1::uuid)', [run.task.id]);
+    if (!solution) return finish('error', { attempt, usage: run.usage, error: 'the hidden solution was removed: the work cannot be graded' });
+    const files = (attempt.files || []).map((f) => ({ path: f.path, text: String(f.content).slice(0, 24000) }));
+    let reading;
+    try {
+      reading = await ai.firstLook({ task: run.task, files, skipped: [], manifest: (attempt.files || []).map((f) => ({ path: f.path, size: String(f.content).length })),
+        note: attempt.note || '', solution, strong: true }, { use: 'claude', backup: null });
+    } catch (e) { return save(null, 300, 0, null, 'the grading failed: ' + String((e && e.message) || 'failed').slice(0, 200)); }
+    const cost = costCents(reading.model, reading.usage);
+    const hits = keyHits(attempt, solution.key_values);
+    let outcome = attemptOutcome(reading); const flags = [];
+    if (attempt.finish === 'text') flags.push('text_answer');
+    if (outcome === 'failed' && hits.total > 0 && hits.found / hits.total >= 0.8) { outcome = 'unclear'; flags.push('most_answers_present'); }
+    if (outcome === 'solved' && hits.total >= 3 && hits.found / hits.total < 0.34) flags.push('few_answers_present');
+    const stored = { files: (attempt.files || []).map((f) => ({ path: f.path, content: String(f.content).slice(0, 40000) })), note: attempt.note || '', finish: attempt.finish || null };
+    return finish(outcome, { attempt: stored, reading, hits, flags, cost, usage: run.usage });
+  }
+
   // 2.8: automatic nudges, run by the 5-minute sweep: the "next step" email to people who signed up and have not started (see
   // app.nudges_due). On only when the owner switched them on and the email service is configured. Never throws.
   async function runNudges({ max = 20 } = {}) {
@@ -1824,6 +1954,7 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
 
   return {
     runAiTest,
+    runDifficulty,
     runReviewQueue,
     runFrontierQueue,
     runNudges,

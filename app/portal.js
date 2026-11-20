@@ -1208,8 +1208,8 @@ FORMS.taskPayout = async (f, v) => { await api('POST', '/tasks/payouts', { metho
 
 // the owner: tasks written like benchmark tasks, reviews, payouts, budget
 ADMIN.tasks = async () => {
-  const [b, cat] = await Promise.all([api('GET', '/admin/tasks'), catalog()]);
-  S.taskBoard = b;
+  const [b, cat, dif] = await Promise.all([api('GET', '/admin/tasks'), catalog(), api('GET', '/admin/difficulty').catch(() => null)]);
+  S.taskBoard = b; S.diff = dif;
   const bud = b.budget; const doms = (cat.domains || []).filter((d) => d.readiness !== 'configured'); const projects = b.projects || [];
   const over = (b.tasks || []).filter((t) => t.kind === 'practice' && t.status === 'open' && t.pay_cents > bud.left_cents);
   const budget = (over.length ? '<div class="notice" style="margin-bottom:12px"><b>' + over.length + ' open calibration task' + (over.length === 1 ? ' pays' : 's pay') + ' more than the ' + usd(bud.left_cents) + ' left in this month\'s budget</b> (' + over.map((t) => esc(t.code) + ' ' + usd(t.pay_cents)).join(', ') + '), so nobody can claim ' + (over.length === 1 ? 'it' : 'them') + ' and workers see them as fully booked. Raise the monthly budget below, or lower the rate or minutes on those tasks.</div>' : '') +
@@ -1254,7 +1254,8 @@ ADMIN.tasks = async () => {
   const list = '<h2>Tasks</h2>' + (current.length ? current.map(taskSlip).join('') : empty('No tasks yet. Write the first one below.')) +
     (retired.length ? '<details><summary>Retired tasks (' + retired.length + '): prototypes and tasks replaced by global versions; no one new can take them; work already started can finish</summary>' + retired.map(taskSlip).join('') + '</details>' : '') +
     '<details' + (b.tasks.length ? '' : ' open') + '><summary>Write a new task</summary><div class="slip st-info">' + taskForm(null, doms, projects) + '</div></details>';
-  return '<div class="head"><div><h1>Expert work</h1><p>Write every task the way a benchmark task is written, as calibration work from the monthly budget or as part of a client project you hand to passport holders. Workers run the full check before submitting; you review every submission yourself, with no reviewer limit. Accepted work is owed to the worker and counts on their passport. Starter and paid calibration work is reviewed automatically when the reading is sure (highly confident, for paid work); client work and anything unsure waits for you.</p></div></div>' + budget + reviews + autoReviewsHtml(b) + payouts + list;
+  const difficultySec = difficultyHtml(dif);
+  return '<div class="head"><div><h1>Expert work</h1><p>Write every task the way a benchmark task is written, as calibration work from the monthly budget or as part of a client project you hand to passport holders. Workers run the full check before submitting; you review every submission yourself, with no reviewer limit. Accepted work is owed to the worker and counts on their passport. Starter and paid calibration work is reviewed automatically when the reading is sure (highly confident, for paid work); client work and anything unsure waits for you.</p></div></div>' + budget + reviews + autoReviewsHtml(b) + payouts + difficultySec + list;
 };
 // work the model decided (starter and paid calibration): the owner sees every decision and can overturn an acceptance
 function autoReviewsHtml(b) {
@@ -1314,8 +1315,104 @@ function solutionLine(t, x, b) {
     (done ? '<p style="font-size:14.5px">AI tests: <b>' + solved + ' of ' + done + '</b> solved by AI. Latest: ' + esc(testLine(last)) + '.</p>' : last ? '<p style="font-size:14.5px">' + esc(testLine(last)) + '.</p>' : '') +
     '<p><button class="btn sm quiet" data-act="loadSolution" data-id="' + esc(t.id) + '">' + (x.has_solution ? 'Show or edit the hidden solution' : 'Add the hidden solution') + '</button> ' +
     (x.has_solution && !x.retired ? '<button class="btn sm" data-act="aiTest" data-id="' + esc(t.id) + '"' + (b.ai_test_model ? ' data-confirm="Test this task against AI? ' + esc(b.ai_test_model) + ' attempts it and its work is graded against the hidden solution. It takes 2 to 10 minutes and uses your Anthropic credit."' : ' disabled title="Needs ANTHROPIC_API_KEY in Netlify"') + '>Test with AI</button>' : '') +
-    '</p><div id="sol-' + esc(t.id) + '"></div></div>';
+    '</p><div id="sol-' + esc(t.id) + '"></div>' + difficultyLine(t, x, b) + '</div>';
 }
+// ---------- 2.9.4: the frontier difficulty test ----------
+const DIFF_VERDICT = { resisted: ['Resisted: frontier-hard', 'st-ok'], solved: ['Solved by AI: not frontier-hard', 'st-act'], inconclusive: ['Inconclusive', 'st-wait'] };
+const DIFF_OUTCOME = { solved: ['Solved', 'act'], failed: ['Failed', 'ok'], no_answer: ['No work handed in', 'ok'], unclear: ['Grading not sure', 'wait'], error: ['Error', 'off'], skipped: ['Skipped', 'off'] };
+const PROVIDER_LABEL = { anthropic: 'Claude', openai: 'GPT' };
+const usd2 = (c) => money(c || 0, 'USD');
+function diffRunsSummary(L) {
+  const runs = L.runs || []; const n = (f) => runs.filter(f).length;
+  const parts = [[n((r) => r.status === 'waiting' || r.status === 'working'), 'working'], [n((r) => r.outcome === 'failed' || r.outcome === 'no_answer'), 'failed'], [n((r) => r.outcome === 'solved'), 'solved'],
+    [n((r) => r.outcome === 'unclear'), 'unsure'], [n((r) => r.outcome === 'error'), 'error']].filter((x) => x[0]);
+  return parts.map((x) => x[0] + ' ' + x[1]).join(', ') || 'starting';
+}
+function diffEstimate(d) {
+  const pv = (S.taskBoard && S.taskBoard.difficulty_providers) || {};
+  const models = ((d && d.models) || []).filter((m) => pv[m.provider]).length || 1; const rounds = (d && d.attempts) || 3;
+  return { models, rounds, low: models * 100, high: models * rounds * 500 };
+}
+function difficultyLine(t, x, b) {
+  const d = (b.difficulty || {})[t.id]; if (!d || !d.testable) return '';
+  const L = d.latest; const pv = b.difficulty_providers || {}; const est = diffEstimate(S.diff);
+  const head = !L ? 'Not tested yet.' : L.status === 'running'
+    ? '<b>Running</b>: round ' + esc(L.round) + ' of ' + esc(L.rounds) + ' (' + esc(diffRunsSummary(L)) + '). ' + usd2(L.cost_cents) + ' so far. Started ' + fmtTime(L.created_at) + '.'
+    : '<b>' + esc((DIFF_VERDICT[L.verdict] || DIFF_VERDICT.inconclusive)[0]) + '</b>' + (L.status === 'stopped' ? ' (stopped)' : '') + '. ' + esc(L.note || '') + ' ' + usd2(L.cost_cents) + ', ' + fmtTime(L.finished_at || L.created_at) + '.';
+  const gate = d.required ? '<p class="muted" style="font-size:14px">' + (d.override ? 'Opens without the test, because: ' + esc(d.override) + ' <button class="btn sm quiet" data-act="diffGate" data-id="' + esc(t.id) + '" data-override="">Remove the reason</button>'
+    : 'It must resist this test before it opens.') + ' <button class="btn sm quiet" data-act="diffGate" data-id="' + esc(t.id) + '" data-required="false">Do not require it</button></p>'
+    : '<p class="muted" style="font-size:14px">Opening does not wait for this test. <button class="btn sm quiet" data-act="diffGate" data-id="' + esc(t.id) + '" data-required="true">Require it before opening</button></p>';
+  const override = d.required && !d.override && !(L && L.verdict === 'resisted') ? '<form data-form="diffOverride" data-id="' + esc(t.id) + '" class="inline"><label class="fld">Or open it without passing, with the reason<input type="text" name="reason" minlength="10" maxlength="1000" required></label><button class="btn sm quiet" type="submit">Record the reason</button><p class="err" role="alert" style="flex-basis:100%"></p></form>' : '';
+  const can = x.has_solution && !x.retired && pv.anthropic && !(L && L.status === 'running');
+  const why = !pv.anthropic ? ' disabled title="Needs ANTHROPIC_API_KEY in Netlify"' : !x.has_solution ? ' disabled title="Add the hidden solution first"' : '';
+  const run = !(L && L.status === 'running') && !x.retired ? '<button class="btn sm" data-act="diffRun" data-id="' + esc(t.id) + '"' + (can ? ' data-confirm="Run the frontier difficulty test? ' + esc(est.models === 2 ? 'Claude Fable and GPT each attempt' : 'The model attempts') + ' the task as an agent, up to ' + esc(est.rounds) + ' time' + (est.rounds === 1 ? '' : 's') + ' each, and Claude grades every attempt against the hidden solution. It stops at the first solve. An attempt usually costs $1 to $5 (about ' + usd(est.low) + ' to ' + usd(est.high) + ' in all) from the monthly difficulty budget, and a round can take one to three hours."' : why) + '>' + (L ? 'Run the test again' : 'Run the difficulty test') + '</button>' : '';
+  const more = (L ? ' <button class="btn sm quiet" data-act="diffShow" data-id="' + esc(L.id) + '" data-task="' + esc(t.id) + '">Show the attempts</button>' : '') +
+    (L && L.status === 'running' ? ' <button class="btn sm quiet" data-act="diffStop" data-id="' + esc(L.id) + '" data-confirm="Stop this test? Attempts in flight are dropped; what they cost so far stays recorded.">Stop</button>' : '');
+  return '<h4 style="margin-top:14px">Frontier difficulty test</h4><p style="font-size:14.5px" data-diff="' + esc(L ? L.verdict || L.status : 'none') + '">' + head + '</p>' + gate + override +
+    '<p>' + run + more + '</p><div id="dt-' + esc(t.id) + '"></div>';
+}
+ACTS.diffRun = async (d) => {
+  const r = await api('POST', '/admin/tasks/' + d.id + '/difficulty');
+  await kickDifficulty();
+  await after('The difficulty test started. Each attempt is sent now; results come in over the next hours, and the page shows them when you reload it.');
+  return r;
+};
+async function kickDifficulty() { try { const t = await token(); await fetch('/api-bg/difficulty', { method: 'POST', headers: t ? { Authorization: 'Bearer ' + t } : {} }); } catch (e) { /* the sweep runs it within 5 minutes */ } }
+ACTS.diffStop = async (d) => { await api('POST', '/admin/difficulty/' + d.id + '/stop'); await after('Stopped.'); };
+ACTS.diffGate = async (d) => {
+  const body = d.required !== undefined ? { required: d.required === 'true' } : { override: null };
+  await api('POST', '/admin/tasks/' + d.id + '/difficulty-gate', body);
+  await after(d.required === 'true' ? 'This task must now resist the test before it opens.' : d.required === 'false' ? 'Opening no longer waits for the test.' : 'The reason is removed.');
+};
+FORMS.diffOverride = async (f, v) => { await api('POST', '/admin/tasks/' + f.dataset.id + '/difficulty-gate', { override: v.reason }); await after('Recorded. It can open without passing the test.'); };
+ACTS.diffShow = async (d) => {
+  const x = await api('GET', '/admin/difficulty/' + d.id);
+  const t = ((S.taskBoard && S.taskBoard.tasks) || []).find((z) => z.id === d.task) || { requirements: [], rubric: [] };
+  const box = document.getElementById('dt-' + d.task); if (!box) return;
+  const row = (r) => {
+    const o = DIFF_OUTCOME[r.outcome] || (r.status === 'waiting' ? ['Waiting', 'wait'] : ['Working', 'wait']);
+    const u = r.usage || {};
+    return '<div class="slip ' + ({ act: 'st-act', ok: 'st-ok', wait: 'st-wait' }[o[1]] || '') + '" style="margin:10px 0"><div class="slip-h"><div><p><b>Round ' + esc(r.round) + ': ' + esc(PROVIDER_LABEL[r.provider] || r.provider) + ' ' + esc(r.model) + '</b>, effort ' + esc(r.effort) +
+      '. ' + (u.turns ? esc(u.turns) + ' turn' + (u.turns === 1 ? '' : 's') + ', ' : '') + Math.round(((u.input_tokens || 0) + (u.output_tokens || 0)) / 1000) + 'k tokens, ' + usd2(r.cost_cents) + '.' +
+      (r.key_hits && r.key_hits.total ? ' Exact answers in the work: ' + esc(r.key_hits.found) + ' of ' + esc(r.key_hits.total) + '.' : '') + '</p>' +
+      (r.flags && r.flags.length ? '<p class="muted" style="font-size:14px">' + r.flags.map((fl) => esc({ most_answers_present: 'The grading failed it, but the work holds most exact answers: check it by hand.', few_answers_present: 'The grading passed it, but few exact answers appear in the work.', text_answer: 'It answered in text, not with files.', no_answer: 'No work handed in within the budget.' }[fl] || fl)).join(' ') + '</p>' : '') +
+      (r.error ? '<p class="muted" style="font-size:14px">' + esc(r.error) + '</p>' : '') + (r.resolved ? '<p class="muted" style="font-size:14px">Settled by hand: ' + esc(r.resolved_note || '') + '</p>' : '') + '</div>' +
+      '<span class="stamp ' + o[1] + '">' + esc(o[0]) + '</span></div>' +
+      (r.attempt && (r.attempt.files || []).length ? '<details><summary>What the model handed in (' + r.attempt.files.length + ' file' + (r.attempt.files.length === 1 ? '' : 's') + ')</summary>' + (r.attempt.note ? '<p class="muted">' + esc(r.attempt.note) + '</p>' : '') +
+        r.attempt.files.map((fl) => '<p class="code" style="margin:8px 0 2px">' + esc(fl.path) + '</p><pre class="mat" tabindex="0">' + esc(fl.content) + '</pre>').join('') + '</details>' : '') +
+      (r.reading ? '<details><summary>Claude\'s grading against the hidden solution</summary>' + readingHtml(r.reading, t, true, 'Grading against the hidden solution') + '</details>' : '') +
+      (r.status === 'done' ? '<form data-form="diffSettle" data-id="' + esc(r.id) + '" class="inline"><label class="fld">' + (r.outcome === 'unclear' ? 'Settle this grading by hand' : 'Correct this grading') + '<select name="outcome">' + opt('failed', 'It failed', r.outcome !== 'solved') + opt('solved', 'It solved the task', r.outcome === 'solved') + '</select></label>' +
+        '<label class="fld">Why (recorded)<input type="text" name="note" minlength="10" maxlength="1000" required></label><button class="btn sm" type="submit">Settle</button><p class="err" role="alert" style="flex-basis:100%"></p></form>' : '') + '</div>';
+  };
+  box.innerHTML = '<p class="muted" style="font-size:14px">' + esc((x.plan || []).map((m) => m.model).join(' and ')) + ', up to ' + esc(x.rounds) + ' round' + (x.rounds === 1 ? '' : 's') + ', effort ' + esc(x.effort) + '. ' + usd2(x.cost_cents) + ' in all.</p>' + (x.runs || []).map(row).join('');
+};
+FORMS.diffSettle = async (f, v) => { await api('POST', '/admin/difficulty/runs/' + f.dataset.id + '/resolve', { outcome: v.outcome, note: v.note }); await after('Settled. The verdict is updated.'); };
+// the section on the Expert work page: this month's spending, the settings and the latest tests
+function difficultyHtml(d) {
+  if (!d) return '';
+  const pv = d.providers || {};
+  const model = (p) => ((d.models || []).find((m) => m.provider === p) || {}).model || '';
+  const tests = (d.tests || []).slice(0, 12).map((x) => '<li><span class="code">' + esc(x.code) + '</span> ' + esc(x.title) + ': <b>' + esc(x.status === 'running' ? 'running, round ' + x.round + ' of ' + x.rounds : (DIFF_VERDICT[x.verdict] || DIFF_VERDICT.inconclusive)[0]) + '</b>, ' + usd2(x.cost_cents) + ', ' + fmtTime(x.created_at) + '</li>').join('');
+  return '<h2>Frontier difficulty test</h2><p class="muted">Before frontier content opens, the strongest models attempt it as agents with a Python sandbox, at ' + esc(d.effort) + ' effort, up to ' + esc(d.attempts) + ' time' + (d.attempts === 1 ? '' : 's') + ' each; Claude grades every attempt against the hidden solution. A task is frontier-hard only when every attempt fails. One solve ends the test.</p>' +
+    '<dl class="facts"><div><dt>Spent ' + esc(d.month) + '</dt><dd class="num">' + usd2(d.spent_cents) + '</dd></div><div><dt>Monthly cap</dt><dd class="num">' + usd2(d.cap_cents) + '</dd></div><div><dt>Left</dt><dd class="num">' + usd2(d.left_cents) + '</dd></div>' +
+    '<div><dt>Claude</dt><dd>' + (pv.anthropic ? esc(model('anthropic') || 'not in the plan') : 'Add ANTHROPIC_API_KEY') + '</dd></div><div><dt>GPT</dt><dd>' + (pv.openai ? esc(model('openai') || 'not in the plan') : 'Add OPENAI_API_KEY in Netlify') + '</dd></div></dl>' +
+    '<details><summary>Difficulty test settings</summary><form data-form="diffSettings"><div class="grid"><label class="fld">Monthly cap (USD)<input type="text" name="cap" value="' + esc(d.cap_cents / 100) + '" required></label>' +
+    '<label class="fld">Attempts per model<select name="attempts">' + [1, 2, 3, 4, 5].map((n) => opt(n, String(n), n === d.attempts)).join('') + '</select></label>' +
+    '<label class="fld">Effort<select name="effort">' + [['max', 'Maximum'], ['xhigh', 'Extra high'], ['high', 'High']].map((e) => opt(e[0], e[1], e[0] === d.effort)).join('') + '</select></label>' +
+    '<label class="fld">Claude model (empty: leave Claude out)<input type="text" name="anthropic" value="' + esc(model('anthropic')) + '"></label>' +
+    '<label class="fld">OpenAI model (empty: leave GPT out)<input type="text" name="openai" value="' + esc(model('openai')) + '"></label>' +
+    '<label class="check wide"><input type="checkbox" name="gate"' + (d.gate ? ' checked' : '') + '> Tasks marked for the test cannot open until they resist it</label></div>' +
+    '<p class="err" role="alert"></p><div class="actions"><button class="btn" type="submit">Save</button></div></form></details>' +
+    (tests ? '<details><summary>Latest tests (' + (d.tests || []).length + ')</summary><ul style="font-size:14px">' + tests + '</ul></details>' : '');
+}
+FORMS.diffSettings = async (f, v) => {
+  const cap = Math.round(Number(String(v.cap).replace(/[$,\s]/g, '')) * 100);
+  if (!(cap >= 0)) throw new Error('Give the monthly cap in dollars.');
+  const models = [['anthropic', v.anthropic], ['openai', v.openai]].filter((m) => String(m[1] || '').trim()).map((m) => ({ provider: m[0], model: String(m[1]).trim() }));
+  if (!models.length) throw new Error('Name at least one model.');
+  await api('PATCH', '/admin/difficulty/settings', { cap_cents: cap, attempts: Number(v.attempts), effort: v.effort, gate: v.gate === 'on', models });
+  await after('Difficulty test settings saved.');
+};
 ACTS.loadSolution = async (d) => {
   const r = await api('GET', '/admin/tasks/' + d.id + '/solution');
   const t = ((S.taskBoard && S.taskBoard.tasks) || []).find((x) => x.id === d.id) || { requirements: [], rubric: [] };
