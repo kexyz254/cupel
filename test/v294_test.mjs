@@ -239,12 +239,14 @@ sql(`update app.task_solutions set solution = solution || ' ${SECRET}' where tas
 const work = async (rounds = 12) => { for (let i = 0; i < rounds; i++) { sql(`update app.difficulty_runs set next_at = now() where status in ('waiting','working')`); const o = await api.runDifficulty({ windowMs: 13 * 60_000 }); if (!o.steps) break; } };
 
 let r = await call(admin, 'GET', '/admin/difficulty');
-check('defaults: $100 a month, 3 attempts per model, Fable 5.2 and GPT-6.2 Astra at maximum effort, the gate on, both providers reachable',
-  ok(r) && r.body.cap_cents === 10000 && r.body.attempts === 3 && r.body.effort === 'max' && r.body.gate === true && r.body.models.map((m) => m.model).join() === 'claude-fable-5-2,gpt-6.2-astra' &&
+// 2.9.5 changed the default plan to a ladder (the Opus screen, then Fable, then GPT, one at a time): this suite checks the 2.9.4 logic
+// with the 2.9.4 plan (Fable and GPT, both at once), set below; test/v295_test.mjs checks the ladder
+check('defaults: $100 a month, 3 attempts per model, the Opus screen then Fable 5.2 and GPT-6.2 Astra at maximum effort, the gate on, both providers reachable',
+  ok(r) && r.body.cap_cents === 10000 && r.body.attempts === 3 && r.body.effort === 'max' && r.body.gate === true && r.body.models.map((m) => m.model).join() === 'claude-opus-5-5,claude-fable-5-2,gpt-6.2-astra' &&
   r.body.providers.anthropic && r.body.providers.openai && r.body.spent_cents === 0, r.body);
 check('a worker cannot see it, change it or start a test', !ok(await call(worker, 'GET', '/admin/difficulty')) && !ok(await call(worker, 'PATCH', '/admin/difficulty/settings', { attempts: 1 })) && !ok(await call(worker, 'POST', '/admin/tasks/' + S20 + '/difficulty')));
-r = await call(admin, 'PATCH', '/admin/difficulty/settings', { attempts: 2 });
-check('the owner sets the attempts per model', ok(r) && r.body.attempts === 2);
+r = await call(admin, 'PATCH', '/admin/difficulty/settings', { attempts: 2, parallel: 2, models: [{ provider: 'anthropic', model: 'claude-fable-5-2' }, { provider: 'openai', model: 'gpt-6.2-astra' }] });
+check('the owner sets the attempts per model', ok(r) && r.body.attempts === 2 && r.body.parallel === 2);
 check('a model name is checked', !ok(await call(admin, 'PATCH', '/admin/difficulty/settings', { models: [{ provider: 'anthropic', model: 'Claude Fable!' }] })) &&
   !ok(await call(admin, 'PATCH', '/admin/difficulty/settings', { models: [{ provider: 'google', model: 'gemini-4' }] })));
 sql(`update app.paid_tasks set kind = 'project' where code = 'C-0001'`);   // stands in for client work
@@ -342,12 +344,12 @@ check('the worker leaves a stopped test alone', svc.calls.length === before);
 const nowSpent = Number(sql(`select cents from app.difficulty_spend`));
 await call(admin, 'PATCH', '/admin/difficulty/settings', { cap_cents: nowSpent + 600 });
 r = await call(admin, 'POST', '/admin/tasks/' + S20 + '/difficulty');
-check('a test needs about $5 of budget per model left this month', r.status === 400 && /not enough of this month's difficulty budget is left/.test(r.body.error), r.body);
-await call(admin, 'PATCH', '/admin/difficulty/settings', { cap_cents: nowSpent + 1000, attempts: 3 });
+check('a test needs the budget for a whole round left this month (2.9.5: every cap of the plan)', r.status === 400 && /not enough of this month's difficulty budget is left/.test(r.body.error), r.body);
+await call(admin, 'PATCH', '/admin/difficulty/settings', { cap_cents: nowSpent + 3000, attempts: 3 });   // 2.9.5: one round = two $15 caps
 r = await call(admin, 'POST', '/admin/tasks/' + S20 + '/difficulty'); const t7 = r.body.test_id;
 await work();
 check('when the budget runs out between rounds, the test stops and says how far it got', sql(`select status || '|' || verdict from app.difficulty_tests where id = '${t7}'`) === 'stopped|inconclusive' &&
-  /budget ran out after round 1 of 3/.test(sql(`select note from app.difficulty_tests where id = '${t7}'`)), sql(`select status || '|' || coalesce(verdict, '-') || '|' || coalesce(note, '') from app.difficulty_tests where id = '${t7}'`));
+  /cannot pay for round 2 of 3/.test(sql(`select note from app.difficulty_tests where id = '${t7}'`)), sql(`select status || '|' || coalesce(verdict, '-') || '|' || coalesce(note, '') from app.difficulty_tests where id = '${t7}'`));
 r = await call(admin, 'GET', '/admin/difficulty');
 check('the overview lists the tests, this month\'s spending and what is left', ok(r) && r.body.tests.length === 7 && r.body.spent_cents === Number(sql(`select cents from app.difficulty_spend`)) && r.body.months.length === 1 && r.body.left_cents >= 0, r.body.left_cents);
 

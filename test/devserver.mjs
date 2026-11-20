@@ -18,6 +18,9 @@ if (process.argv.includes('--reset')) {
   const psql = (a) => execFileSync('psql', ['-h', '/tmp', '-p', '5433', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-q', ...a], { stdio: ['ignore', 'pipe', 'pipe'] });
   psql(['-d', 'postgres', '-c', `drop database if exists ${DB}`, '-c', `create database ${DB}`]);
   for (const f of readdirSync(ROOT + 'netlify/database/migrations').sort()) psql(['-d', DB, '-f', ROOT + 'netlify/database/migrations/' + f]);
+  // 2.9.5: new paid drafts are marked for the difficulty test; the older browser suites publish paid tasks freely, so the gate is off
+  // unless CUPEL_GATE=1 (the 2.9.4 and 2.9.5 suites check it)
+  if (process.env.CUPEL_GATE !== '1') psql(['-d', DB, '-c', 'update app.task_settings set difficulty_gate = false where id']);
 }
 // CUPEL_FAKE_AI=1: a stand-in for the Anthropic first look (browser tests never call the real service)
 const fakeAi = process.env.CUPEL_FAKE_AI === '1' ? { configured: true, model: 'stand-in', async firstLook(input) {

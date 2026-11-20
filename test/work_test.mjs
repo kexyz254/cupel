@@ -18,6 +18,8 @@ const psql = (args) => execFileSync('psql', ['-h', '/tmp', '-p', '5433', '-U', '
 psql(['-d', 'postgres', '-c', `drop database if exists ${DB}`, '-c', `create database ${DB}`]);
 execFileSync('python3', ['build.py'], { stdio: 'ignore' });
 for (const f of readdirSync('netlify/database/migrations').sort()) psql(['-d', DB, '-f', `netlify/database/migrations/${f}`]);
+// 2.9.5: new paid drafts are marked for the difficulty test; this suite publishes paid tasks freely, so the gate is off here
+psql(['-d', DB, '-c', 'update app.task_settings set difficulty_gate = false where id']);
 const quiet = { error() {}, warn() {} };
 const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: null, config: { adminEmails: ['admin@cupel.test'] }, log: quiet });
 const U = (n, email, name) => ({ sub: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, email, user_metadata: { full_name: name } });

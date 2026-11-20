@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent; OUT = ROOT / 'test' / 'shots'; OUT.mkdir(parents=True, exist_ok=True)
 PORT = 8807; BASE = f'http://127.0.0.1:{PORT}'; PW = 'correct horse battery'; DB = 'cupel_e2e294'
 srv = subprocess.Popen(['node', 'test/devserver.mjs', str(PORT), DB, '--reset'], cwd=ROOT,
-                       env={**os.environ, 'CUPEL_ADMIN_EMAILS': 'admin@cupel.test', 'CUPEL_FAKE_AI': '1', 'CUPEL_FAKE_DIFFICULTY': '1'}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                       env={**os.environ, 'CUPEL_ADMIN_EMAILS': 'admin@cupel.test', 'CUPEL_FAKE_AI': '1', 'CUPEL_FAKE_DIFFICULTY': '1', 'CUPEL_GATE': '1'}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 for _ in range(120):
     try: urllib.request.urlopen(BASE + '/api/health'); break
     except Exception: time.sleep(0.25)
@@ -57,6 +57,8 @@ try:
 
         ad = person()
         signup(ad, 'Peter Owner', 'admin@cupel.test')
+        # 2.9.5 made the default plan a ladder run one at a time (test/v295_e2e.py checks it): this suite checks the 2.9.4 page with the 2.9.4 plan
+        psql('''update app.task_settings set difficulty_parallel = 2, difficulty_models = '[{"provider": "anthropic", "model": "claude-fable-5-2"}, {"provider": "openai", "model": "gpt-6.2-astra"}]' ''')
         go(ad, '#admin/tasks')
         main = ad.inner_text('#main')
         check('Expert work shows the difficulty test: budget, cap, both models', 'Frontier difficulty test' in main and '$100.00' in main and 'claude-fable-5-2' in main and 'gpt-6.2-astra' in main, main[:300])
@@ -90,9 +92,7 @@ try:
 
         # the gate
         c5 = slip(ad, 'C-0005')
-        c5.locator('button[data-act="diffGate"][data-required="true"]').click(); settle(ad)
-        c5 = slip(ad, 'C-0005')
-        check('the owner requires the test before a task opens', 'It must resist this test before it opens.' in c5.inner_text())
+        check('a paid draft already requires the test before it opens (2.9.5 marks paid drafts)', 'It must resist this test before it opens.' in c5.inner_text())
         c5.locator('button[data-act="taskStatus"][data-status="open"]').click()
         ad.wait_for_selector('#toast.bad')
         check('publishing it untested is refused with the reason', 'must resist the frontier difficulty test' in ad.inner_text('#toast'), ad.inner_text('#toast'))
@@ -110,7 +110,7 @@ try:
         fm.locator('select[name="attempts"]').select_option('1'); fm.locator('input[name="cap"]').fill('150')
         fm.locator('button[type="submit"]').click(); settle(ad)
         main = ad.inner_text('#main')
-        check('the owner changes the attempts and the cap', 'up to 1 time each' in main and '$150.00' in main and psql('select difficulty_attempts || \'|\' || difficulty_cap_cents from app.task_settings') == '1|15000')
+        check('the owner changes the attempts and the cap', 'up to 1 round' in main and '$150.00' in main and psql('select difficulty_attempts || \'|\' || difficulty_cap_cents from app.task_settings') == '1|15000')
         check('the latest tests are listed', ad.locator('summary', has_text='Latest tests (2)').count() == 1)
 
         ph = person(390, 844)
