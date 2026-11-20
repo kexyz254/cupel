@@ -7,6 +7,7 @@ create or replace function pg_temp.as_user(u text) returns void language plpgsql
 begin execute 'reset role'; perform set_config('request.jwt.claims', json_build_object('sub', u)::text, false); execute 'set role authenticated'; end $$;
 create or replace function pg_temp.task(code text) returns uuid language sql security definer as $$ select id from app.paid_tasks where code = $1 $$;
 reset role;
+update app.task_settings set difficulty_gate = true where id;   -- 2.9.5: run.sh switches it off for the older suites
 insert into app.profiles(id, full_name, email) values
   ('00000000-0000-0000-0000-0000000a2941', 'Admin 2.9.4', 'admin294@cupel.test'), ('00000000-0000-0000-0000-0000000f2941', 'Expert 2.9.4', 'ex294@cupel.test')
 on conflict do nothing;
