@@ -1481,12 +1481,17 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     if (b.attempts !== undefined) p.attempts = v.int(b.attempts, 'the attempts per model', 1, 5);
     if (b.effort !== undefined) p.effort = v.oneOf(b.effort, 'the effort', ['high', 'xhigh', 'max']);
     if (b.gate !== undefined) p.gate = v.bool(b.gate, 'the gate');
+    if (b.attempt_cap_cents !== undefined) p.attempt_cap_cents = v.int(b.attempt_cap_cents, 'the cap per attempt', 100, 100000);
+    if (b.parallel !== undefined) p.parallel = v.int(b.parallel, 'the attempts at once', 1, 4);
     if (b.models !== undefined) {
       if (!Array.isArray(b.models) || !b.models.length || b.models.length > 4) throw bad('name one to four models');
       p.models = b.models.map((m, i) => {
         const model = v.str(m && m.model, 'model ' + (i + 1), 3, 60);
         if (!/^[a-z0-9][a-z0-9.-]{2,59}$/.test(model)) throw bad('name each model as its API id, for example claude-fable-5-2');
-        return { provider: v.oneOf(m && m.provider, 'the provider of model ' + (i + 1), ['anthropic', 'openai']), model };
+        const out = { provider: v.oneOf(m && m.provider, 'the provider of model ' + (i + 1), ['anthropic', 'openai']), model };
+        if (m && m.effort) out.effort = v.oneOf(m.effort, 'the effort of model ' + (i + 1), ['high', 'xhigh', 'max']);
+        if (m && m.cap_cents !== undefined && m.cap_cents !== null && m.cap_cents !== '') out.cap_cents = v.int(m.cap_cents, 'the cap per attempt of model ' + (i + 1), 100, 100000);
+        return out;
       });
     }
     if (!Object.keys(p).length) throw bad('nothing to change');
@@ -1853,6 +1858,7 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
   // 2.9.4: the difficulty test's worker, run by a background function (started by the owner's page and by the 5-minute sweep). Each step of
   // an attempt is short (send a turn, or collect it when it is done), so one run steps every attempt that is due and ends; the grading
   // (Claude against the hidden solution, up to a few minutes) starts only while there is time left. Never throws.
+  const usdText = (cents) => '$' + (Math.round(Number(cents) || 0) / 100).toFixed(2);
   async function runDifficulty({ windowMs = 12 * 60_000, max = 40 } = {}) {
     const until = Date.now() + windowMs; let steps = 0;
     if (!difficulty) return { steps };
@@ -1880,9 +1886,16 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
         return await gradeDifficultyRun(run, st.attempt, until, save, finish);
       }
       if (!run.test_running && st.phase !== 'poll') return await finish('skipped', { usage: run.usage });   // the test ended: nothing in flight to collect
+      // 2.9.5: an attempt has a hard cap. One that reached it without handing in work did not solve the task within its budget: no answer.
+      const cap = Number(run.cap_cents) || 0; const spent = Number(run.cost_cents) || 0;
+      const overCap = (c) => cap > 0 && c >= cap;
+      const capped = (cost, usage) => finish('no_answer', { flags: ['no_answer', 'attempt_budget'], cost, usage,
+        error: 'No work handed in: it used its ' + usdText(cap) + ' attempt budget (' + usdText(spent + (cost || 0)) + ') without finishing' });
       if (st.phase !== 'poll') {
+        if (run.status === 'working' && overCap(spent)) return await capped(0, run.usage);
+        // the budget already keeps aside all this attempt may still spend (its cap less what it spent): below zero, something else overspent
         const left = await svc('select app.difficulty_left_cents()');
-        if (left < (run.status === 'waiting' ? 500 : 0)) return await finish('error', { usage: run.usage, error: 'this month\'s difficulty budget ran out' });
+        if (left < 0) return await finish('error', { usage: run.usage, error: run.status === 'waiting' ? 'not enough of this month\'s difficulty budget is left to start this attempt (' + usdText(cap) + ' needed)' : 'this month\'s difficulty budget ran out' });
       }
       let out;
       try { out = await difficulty.step(run); }
@@ -1890,6 +1903,7 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
         if (e && e.permanent) return await finish('error', { cost: e.cost || 0, usage: run.usage, error: msg(e) });
         return await save(e && e.state ? e.state : null, 300, (e && e.cost) || 0, null, msg(e));
       }
+      if (!out.result && out.state && out.state.phase === 'submit' && overCap(spent + (out.cost_cents || 0)) && run.test_running) return await capped(out.cost_cents, out.usage);
       if (!out.result) return await save(out.state, out.next_seconds, out.cost_cents, out.usage, null);
       if (!run.test_running) return await finish('skipped', { cost: out.cost_cents, usage: out.usage });
       const r = out.result;

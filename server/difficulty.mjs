@@ -122,7 +122,11 @@ export function outcomeOf(r) {
 
 // USD cents for one response. Anthropic batches cost half. OpenAI reports cached input inside input_tokens; a code interpreter
 // container session costs about 3 cents.
+// 2.9.5: Anthropic cache reads are priced per model as billed (Fable and Mythos 0.025x the input price, Opus and Sonnet 5.5 0.05x, others 0.1x);
+// cache writes 1.25x (5 minutes) or 2x (1 hour), from usage.cache_creation when the API breaks them down.
 export const OPENAI_PRICES = { 'gpt-6.2-astra': [800, 4000], 'gpt-6.2-sol': [200, 1000], 'gpt-6.2': [800, 4000], 'gpt-6-astra': [1000, 5000] };
+const CACHE_READ = [['claude-fable', 0.025], ['claude-mythos', 0.025], ['claude-opus-5-5', 0.05], ['claude-sonnet-5-5', 0.05]];
+export const cacheReadMultiplier = (model) => (CACHE_READ.find(([k]) => String(model || '').startsWith(k)) || [null, 0.1])[1];
 export function costOf(provider, model, usage, { batch = false, containers = 0 } = {}) {
   if (!usage) return 0;
   if (provider === 'openai') {
@@ -134,18 +138,28 @@ export function costOf(provider, model, usage, { batch = false, containers = 0 }
   }
   const key = Object.keys(PRICES).find((k) => String(model || '').startsWith(k));
   const [pin, pout] = PRICES[key] || [800, 4000];
-  const input = (usage.input_tokens || 0) + 1.25 * (usage.cache_creation_input_tokens || 0) + 0.1 * (usage.cache_read_input_tokens || 0);
+  const cc = usage.cache_creation && typeof usage.cache_creation === 'object' ? usage.cache_creation : null;
+  const w1h = (cc && cc.ephemeral_1h_input_tokens) || 0;
+  const w5m = Math.max(0, (usage.cache_creation_input_tokens || 0) - w1h);
+  const input = (usage.input_tokens || 0) + 1.25 * w5m + 2 * w1h + cacheReadMultiplier(model) * (usage.cache_read_input_tokens || 0);
   return Math.ceil(((input * pin + (usage.output_tokens || 0) * pout) / 1e6) * (batch ? 0.5 : 1));
 }
-const addUsage = (u, add, turns = 1) => ({ input_tokens: ((u && u.input_tokens) || 0) + ((add && add.input_tokens) || 0), output_tokens: ((u && u.output_tokens) || 0) + ((add && add.output_tokens) || 0), turns: ((u && u.turns) || 0) + turns });
+const addUsage = (u, add, turns = 1) => {
+  const g = (o, k) => (o && o[k]) || 0;
+  const cachedIn = add && add.input_tokens_details ? g(add.input_tokens_details, 'cached_tokens') : 0;
+  return { input_tokens: g(u, 'input_tokens') + g(add, 'input_tokens'), output_tokens: g(u, 'output_tokens') + g(add, 'output_tokens'), turns: g(u, 'turns') + turns,
+    cache_read_tokens: g(u, 'cache_read_tokens') + g(add, 'cache_read_input_tokens') + cachedIn, cache_write_tokens: g(u, 'cache_write_tokens') + g(add, 'cache_creation_input_tokens') };
+};
+// an account with no credit left: nothing will work until it is topped up, so the attempt ends at once instead of being tried again
+const NO_CREDIT = /credit balance|insufficient[_ ]quota|exceeded your current quota|billing|payment required/i;
 
 class StepError extends Error {
-  constructor(message, { permanent = false, state = null, status = 0, apiMessage = '' } = {}) { super(message); this.permanent = permanent; this.state = state; this.status = status; this.apiMessage = apiMessage; }
+  constructor(message, { permanent = false, state = null, status = 0, apiMessage = '', code = '' } = {}) { super(message); this.permanent = permanent; this.state = state; this.status = status; this.apiMessage = apiMessage; this.code = code; }
 }
 const lowerEffort = (e) => EFFORTS[EFFORTS.indexOf(e) + 1] || null;
 
 export function makeDifficulty({ anthropicKey = '', anthropicBase = '', openaiKey = '', openaiBase = '', openaiTier = '', fetchImpl = (...a) => fetch(...a),
-  maxOutput = 128000, maxTurns = 10, timeoutMs = 60_000, now = () => Date.now() } = {}) {
+  maxOutput = 128000, maxTurns = 10, timeoutMs = 60_000, now = () => Date.now(), cacheTtl = '5m' } = {}) {
   const aBase = String(anthropicBase || 'https://api.anthropic.com').replace(/\/+$/, '');
   const oBase = String(openaiBase || 'https://api.openai.com').replace(/\/+$/, '');
   const has = (p) => Boolean(p === 'anthropic' ? anthropicKey : p === 'openai' ? openaiKey : false);
@@ -162,7 +176,10 @@ export function makeDifficulty({ anthropicKey = '', anthropicBase = '', openaiKe
     if (res.ok && text) return res.text();
     let j = {}; try { j = await res.json(); } catch { /* not JSON */ }
     if (!res.ok) {
-      const msg = String((j && j.error && (j.error.message || (j.error.error && j.error.error.message))) || '');
+      const msg = String((j && j.error && (j.error.message || (j.error.error && j.error.error.message) || j.error.code)) || '');
+      if ([400, 402, 403, 429].includes(res.status) && NO_CREDIT.test(msg + ' ' + ((j && j.error && (j.error.type || j.error.code)) || ''))) {
+        throw new StepError('the ' + (provider === 'anthropic' ? 'Anthropic' : 'OpenAI') + ' account has no credit left: top it up, then run the test again', { permanent: true, status: res.status, apiMessage: msg, code: 'no_credit' });
+      }
       // a wrong key or a request the API will never accept ends the attempt; a busy or failing service is tried again later
       const permanent = [400, 401, 403, 404, 422].includes(res.status);
       throw new StepError(who + ' answered ' + res.status + (msg ? ': ' + msg.slice(0, 200) : ''), { permanent, status: res.status, apiMessage: msg });
@@ -175,13 +192,17 @@ export function makeDifficulty({ anthropicKey = '', anthropicBase = '', openaiKe
     const st = { phase: 'submit', turns: 0, nudged: false, effort: run.effort, ...(run.state || {}) };
     if (!st.messages) st.messages = [{ role: 'user', content: agentPrompt(run.task, starterFiles(run.starter)) }];
     if (st.phase === 'submit') {
+      // 2.9.5: the conversation is cached (automatic caching moves the breakpoint forward as the agent works), so each step of the agent
+      // re-reads its history at the cache price instead of the full price
       const params = { model: run.model, max_tokens: maxOutput, system: AGENT_SYSTEM, tools: [CODE_TOOL, SUBMIT_TOOL], tool_choice: { type: 'auto' },
-        messages: st.messages, output_config: { effort: st.effort }, ...(st.container ? { container: st.container } : {}) };
+        messages: st.messages, output_config: { effort: st.effort }, ...(st.container ? { container: st.container } : {}),
+        ...(st.nocache ? {} : { cache_control: cacheTtl === '1h' ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' } }) };
       const custom = 'r' + String(run.id).replace(/[^a-zA-Z0-9]/g, '').slice(0, 40) + 't' + st.turns;
       let j;
       try { j = await http('anthropic', 'POST', '/v1/messages/batches', { requests: [{ custom_id: custom, params }] }); }
       catch (e) {
         const lower = lowerEffort(st.effort);
+        if (e.status === 400 && !st.nocache && /cache_control|cach/i.test(e.apiMessage)) return { state: { ...st, nocache: true }, next_seconds: 0, cost_cents: 0, usage: run.usage };
         if (e.status === 400 && lower && /effort|output_config/i.test(e.apiMessage)) return { state: { ...st, effort: lower }, next_seconds: 0, cost_cents: 0, usage: run.usage };
         e.state = st; throw e;
       }
@@ -202,8 +223,10 @@ export function makeDifficulty({ anthropicKey = '', anthropicBase = '', openaiKe
     if (res.type === 'errored') {
       const inner = (res.error && (res.error.error || res.error)) || {};
       const msg = String(inner.message || inner.type || 'error');
+      if (NO_CREDIT.test(msg)) throw new StepError('the Anthropic account has no credit left: top it up, then run the test again', { permanent: true, code: 'no_credit' });
       if (inner.type === 'invalid_request_error') {
         const lower = lowerEffort(st.effort);
+        if (!st.nocache && /cache_control|cach/i.test(msg)) return { state: { ...resend, nocache: true }, next_seconds: 0, cost_cents: 0, usage: run.usage };
         if (lower && /effort|output_config/i.test(msg)) return { state: { ...resend, effort: lower }, next_seconds: 0, cost_cents: 0, usage: run.usage };
         throw new StepError('the Anthropic API refused the request: ' + msg.slice(0, 200), { permanent: true });
       }
@@ -270,7 +293,9 @@ export function makeDifficulty({ anthropicKey = '', anthropicBase = '', openaiKe
     const cost = costOf('openai', r.model || run.model, r.usage, { containers });
     if (r.status === 'failed' || r.status === 'cancelled') {
       const msg = String((r.error && (r.error.message || r.error.code)) || r.status);
-      const err = new StepError('the response ' + r.status + ' (' + msg.slice(0, 160) + '): sending it again', { state: { ...st, phase: 'submit' } });
+      const err = NO_CREDIT.test(msg + ' ' + ((r.error && r.error.code) || ''))
+        ? new StepError('the OpenAI account has no credit left: top it up, then run the test again', { permanent: true, code: 'no_credit' })
+        : new StepError('the response ' + r.status + ' (' + msg.slice(0, 160) + '): sending it again', { state: { ...st, phase: 'submit' } });
       err.cost = cost; throw err;
     }
     const usage = addUsage(run.usage, r.usage);
