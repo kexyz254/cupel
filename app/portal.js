@@ -146,6 +146,7 @@ const isLead = (me) => !!(me && me.roles && me.roles.includes('lead'));
 function tabsFor(me) {
   const r = me.roles, admin = r.includes('admin'), rev = r.includes('reviewer');
   const t = [['overview', 'Overview'], ['expert', 'Assessments'], ['tasks', 'Expert work', me.tasks && me.tasks.live ? me.tasks.live : 0], ['frontier', 'Frontier tasks'], ['intake', 'Task intake']];
+  if (me.chat && me.chat.member) t.push(['chat', 'Chat', me.chat.unread || 0]);   // 2.9.7
   if (me.pods > 0) t.push(['projects', 'Projects']);
   if (rev || admin) t.push(['review', 'Reviews', me.reviews_pending]);
   t.push(['client', 'Business', me.business_actions || 0]);
@@ -170,6 +171,7 @@ function render() {
   return rendering;
 }
 async function renderNow() {
+  chatStop();   // 2.9.7: a view other than the chat must not keep polling it
   lastPath = location.pathname;
   if (location.pathname.startsWith('/verify')) { $('#tabs').classList.add('hide'); renderWho(); return renderVerify(); }
   if (!S.session && location.hash.startsWith('#start/')) { store.set('cupel.next', location.hash); S.pending = decodeURIComponent(location.hash.slice(7)); }
@@ -182,6 +184,7 @@ async function renderNow() {
     try { S.me = await api('GET', '/me'); } catch (e) { if (!S.session) return renderNow(); renderWho(); return main(errBox(e)); }
     syncBackground(S.me);
   }
+  chatBadgeLoop();
   renderWho();
   const ts = tabsFor(S.me); const [tab0, sub] = parseHash(); const tab = tab0 === 'business' ? 'client' : tab0;
   const cur = tab === 'start' || tab === 'order' ? tab : ts.find((x) => x[0] === tab) ? tab : 'overview';
@@ -2634,9 +2637,12 @@ function tiTiles(r) {
   return '<div class="ti-tiles"><div><b>' + money(r.pay_cents || 0) + '</b><span>per accepted task</span></div><div><b class="code">' + esc(r.model) + '</b><span>at ' + esc(r.effort) + ' effort</span></div>' +
     '<div><b>' + esc(tiHours(r.budget_minutes)) + '</b><span>per probe trial, at least</span></div><div><b>' + esc(r.max_passes) + ' of ' + esc(r.trials) + '</b><span>passes at most</span></div></div>';
 }
+// 2.9.7: the domains Cupel takes for now
+const tiDomains = (r) => ((r.domains || []).length ? '<p class="ti-domains"><b>Domains for now:</b> ' + r.domains.map((d) => '<span class="ti-chip">' + esc(d) + '</span>').join(' ') + '</p>' : '');
 // the task instructions, as what to check before sending
 function tiChecklist(r) {
-  const items = ['The reference solution in solution/ passes every hidden case, and a no-op fails. Keep the runs in authoring/.',
+  const items = ['The task is in one of the domains Cupel takes for now: ' + (r.domains || []).join(', ') + '.',
+    'The reference solution in solution/ passes every hidden case, and a no-op fails. Keep the runs in authoring/.',
     'The difficulty probe: at least ' + r.trials + ' trials of ' + r.model + ' at ' + r.effort + ' effort, ' + tiHours(r.budget_minutes) + ' each, with at most ' + r.max_passes + ' passes, recorded in authoring/difficulty_probe.json.',
     'One log per probe trial in authoring/probe/ (or an https log_url), with no keys or tokens in it.',
     'instruction.md states the problem, the inputs and the output exactly; everything the verifier checks is in it or in the public contract.',
@@ -2695,11 +2701,13 @@ function tiTrials(list, admin) {
     list.map((x) => '<tr><td class="code">' + esc(x.model) + '</td><td>' + esc(x.effort) + '</td><td>' + esc(x.budget_minutes) + '</td><td>' + esc(x.agent || '') + '</td><td>' + esc(x.outcome) + '</td><td>' + fmtDate(x.at) + '</td>' +
       (admin ? '<td class="num">' + money(x.cost_cents || 0) + '</td><td><button class="linkish" data-act="tiTrialRemove" data-id="' + esc(x.id) + '" data-confirm="Remove this trial? The task\'s status is worked out again.">Remove</button></td>' : '') + '</tr>').join('') + '</tbody></table>';
 }
-function tiUploadForm(rule, taskId) {
+function tiUploadForm(rule, taskId, curDomain) {
   return '<form class="slip" data-form="intakeUpload"' + (taskId ? ' data-task="' + esc(taskId) + '"' : '') + '>' +
     '<h3 style="margin-top:0">' + (taskId ? 'Send a new version' : 'Upload your task') + '</h3>' +
     '<p class="muted">One .zip (up to 4 MB) in the agent-task layout: instruction.md, task.toml, environment/, tests/ (a separate verifier that writes /logs/verifier/reward.txt), solution/, ' +
     'and authoring/ with the probe report (authoring/difficulty_probe.json) and its logs. Start from the <a href="/intake-bundle-template.zip">intake template</a>.</p>' +
+    '<label class="fld">Domain<select name="domain" required><option value="">Choose the task\'s domain</option>' + (rule.domains || []).map((d) => '<option' + (d === curDomain ? ' selected' : '') + '>' + esc(d) + '</option>').join('') +
+    '</select><small>Cupel takes tasks in these domains for now.</small></label>' +
     '<label class="fld">Task (.zip)<input type="file" name="zip" accept=".zip,application/zip" required></label>' +
     '<fieldset class="tools"><legend>Declarations</legend>' + TI_DECL.map(([k, t]) => '<label class="check"><input type="checkbox" name="d_' + k + '" required> ' + esc(t.replace('{fee}', money(rule.pay_cents || 0))) + '</label>').join('') + '</fieldset>' +
     '<fieldset class="tools"><legend>Did you use AI tools to build the task?</legend><label class="check"><input type="radio" name="ai_used" value="no" required> No</label>' +
@@ -2713,7 +2721,8 @@ FORMS.intakeUpload = async (f, v) => {
   const declarations = Object.fromEntries(TI_DECL.map(([k]) => [k, v['d_' + k] === 'on']));
   declarations.ai_used = v.ai_used === 'yes'; declarations.ai_tools = v.ai_tools || '';
   let r;
-  try { r = await api('POST', '/intake/tasks', { data_b64: await readFileB64(file), declarations, task_id: f.dataset.task || null }); }
+  if (!v.domain) throw new Error('Choose the task\'s domain.');
+  try { r = await api('POST', '/intake/tasks', { data_b64: await readFileB64(file), declarations, domain: v.domain, task_id: f.dataset.task || null }); }
   catch (e) {
     if (e.checks) { const err = f.querySelector('.err'); err.innerHTML = esc(e.message.split(':')[0]) + ':<ul>' + e.checks.hard.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' + ((e.checks.flags || []).length ? '<p>Also worth fixing:</p><ul>' + e.checks.flags.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : ''); return; }
     throw e;
@@ -2738,14 +2747,14 @@ VIEWS.intake = async () => {
   const x = await api('GET', '/intake/mine');
   const rule = x.rule || {}; const tasks = x.tasks || [];
   const taskHtml = tasks.map((t) => '<div class="slip"><div class="slip-h"><div><h3>' + esc(t.code) + (t.summary && t.summary.name ? ': ' + esc(t.summary.name) : '') + '</h3><p>Version ' + esc(t.version) +
-      (t.bundle ? ', ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files' : '') + ', sent ' + fmtDate(t.submitted_at) + '. Offer: ' + money(t.offer_cents || 0) + '.</p></div>' + tiStamp(t.status) + '</div>' +
+      (t.bundle ? ', ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files' : '') + ', sent ' + fmtDate(t.submitted_at) + '. ' + (t.domain ? esc(t.domain) + '. ' : '') + 'Offer: ' + money(t.offer_cents || 0) + '.</p></div>' + tiStamp(t.status) + '</div>' +
     (t.admin_note ? '<p><b>From Cupel:</b> ' + esc(t.admin_note) + '</p>' : '') +
     (t.status === 'accepted' ? '<p><b>Accepted.</b> ' + money(t.pay_cents || 0) + ' was added to your earnings' + (t.paid && t.paid.in_payout ? ' and is in a payout.' : ': request it under Expert work.') + '</p>' : '') +
     tiVerdict(t) + tiInstruction(t, false) + tiEvidence(t, false) + ((t.checks || []).length ? '<p class="muted">Check notes: ' + t.checks.map(esc).join(' ') + '</p>' : '') + tiTrials(t.trials, false) +
     '<div class="actions"><button class="btn sm quiet" data-act="tiDownload" data-id="' + esc(t.id) + '">Download what you sent</button>' +
     (['returned', 'too_easy'].includes(t.status) ? '<button class="btn sm" data-act="tiShowUpload" data-id="' + esc(t.id) + '">Send a new version</button>' : '') +
     ([...TI_OPEN, 'returned'].includes(t.status) ? '<button class="linkish" data-act="tiWithdraw" data-id="' + esc(t.id) + '" data-confirm="Withdraw ' + esc(t.code) + '? Cupel stops looking at it and does not pay for it.">Withdraw</button>' : '') + '</div>' +
-    (['returned', 'too_easy'].includes(t.status) ? '<div id="tiv-' + esc(t.id) + '" hidden>' + tiUploadForm(rule, t.id) + '</div>' : '') + '</div>').join('');
+    (['returned', 'too_easy'].includes(t.status) ? '<div id="tiv-' + esc(t.id) + '" hidden>' + tiUploadForm(rule, t.id, t.domain) + '</div>' : '') + '</div>').join('');
   const n = (k) => tasks.filter((t) => t.status === k).length;
   const tally = [['submitted', 'new'], ['in_review', 'in review'], ['verified', 'verified'], ['too_easy', 'too easy'], ['returned', 'returned'], ['accepted', 'accepted'], ['rejected', 'rejected']]
     .filter(([k]) => n(k)).map(([k, l]) => n(k) + ' ' + l);
@@ -2753,7 +2762,7 @@ VIEWS.intake = async () => {
     '<p class="lede">Cupel buys finished, verifiable agent tasks built from real professional work. Show that ' + esc(rule.model) + ' fails your task, send the task only, and Cupel pays <b>' + money(rule.pay_cents || 0) +
     '</b> for every task it verifies and accepts, as an earning you request like any Cupel pay.</p>' +
     '<div class="actions"><a class="btn seal" href="/intake" target="_blank" rel="noopener">Read the guide</a><a class="btn" href="/intake-bundle-template.zip">Download the template</a></div></div>' +
-    tiTiles(rule) +
+    tiTiles(rule) + tiDomains(rule) +
     (rule.on === false ? '<div class="notice">Task intake is closed for now. Tasks you already sent keep their place.</div>' : '') +
     (tasks.length ? '<h2>Your tasks</h2><p class="muted">' + esc(tally.join(' · ')) + (x.earned_cents ? ' · ' + money(x.earned_cents) + ' earned here' : '') + '</p>' + taskHtml : '') +
     (rule.on === false ? '' : '<h2>' + (tasks.length ? 'Send another task' : 'Send a task') + '</h2><div class="two">' + tiUploadForm(rule, null) + tiChecklist(rule) + '</div>') + '</div>');
@@ -2768,7 +2777,7 @@ ADMIN.intake = async () => {
   const total = shown.reduce((a, k) => a + (c[k] || 0), 0);
   const stat = (k, label) => '<button type="button" class="ti-stat" data-act="tiFilter" data-s="' + k + '" aria-pressed="' + (k === 'all') + '"><b>' + esc(k === 'all' ? total : (c[k] || 0)) + '</b><span>' + esc(label) + '</span></button>';
   const head = '<div class="head"><div><h1>Task intake</h1><p>Contributors send finished tasks here, the task only: no author details and no metadata. Each one passed the automatic check, and its probe shows that ' + tiRule(r) +
-    '. Read the instructions and the evidence of the Astra attempts, mark the task <b>In review</b>, then <b>Accept</b> it (' + money(r.pay_cents || 0) + ' becomes the contributor\'s earning at once, paid through the normal payout requests) or <b>Reject</b> it. ' +
+    ', in ' + esc((r.domains || []).join(', ')) + '. Read the instructions and the evidence of the Astra attempts, mark the task <b>In review</b>, then <b>Accept</b> it (' + money(r.pay_cents || 0) + ' becomes the contributor\'s earning at once, paid through the normal payout requests) or <b>Reject</b> it. ' +
     'You can also record Cupel\'s own probe trials: more than ' + esc(r.max_passes) + ' passes mark a task too easy. Download an accepted task to add the metadata and submit it.</p></div><div class="actions"><a class="btn sm" href="/intake" target="_blank" rel="noopener">The contributors\' guide</a></div></div>' +
     '<div class="ti-stats">' + stat('all', 'All') + stat('submitted', 'New') + stat('in_review', 'In review') + stat('verified', 'Verified') + stat('too_easy', 'Too easy') +
     stat('returned', 'Returned') + stat('accepted', 'Accepted') + stat('rejected', 'Rejected') + '</div>' +
@@ -2782,10 +2791,11 @@ ADMIN.intake = async () => {
     '<label class="fld">Most passes allowed<input type="number" name="max_passes" min="0" max="19" value="' + esc(r.max_passes) + '"></label>' +
     '<label class="fld">Minutes per trial, at least<input type="number" name="budget" min="10" max="1440" value="' + esc(r.budget_minutes) + '"></label>' +
     '<label class="fld">Tasks waiting per contributor<input type="number" name="waiting" min="1" max="20" value="' + esc(r.waiting_max) + '"></label></div>' +
+    '<label class="fld">Domains Cupel takes, one per line<textarea name="domains" rows="4">' + esc((r.domains || []).join('\n')) + '</textarea><small>Contributors pick one of these when they send a task; anything else is refused.</small></label>' +
     '<p class="muted">A new pay applies to tasks sent after the change; a task already sent is paid what was offered when it was sent.</p>' +
     '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">Save</button></div></form></details>';
   const tasks = (x.tasks || []).map((t) => '<div class="slip" data-ti-status="' + esc(t.status) + '"><div class="slip-h"><div><h3>' + esc(t.code) + (t.summary && t.summary.name ? ': ' + esc(t.summary.name) : '') + '</h3><p>' +
-      esc(t.contributor ? t.contributor.name + ' <' + t.contributor.email + '>' : '') + ' (for payment only) · version ' + esc(t.version) +
+      esc(t.contributor ? t.contributor.name + ' <' + t.contributor.email + '>' : '') + ' (for payment only) · ' + (t.domain ? esc(t.domain) + ' · ' : '') + 'version ' + esc(t.version) +
       (t.bundle ? ' · ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files, sha256 ' + esc(String(t.bundle.sha256).slice(0, 12)) : '') + ' · sent ' + fmtDate(t.submitted_at) + ' · offer ' + money(t.offer_cents || 0) + '</p></div>' + tiStamp(t.status) + '</div>' +
     // the decision buttons first: In review, Accept, Reject
     '<div class="actions ti-decide">' +
@@ -2822,7 +2832,7 @@ ACTS.tiFilter = async (d) => {
 };
 FORMS.tiSettings = async (f, v) => {
   await api('PATCH', '/admin/intake/settings', { on: v.on === '1', pay_cents: Math.round(Number(v.pay || 0) * 100), model: v.model.trim(), effort: v.effort, trials: Number(v.trials), max_passes: Number(v.max_passes),
-    budget_minutes: Number(v.budget), waiting_max: Number(v.waiting) });
+    budget_minutes: Number(v.budget), waiting_max: Number(v.waiting), domains: String(v.domains || '').split('\n').map((x) => x.trim()).filter(Boolean) });
   await after('Settings saved.');
 };
 FORMS.tiTrials = async (f, v) => {
@@ -2834,6 +2844,174 @@ FORMS.tiDecideNote = async (f, v, intent) => { await api('POST', '/admin/intake/
 ACTS.tiReview = async (d) => { const r = await api('POST', '/admin/intake/' + d.id + '/review'); await after(r.code + ' is in review.'); };
 ACTS.tiAccept = async (d) => { const r = await api('POST', '/admin/intake/' + d.id + '/decide', { decision: 'accept' }); await after(r.code + ' accepted: ' + money(r.pay_cents || 0) + ' added to the contributor\'s earnings.'); };
 ACTS.tiTrialRemove = async (d) => { await api('POST', '/admin/intake/trials/' + d.id + '/remove'); await after('Trial removed.'); };
+
+// ---------- 2.9.7: Cupel chat: one group chat for Cupel's team and its experts and contributors (not business clients). The view polls for
+// changes every few seconds while it is open (every 20 seconds when the page is hidden); other views refresh the tab's unread count each minute ----------
+const CHAT = { active: false, timer: null, cursor: null, msgs: new Map(), more: false, data: null, readAt: 0, newFrom: 0 };
+function chatStop() { CHAT.active = false; if (CHAT.timer) { clearTimeout(CHAT.timer); CHAT.timer = null; } }
+const chatMs = (iso) => Date.parse(iso) || 0;
+function chatDay(iso) {
+  const d = new Date(iso); const now = new Date(); const y = new Date(Date.now() - 864e5);
+  if (d.toDateString() === now.toDateString()) return 'Today';
+  if (d.toDateString() === y.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+}
+const chatClock = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+// plain text; https links become links (trailing punctuation stays outside)
+function chatText(s) {
+  return esc(s).replace(/https:\/\/[^\s<]+/g, (u) => { const m = u.match(/^(.*?)([.,;:!?)\]]*)$/); return '<a href="' + m[1] + '" target="_blank" rel="noopener noreferrer nofollow ugc">' + m[1] + '</a>' + m[2]; })
+    .replace(/\n/g, '<br>');
+}
+function chatMsgHtml(m, me) {
+  const a = m.author || {}; const acts = [];
+  if (!m.deleted && (m.mine || me.team)) acts.push('<button class="linkish" data-act="chatDel" data-id="' + esc(m.id) + '" data-confirm="Remove this message for everyone?">Remove</button>');
+  if (!m.deleted && me.team) acts.push('<button class="linkish" data-act="chatPin" data-id="' + esc(m.id) + '" data-pin="' + (m.pinned ? '0' : '1') + '">' + (m.pinned ? 'Unpin' : 'Pin') + '</button>');
+  if (me.team && a.id && !a.team) acts.push('<button class="linkish" data-act="chatMute" data-user="' + esc(a.id) + '" data-mute="' + (a.muted ? '0' : '1') + '" data-name="' + esc(a.name) + '">' + (a.muted ? 'Unmute' : 'Mute') + ' ' + esc(a.name) + '</button>');
+  return '<div class="chat-msg' + (m.mine ? ' mine' : '') + (a.team ? ' team' : '') + (m.deleted ? ' gone' : '') + '" id="cm-' + esc(m.id) + '"><div class="chat-meta"><b>' + esc(a.name || 'Someone') + '</b>' +
+    (a.team ? '<span class="chat-badge">Cupel team</span>' : '') + (me.team && a.muted ? '<span class="chat-badge off">muted</span>' : '') + '<time datetime="' + esc(m.at) + '">' + esc(chatClock(m.at)) + '</time>' +
+    (m.pinned ? '<span class="chat-pin">pinned</span>' : '') + '</div><div class="chat-body">' + (m.deleted ? '<i>' + (m.removed_by_team ? 'Removed by Cupel\'s team' : 'Message removed') + '</i>' : chatText(m.body || '')) + '</div>' +
+    (acts.length ? '<div class="chat-acts">' + acts.join('') + '</div>' : '') + '</div>';
+}
+// mode: 'bottom' (scroll to the latest), 'keep' (stay; offer a jump if new messages arrive below), 'prepend' (earlier messages added above)
+function chatRenderList(mode) {
+  const list = document.getElementById('chatList'); if (!list || !CHAT.data) return;
+  const me = CHAT.data.me || {};
+  const arr = [...CHAT.msgs.values()].sort((x, y) => chatMs(x.at) - chatMs(y.at) || (x.id < y.id ? -1 : 1));
+  const fromBottom = list.scrollHeight - list.scrollTop; const nearBottom = fromBottom - list.clientHeight < 80;
+  let day = ''; let newDone = false;
+  let html = CHAT.more ? '<div class="chat-more"><button class="btn sm quiet" data-act="chatOlder">Show earlier messages</button></div>' : '';
+  if (!arr.length) html += '<p class="chat-empty muted">No messages yet. Say hello, or ask Cupel\'s team a question.</p>';
+  for (const m of arr) {
+    const d = chatDay(m.at); if (d !== day) { day = d; html += '<div class="chat-day"><span>' + esc(d) + '</span></div>'; }
+    if (!newDone && CHAT.newFrom && !m.mine && chatMs(m.at) > CHAT.newFrom) { html += '<div class="chat-new"><span>New</span></div>'; newDone = true; }
+    html += chatMsgHtml(m, me);
+  }
+  list.innerHTML = html;
+  const jump = document.getElementById('chatJump');
+  if (mode === 'prepend') list.scrollTop = list.scrollHeight - fromBottom;
+  else if (mode === 'bottom' || nearBottom) { list.scrollTop = list.scrollHeight; if (jump) jump.hidden = true; }
+  else if (jump) jump.hidden = false;
+}
+function chatRenderPins() {
+  const el = document.getElementById('chatPins'); if (!el || !CHAT.data) return;
+  const p = CHAT.data.pinned || []; const team = CHAT.data.me && CHAT.data.me.team;
+  el.innerHTML = p.length ? '<div class="chat-pins"><b>Pinned by Cupel\'s team</b>' + p.map((m) => '<div class="chat-pinned"><div class="chat-body">' + chatText(m.body || '') + '</div><div class="muted">' +
+    esc(m.author.name) + ', ' + esc(chatDay(m.at)) + ' ' + esc(chatClock(m.at)) + (team ? ' · <button class="linkish" data-act="chatPin" data-id="' + esc(m.id) + '" data-pin="0">Unpin</button>' : '') + '</div></div>').join('') + '</div>' : '';
+}
+function chatRenderStatus() {
+  const d = CHAT.data; const el = document.getElementById('chatStatus'); if (!el || !d) return;
+  const me = d.me || {}; const can = me.team || (d.on && !me.muted);
+  const msg = me.muted ? 'Cupel\'s team has muted you: you can read the chat but not post.' : !d.on ? (me.team ? 'The chat is paused: only Cupel\'s team can post.' : 'The chat is paused for now: you can read it but not post.') : '';
+  el.hidden = !msg; el.textContent = msg;
+  const ta = document.getElementById('chatBody'); const btn = document.querySelector('#chatForm button');
+  if (ta) ta.disabled = !can;
+  if (btn) { btn.disabled = !can; if (can) btn.removeAttribute('data-locked'); else btn.setAttribute('data-locked', ''); }
+}
+function chatMerge(x) {
+  let changed = false; let fresh = false;
+  CHAT.data = { ...(CHAT.data || {}), on: x.on, me: x.me, pinned: x.pinned, muted: x.muted, last_read_at: x.last_read_at };
+  for (const m of x.messages || []) {
+    const old = CHAT.msgs.get(m.id);
+    if (!old || old.updated !== m.updated) { CHAT.msgs.set(m.id, m); changed = true; if (!old && !m.mine) fresh = true; }
+  }
+  if (x.cursor) CHAT.cursor = x.cursor;
+  return { changed, fresh };
+}
+async function chatMarkRead(force) {
+  if (document.hidden) return;
+  const now = Date.now(); if (!force && now - CHAT.readAt < 8000) return; CHAT.readAt = now;
+  try { await api('POST', '/chat/read'); } catch (e) { return; }
+  if (S.me && S.me.chat) S.me.chat.unread = 0;
+  const c = document.querySelector('#tabrow a[href="#chat"] .count'); if (c) c.remove();
+}
+async function chatPoll() {
+  CHAT.timer = null; if (!CHAT.active) return;
+  try {
+    const x = await api('GET', '/chat?since=' + encodeURIComponent(CHAT.cursor));
+    if (!CHAT.active) return;
+    const sig = () => JSON.stringify([CHAT.data.on, CHAT.data.me && CHAT.data.me.muted, (CHAT.data.pinned || []).map((m) => m.id + m.updated)]);
+    const before = sig(); const r = chatMerge(x);
+    if (sig() !== before) { chatRenderPins(); chatRenderStatus(); }
+    if (r.changed) { chatRenderList('keep'); if (r.fresh) chatMarkRead(false); }
+  } catch (e) { /* a missed poll is tried again */ }
+  if (CHAT.active) CHAT.timer = setTimeout(chatPoll, document.hidden ? 20000 : 4000);
+}
+let chatBadgeTimer = null;
+function chatBadgeLoop() {
+  if (chatBadgeTimer) return;
+  chatBadgeTimer = setInterval(async () => {
+    if (!S.session || !S.me || !S.me.chat || !S.me.chat.member || CHAT.active || document.hidden) return;
+    try {
+      const c = await api('GET', '/chat/unread'); S.me.chat.unread = c.unread;
+      const a = document.querySelector('#tabrow a[href="#chat"]'); if (!a) return;
+      let n = a.querySelector('.count');
+      if (c.unread) { if (!n) { n = document.createElement('span'); n.className = 'count'; a.appendChild(n); } n.textContent = c.unread; } else if (n) n.remove();
+    } catch (e) { /* tried again in a minute */ }
+  }, 60000);
+}
+// Enter sends; Shift+Enter starts a new line
+document.addEventListener('keydown', (e) => {
+  const t = e.target;
+  if (t && t.matches && t.matches('textarea[data-chat]') && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (t.value.trim() && t.form) t.form.requestSubmit(); }
+});
+function chatModHtml(x) {
+  const mu = x.muted || [];
+  return '<details class="slip chat-mod"><summary><b>Moderation</b> <span class="muted">(' + mu.length + ' muted)</span></summary>' +
+    (mu.length ? '<table class="tbl"><thead><tr><th>Member</th><th>Reason</th><th>Since</th><th></th></tr></thead><tbody>' + mu.map((u) => '<tr><td>' + esc(u.name) + '</td><td>' + esc(u.reason || '') + '</td><td>' +
+      fmtDate(u.at) + '</td><td><button class="linkish" data-act="chatMute" data-user="' + esc(u.id) + '" data-mute="0" data-name="' + esc(u.name) + '">Unmute</button></td></tr>').join('') + '</tbody></table>' : '<p class="muted">Nobody is muted.</p>') +
+    '<p class="muted">Removing a message hides its text from everyone; the audit log keeps it. Pinned messages show above the chat, at most five. A muted member can still read the chat.</p></details>';
+}
+VIEWS.chat = async () => {
+  chatStop(); CHAT.msgs = new Map(); CHAT.cursor = null; CHAT.data = null;
+  const x = await api('GET', '/chat');
+  CHAT.more = !!x.more; CHAT.newFrom = x.last_read_at ? chatMs(x.last_read_at) : 0;
+  chatMerge(x);
+  const team = x.me && x.me.team;
+  main('<div class="wrap chat-wrap"><div class="chat-head"><div><p class="ti-kicker">Cupel chat</p><h1>Talk with Cupel\'s team and other experts</h1>' +
+    '<p class="lede">Ask about tasks, reviews and pay, share what you are learning, and hear Cupel\'s news first.</p></div>' +
+    (team ? '<div class="actions"><button class="btn sm' + (x.on ? ' quiet' : ' seal') + '" data-act="chatToggle" data-on="' + (x.on ? '0' : '1') + '">' + (x.on ? 'Pause the chat' : 'Open the chat') + '</button></div>' : '') + '</div>' +
+    '<div id="chatPins"></div><p class="notice" id="chatStatus" hidden></p>' +
+    '<div class="chat-panel"><div class="chat-list" id="chatList" aria-live="polite"></div>' +
+    '<button type="button" class="chat-jump" id="chatJump" data-act="chatJump" hidden>New messages</button>' +
+    '<form class="chat-compose" id="chatForm" data-form="chatSend"><textarea id="chatBody" name="body" data-chat rows="2" maxlength="2000" aria-label="Message" placeholder="Write a message. Enter sends; Shift+Enter adds a line."></textarea>' +
+    '<button class="btn seal" type="submit">Send</button><p class="err" role="alert"></p></form></div>' +
+    '<p class="chat-note muted">Members see your name, never your email. Be respectful and keep to Cupel work. Do not share contact or payment details, client information, or the content of tasks you build or send to Cupel. ' +
+    'Cupel\'s team may remove messages and mute members who break these rules.</p>' + (team ? chatModHtml(x) : '') + '</div>');
+  chatRenderPins(); chatRenderStatus(); chatRenderList('bottom');
+  const list = document.getElementById('chatList');
+  if (list) list.addEventListener('scroll', () => { if (list.scrollHeight - list.scrollTop - list.clientHeight < 80) { const j = document.getElementById('chatJump'); if (j) j.hidden = true; } });
+  CHAT.active = true; chatMarkRead(true);
+  CHAT.timer = setTimeout(chatPoll, 4000);
+};
+FORMS.chatSend = async (f, v) => {
+  const body = String(v.body || '').trim(); if (!body) return;
+  const m = await api('POST', '/chat/messages', { body });
+  f.reset(); CHAT.msgs.set(m.id, m); chatRenderList('bottom');
+  const ta = document.getElementById('chatBody'); if (ta) ta.focus();
+};
+ACTS.chatOlder = async () => {
+  const arr = [...CHAT.msgs.values()].sort((x, y) => chatMs(x.at) - chatMs(y.at)); if (!arr.length) return;
+  const x = await api('GET', '/chat?before=' + encodeURIComponent(arr[0].at));
+  for (const m of x.messages || []) CHAT.msgs.set(m.id, m);
+  CHAT.more = !!x.more; chatRenderList('prepend');
+};
+ACTS.chatJump = async () => { const list = document.getElementById('chatList'); if (list) list.scrollTop = list.scrollHeight; const j = document.getElementById('chatJump'); if (j) j.hidden = true; };
+ACTS.chatDel = async (d) => {
+  const m = await api('POST', '/chat/messages/' + d.id + '/delete');
+  CHAT.msgs.set(m.id, m); CHAT.data.pinned = (CHAT.data.pinned || []).filter((x) => x.id !== m.id); chatRenderPins(); chatRenderList('keep');
+};
+ACTS.chatPin = async (d) => {
+  const m = await api('POST', '/admin/chat/messages/' + d.id + '/pin', { pin: d.pin === '1' });
+  CHAT.msgs.set(m.id, m); const p = (CHAT.data.pinned || []).filter((x) => x.id !== m.id); if (m.pinned) p.unshift(m); CHAT.data.pinned = p;
+  chatRenderPins(); chatRenderList('keep');
+};
+ACTS.chatMute = async (d) => {
+  let reason = '';
+  if (d.mute === '1') { reason = window.prompt('Mute ' + d.name + '? They can still read the chat. Reason, for Cupel\'s team only (optional):', ''); if (reason === null) return; }
+  await api('POST', '/admin/chat/mutes', { user_id: d.user, mute: d.mute === '1', reason });
+  await after(d.mute === '1' ? d.name + ' is muted.' : d.name + ' can post again.');
+};
+ACTS.chatToggle = async (d) => { await api('PATCH', '/admin/chat/settings', { on: d.on === '1' }); await after(d.on === '1' ? 'The chat is open.' : 'The chat is paused: only Cupel\'s team can post.'); };
 
 async function boot() {
   $('#logoMark').innerHTML = CupelKit.hallmarks([{ shape: 'shield', text: 'C', label: 'Cupel' }], 30);

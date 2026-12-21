@@ -76,6 +76,7 @@ try:
               all(h in t for h in ['What Cupel looks for', 'How to send a task', 'Task instructions: what goes in the zip', 'The difficulty probe', 'What Cupel checks in review', 'Payment and ownership', 'Questions']), t[:400])
         check('the task instructions cover every file of the zip', gd.locator('#files ~ .tbl-wrap tbody tr').count() == 7 and all(f in t for f in ['instruction.md', 'task.toml', 'environment/', 'tests/', 'solution/', 'authoring/']))
         check('the rule and the pay are filled in from the live settings ($90 here)', '$90' in gd.inner_text('.tiles') and 'gpt-6.3-astra' in t and '4 hours' in t and '3 of 8' in gd.inner_text('.tiles'), gd.inner_text('.tiles'))
+        check('2.9.7: the guide names the four domains Cupel takes for now', 'Domains for now: Scientific computing, Astronomy, Astrophysics, Physics.' in t, t[:600])
         check('the guide links the workspace and the template', gd.locator('a[href="/app#intake"]').count() >= 2 and gd.locator('a[href="/intake-bundle-template.zip"]').count() >= 2)
         gd.screenshot(path=str(OUT / 'v296_guide.png'), full_page=True)
         psql('update app.task_settings set intake_pay_cents = 7500 where id')
@@ -90,9 +91,12 @@ try:
         check('the panel opens with the offer as tiles: $75, gpt-6.3-astra at xhigh, 4 hours per trial, at most 3 of 8', all(x in tiles for x in ['$75.00', 'gpt-6.3-astra', 'xhigh', '4 hours', '3 of 8']), tiles)
         check('...a link to the guide and the template, and the task instructions as a before-you-send checklist',
               co.locator('#main a[href="/intake"]').count() >= 1 and co.locator('#main a[href="/intake-bundle-template.zip"]').count() >= 1 and
-              co.locator('#main .ti-check li').count() == 7 and 'No names, emails or other author details' in t, t[:800])
+              co.locator('#main .ti-check li').count() == 8 and 'No names, emails or other author details' in t, t[:800])
         f = 'form[data-form="intakeUpload"] '
+        check('2.9.7: the tab shows the four domains, and the upload asks for one of them', co.locator('#main .ti-domains .ti-chip').count() == 4 and
+              co.locator(f + 'select[name=domain] option').count() == 5, co.inner_text('#main .ti-domains'))
         def fill_upload(path):
+            co.select_option(f + 'select[name=domain]', 'Astronomy')
             co.set_input_files(f + 'input[name=zip]', str(path))
             for cb in co.locator(f + 'fieldset input[type=checkbox]').all(): cb.check()
             co.check(f + 'input[name=ai_used][value=no]')

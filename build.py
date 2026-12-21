@@ -276,6 +276,7 @@ def intake_page():
     e = lambda t: _h.escape(str(t), quote=True)
     v = lambda key, default: '<span data-v="' + key + '">' + e(default) + '</span>'
     pay, model, effort, budget, trials, mx = v('pay', '$75'), v('model', 'gpt-6.3-astra'), v('effort', 'xhigh'), v('budget', '4 hours'), v('trials', '8'), v('max', '3')
+    domains = v('domains', 'Scientific computing, Astronomy, Astrophysics, Physics')   # 2.9.7
     probe_example = json.dumps({'model': 'gpt-6.3-astra', 'effort': 'xhigh', 'budget_minutes': 240, 'harness': 'harbor, terminus-2', 'run_date': '2026-12-19',
         'trials': [{'outcome': 'fail', 'minutes': 240, 'log': 'authoring/probe/trial-1.log'}, {'outcome': 'fail', 'minutes': 212, 'log': 'authoring/probe/trial-2.log'},
                    {'outcome': 'pass', 'minutes': 131, 'log': 'authoring/probe/trial-3.log'}, '...']}, indent=2).replace('"..."', '...')
@@ -310,6 +311,7 @@ def intake_page():
             '<p class="closed" id="closed" hidden>Task intake is closed for now. Tasks already sent keep their place.</p>'
             '<div class="tiles"><div><b>' + pay + '</b><span>per accepted task</span></div><div><b>' + model + '</b><span>at ' + effort + ' effort</span></div>'
             '<div><b>' + budget + '</b><span>per probe trial, at least</span></div><div><b>' + mx + ' of ' + trials + '</b><span>passes at most</span></div></div>'
+            '<p class="doms"><b>Domains for now:</b> ' + domains + '.</p>'
             '<p class="cta"><a class="btn" href="/app#intake">Open Task intake</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>'
             '<nav class="toc"><a href="#quality">What Cupel looks for</a><a href="#steps">How to send a task</a><a href="#files">Task instructions</a>'
             '<a href="#probe">The difficulty probe</a><a href="#review">Review</a><a href="#pay">Payment and ownership</a><a href="#faq">Questions</a></nav>'
@@ -320,7 +322,7 @@ def intake_page():
             '<li><b>Validate it</b>Run the reference solution and a no-op through the verifier: the reference passes every hidden case, the no-op fails. Keep the runs in authoring/.</li>'
             '<li><b>Probe it</b>Run ' + model + ' at ' + effort + ' effort on the task, at least ' + budget + ' per trial, for at least ' + trials + ' trials. It qualifies only if Astra passes at most ' + mx + '. Record every trial and keep each log.</li>'
             '<li><b>Package the task only</b>Remove names, emails and every other author detail from every file, and leave out task.toml\'s [metadata] table. Zip the folder (up to 4 MB).</li>'
-            '<li><b>Send it</b>Upload the zip from Task intake in your workspace and tick the declarations. It is checked at once; anything to fix is listed, file by file.</li>'
+            '<li><b>Send it</b>Upload the zip from Task intake in your workspace, choose its domain and tick the declarations. It is checked at once; anything to fix is listed, file by file.</li>'
             '<li><b>Review</b>The task shows <i>In review</i> while Cupel reads it and checks your evidence; Cupel may run its own trials. Then it is <i>Accepted</i>, <i>Returned</i> with what to change, or <i>Rejected</i> with the reason.</li>'
             '<li><b>Get paid</b>An accepted task adds ' + pay + ' to your earnings at once. Request a payout under Expert work.</li></ol>'
             '<h2 id="files">Task instructions: what goes in the zip</h2>'
@@ -343,6 +345,7 @@ def intake_page():
             '<li>If Cupel accepts a task, you sell it outright: Cupel owns it and may submit or license it under its own name. Do not publish or share it. If Cupel does not accept it, it stays yours.</li>'
             '<li>Up to three of your tasks can wait for review at once.</li></ul>'
             '<h2 id="faq">Questions</h2><dl>'
+            '<dt>Which domains does Cupel take?</dt><dd>For now: ' + domains + '. A task in another domain is refused; the list will grow.</dd>'
             '<dt>Why no author details?</dt><dd>Cupel owns an accepted task and submits it under its own name. Your name stays with Cupel\'s payment record only.</dd>'
             '<dt>Can I use AI tools?</dt><dd>Say so when you send the task, and what for. See the <a href="/ai-policy">AI-use policy</a>.</dd>'
             '<dt>My upload was refused. What now?</dt><dd>The page lists every problem, file by file. Fix them and send the task again.</dd>'
@@ -350,7 +353,7 @@ def intake_page():
             '<p class="cta"><a class="btn" href="/app#intake">Open Task intake</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>')
     js = ("(function(){fetch('/api/intake/rule').then(function(r){return r.json();}).then(function(x){if(!x||!x.model)return;"
           "var h=function(m){return m%60===0?(m/60)+' hours':m+' minutes';};var p=x.pay_cents/100;"
-          "var map={pay:'$'+(p%1===0?p:p.toFixed(2)),model:x.model,effort:x.effort,budget:h(x.budget_minutes),trials:String(x.trials),max:String(x.max_passes)};"
+          "var map={pay:'$'+(p%1===0?p:p.toFixed(2)),model:x.model,effort:x.effort,budget:h(x.budget_minutes),trials:String(x.trials),max:String(x.max_passes),domains:(x.domains||[]).join(', ')};"
           "document.querySelectorAll('[data-v]').forEach(function(el){if(map[el.dataset.v]!=null)el.textContent=map[el.dataset.v];});"
           "if(x.on===false){var c=document.getElementById('closed');if(c)c.hidden=false;}}).catch(function(){});})();")
     css = ('body{margin:0;background:#EEF1F4;color:#16202C;font:17px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}'
@@ -360,7 +363,7 @@ def intake_page():
            '.closed{background:#FFF4E5;border:1px solid #E7B66B;border-radius:8px;padding:10px 14px}'
            '.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:22px 0 14px}.tiles div{background:#F9FAFB;border:1px solid #CBD3DC;border-top:4px solid #8E1B3A;border-radius:8px;padding:12px 14px}'
            '.tiles b{display:block;font-size:22px;line-height:1.25;overflow-wrap:anywhere}.tiles div > span{color:#5B6675;font-size:14.5px}'
-           '.cta{margin:18px 0}.btn{display:inline-block;background:#16202C;color:#fff;text-decoration:none;font-weight:700;border-radius:8px;padding:10px 16px;margin:0 8px 8px 0}'
+           '.doms{margin:0 0 6px;font-size:16px}.cta{margin:18px 0}.btn{display:inline-block;background:#16202C;color:#fff;text-decoration:none;font-weight:700;border-radius:8px;padding:10px 16px;margin:0 8px 8px 0}'
            '.btn.quiet{background:#F9FAFB;color:#16202C;border:1px solid #CBD3DC}'
            '.toc{display:flex;flex-wrap:wrap;gap:6px 16px;border-top:1px solid #CBD3DC;border-bottom:1px solid #CBD3DC;padding:10px 0;margin:18px 0 0;font-size:15px}.toc a{font-weight:600}'
            '.cards{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.cards.three{grid-template-columns:repeat(3,1fr)}'
