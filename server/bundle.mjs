@@ -13,13 +13,13 @@
 import { readZip, readEntry, ZipError } from './tasks.mjs';
 
 export const MAX_BUNDLE_BYTES = 4 * 1024 * 1024;
-const MAX_FILES = 1500;
-const MAX_UNPACKED = 120 * 1024 * 1024;
-const SECRET_RE = /(^|\/)(\.env(\.[\w-]+)?|id_rsa|id_ed25519|id_dsa|credentials\.json|service[-_]account.*\.json|.*\.pem|.*\.p12|.*\.pfx|\.netrc|\.npmrc|\.pypirc)$/i;
-const KEY_RE = /\b(sk-ant-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{32,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{20,}|AIza[0-9A-Za-z_-]{35}|re_[A-Za-z0-9]{20,})\b/;
-const EXEC_EXT = /\.(exe|dll|so|dylib|bat|cmd|msi|apk|jar|com|scr|app|bin|elf)$/i;
+export const MAX_FILES = 1500;
+export const MAX_UNPACKED = 120 * 1024 * 1024;
+export const SECRET_RE = /(^|\/)(\.env(\.[\w-]+)?|id_rsa|id_ed25519|id_dsa|credentials\.json|service[-_]account.*\.json|.*\.pem|.*\.p12|.*\.pfx|\.netrc|\.npmrc|\.pypirc)$/i;
+export const KEY_RE = /\b(sk-ant-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{32,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{20,}|AIza[0-9A-Za-z_-]{35}|re_[A-Za-z0-9]{20,})\b/;
+export const EXEC_EXT = /\.(exe|dll|so|dylib|bat|cmd|msi|apk|jar|com|scr|app|bin|elf)$/i;
 const JUNK_RE = /(^|\/)(__MACOSX\/|\.DS_Store$|Thumbs\.db$|desktop\.ini$|\.git\/|__pycache__\/|\.pyc$)/;
-const TEXT_RE = /\.(md|txt|toml|py|sh|json|jsonl|csv|tsv|yaml|yml|cfg|ini|c|h|cc|cpp|hpp|rs|go|js|mjs|ts|java|kt|jl|r|m|tex|v|sv|vhd|vhdl|sql|lean|smt2|dockerfile)$|(^|\/)Dockerfile$/i;
+export const TEXT_RE = /\.(md|txt|toml|py|sh|json|jsonl|csv|tsv|yaml|yml|cfg|ini|c|h|cc|cpp|hpp|rs|go|js|mjs|ts|java|kt|jl|r|m|tex|v|sv|vhd|vhdl|sql|lean|smt2|dockerfile)$|(^|\/)Dockerfile$/i;
 export const REQUIRED = ['instruction.md', 'task.toml', 'README.md', 'environment/Dockerfile', 'tests/test.sh', 'solution/solve.sh'];
 
 // ---------- a small TOML reader: the parts task.toml uses (tables, strings of all four kinds, numbers, booleans, arrays, inline tables) ----------
@@ -100,8 +100,8 @@ export function parseToml(src) {
   return root;
 }
 
-// ---------- reading the zip ----------
-function layout(buf) {
+// ---------- reading the zip (2.9.6: shared with the Task intake checks, server/intake.mjs) ----------
+export function layout(buf) {
   const entries = readZip(buf).filter((e) => !e.dir && !JUNK_RE.test(e.path));
   // a zip of the task folder itself: strip that one top folder
   const tops = new Set(entries.map((e) => e.path.split('/')[0]));
@@ -109,8 +109,8 @@ function layout(buf) {
   for (const e of entries) e.rel = root && e.path.startsWith(root) ? e.path.slice(root.length) : e.path;
   return { entries, root };
 }
-const textOf = (buf, e, max = 400_000) => readEntry(buf, e, max).toString('utf8');
-const get = (o, path) => path.split('.').reduce((a, k) => (a && typeof a === 'object' ? a[k] : undefined), o);
+export const textOf = (buf, e, max = 400_000) => readEntry(buf, e, max).toString('utf8');
+export const get = (o, path) => path.split('.').reduce((a, k) => (a && typeof a === 'object' ? a[k] : undefined), o);
 
 export function bundleChecks(buf) {
   const hard = []; const flags = []; let meta = null;

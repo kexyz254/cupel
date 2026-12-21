@@ -145,7 +145,7 @@ function parseHash() { const h = location.hash.replace(/^#/, ''); if (h.includes
 const isLead = (me) => !!(me && me.roles && me.roles.includes('lead'));
 function tabsFor(me) {
   const r = me.roles, admin = r.includes('admin'), rev = r.includes('reviewer');
-  const t = [['overview', 'Overview'], ['expert', 'Assessments'], ['tasks', 'Expert work', me.tasks && me.tasks.live ? me.tasks.live : 0], ['frontier', 'Frontier tasks']];
+  const t = [['overview', 'Overview'], ['expert', 'Assessments'], ['tasks', 'Expert work', me.tasks && me.tasks.live ? me.tasks.live : 0], ['frontier', 'Frontier tasks'], ['intake', 'Task intake']];
   if (me.pods > 0) t.push(['projects', 'Projects']);
   if (rev || admin) t.push(['review', 'Reviews', me.reviews_pending]);
   t.push(['client', 'Business', me.business_actions || 0]);
@@ -823,7 +823,7 @@ FORMS.agentApprove = async (f, v) => { const r = await api('POST', '/admin/versi
 FORMS.agentOwnership = async (f, v) => { await api('POST', '/admin/agents/' + f.dataset.id + '/ownership', { evidence: v.evidence }); await after('Ownership verified.'); };
 
 // ---------- admin ----------
-const ADMIN_TABS = [['queue', 'Queue and quality'], ['people', 'People'], ['email', 'Email desk'], ['assessments', 'Assessments'], ['tasks', 'Expert work'], ['work', 'Business work'], ['clients', 'Audits and pilots'], ['checks', 'Task Check'], ['frontier', 'Frontier tasks'], ['ai', 'AI'], ['payments', 'Payments'], ['audit', 'Audit log']];
+const ADMIN_TABS = [['queue', 'Queue and quality'], ['people', 'People'], ['email', 'Email desk'], ['assessments', 'Assessments'], ['tasks', 'Expert work'], ['work', 'Business work'], ['clients', 'Audits and pilots'], ['checks', 'Task Check'], ['frontier', 'Frontier tasks'], ['intake', 'Task intake'], ['ai', 'AI'], ['payments', 'Payments'], ['audit', 'Audit log']];
 VIEWS.admin = async (sub) => {
   const cur = ADMIN_TABS.find((t) => t[0] === sub) ? sub : 'queue';
   const nav = '<div class="subnav">' + ADMIN_TABS.map((t) => '<a href="#admin/' + t[0] + '" aria-current="' + (t[0] === cur) + '">' + esc(t[1]) + '</a>').join('') + '</div>';
@@ -2614,6 +2614,195 @@ function taskEditForm(t) {
     '<p class="muted">The bundle itself changes only when its author uploads a new version.</p><p class="err" role="alert"></p><div class="actions"><button class="btn sm quiet">Save</button></div></form></details>';
 }
 FORMS.fTaskEdit = async (f, v) => { const r = await api('PATCH', '/admin/frontier/' + f.dataset.id, { title: v.title, domain: v.domain, brief_id: v.brief_id || '' }); await after(r.code + ' updated.'); };
+
+// ---------- 2.9.6: Task intake, a panel of its own: contributors send finished agent tasks, the task only (no author details, no metadata), each with
+// its difficulty probe; Cupel reviews the task with the probe's evidence, accepts or rejects it, and pays a flat fee for an accepted one ----------
+const TI_STATE = { submitted: ['New: waiting for review', 'wait'], in_review: ['In review', 'info'], verified: ['Verified by Cupel\'s probe', 'info'], too_easy: ['Too easy in Cupel\'s probe', 'act'],
+  returned: ['Returned: changes needed', 'act'], rejected: ['Rejected', 'off'], accepted: ['Accepted', 'ok'], withdrawn: ['Withdrawn', 'off'] };
+const tiStamp = (s) => { const x = TI_STATE[s] || [s, 'info']; return '<span class="stamp ' + x[1] + '">' + esc(x[0]) + '</span>'; };
+const tiHours = (m) => (Number(m) % 60 === 0 ? Number(m) / 60 + ' hours' : m + ' minutes');
+const tiRule = (r) => esc(r.model) + ' at ' + esc(r.effort) + ' effort, given at least ' + esc(tiHours(r.budget_minutes)) + ' per trial, passes the task in at most ' + esc(r.max_passes) + ' of ' + esc(r.trials) + ' trials';
+const TI_DECL = [['original', 'This task is my own original work.'], ['unpublished', 'It has not been published or given to anyone else, and I will not publish or share it.'],
+  ['no_confidential', 'It holds nothing confidential from an employer, client or another platform, and only synthetic or openly licensed data.'],
+  ['no_author', 'It carries no author details: no names, emails or other details about me or anyone else in any file, and no [metadata] table in task.toml.'],
+  ['sale', 'If Cupel accepts it, I sell it outright to Cupel for {fee}: Cupel owns it and may submit or license it under its own name. If Cupel does not accept it, it stays mine.'],
+  ['safe', 'It stays within the safety limits: no weapons, no offensive cyber work, no synthesis of hazardous or controlled substances, no biology.']];
+const TI_EFFORTS = ['high', 'xhigh', 'max'];
+const TI_OPEN = ['submitted', 'in_review', 'verified', 'too_easy'];
+function tiSummary(s) {
+  if (!s) return '';
+  const bits = [s.name ? 'task.toml: <span class="code">' + esc(s.name) + '</span>' : '', s.agent_timeout_sec ? 'agent ' + esc(Math.round(s.agent_timeout_sec / 60)) + ' min' : '',
+    s.verifier_timeout_sec ? 'verifier ' + esc(Math.round(s.verifier_timeout_sec / 60)) + ' min' + (s.verifier_separate ? ', separate' : '') + (s.verifier_network ? ' (' + esc(s.verifier_network) + ')' : '') : '',
+    s.files ? esc(s.files) + ' files' : ''].filter(Boolean);
+  return bits.length ? '<p class="muted">' + bits.join(', ') + '.</p>' : '';
+}
+// the task's instructions: what the agent is told
+function tiInstruction(t, open) {
+  const s = t.summary || {};
+  // a decided task comes without its long texts: they load on demand
+  if (!s.instruction) return '<details class="ti-box"><summary><b>Instructions</b> <span class="muted">(instruction.md: what the agent is told)</span></summary><pre class="ti-pre" id="tiins-' + esc(t.id) + '"></pre>' +
+    '<div class="actions"><button class="btn sm quiet" data-act="tiFile" data-id="' + esc(t.id) + '" data-path="instruction.md" data-to="tiins-' + esc(t.id) + '">Load the instructions</button></div></details>';
+  return '<details class="ti-box"' + (open ? ' open' : '') + '><summary><b>Instructions</b> <span class="muted">(instruction.md: what the agent is told)</span></summary>' +
+    '<pre class="ti-pre" id="tiins-' + esc(t.id) + '">' + esc(s.instruction) + '</pre>' +
+    (s.instruction.length >= 8000 ? '<div class="actions"><button class="btn sm quiet" data-act="tiFile" data-id="' + esc(t.id) + '" data-path="instruction.md" data-to="tiins-' + esc(t.id) + '">Show the whole file</button></div>' : '') + '</details>';
+}
+// the evidence: every attempt of the contributor's probe, with its log
+function tiEvidence(t, admin) {
+  const p = t.probe || {}; if (!p.model) return '';
+  const att = p.attempts || [];
+  const head = '<b>Evidence: the ' + esc(p.model) + ' attempts</b> <span class="muted">(' + esc(p.effort) + ' effort, ' + esc(p.budget_minutes) + ' minutes per trial' + (p.harness ? ', ' + esc(p.harness) : '') +
+    (p.run_date ? ', run ' + esc(p.run_date) : '') + ')</span>: <b>' + esc(p.fails) + ' failed</b>, ' + esc(p.passes) + ' passed' + (p.refused || p.errors ? ', ' + esc((p.refused || 0) + (p.errors || 0)) + ' did not run' : '') + '.';
+  if (!att.length) return '<div class="ti-box"><p>' + head + '</p></div>';
+  const row = (a) => {
+    const id = 'tilog-' + esc(t.id) + '-' + esc(a.n);
+    const log = a.log ? '<span class="code">' + esc(a.log) + '</span>' + (a.log_bytes ? ' <span class="muted">(' + kbytes(a.log_bytes) + ')</span>' : ' <span class="muted">(not in the zip)</span>') : a.log_url ? '<a href="' + esc(a.log_url) + '" target="_blank" rel="noopener noreferrer">linked log</a>' : '<span class="muted">no log</span>';
+    return '<tr class="' + (a.outcome === 'fail' ? 'ti-fail' : a.outcome === 'pass' ? 'ti-pass' : '') + '"><td>' + esc(a.n) + '</td><td><b>' + esc(a.outcome === 'fail' ? 'failed' : a.outcome === 'pass' ? 'passed' : a.outcome) + '</b></td><td>' +
+      (a.minutes != null ? esc(a.minutes) + ' min' : '') + '</td><td>' + log + (a.note ? '<div class="muted">' + esc(a.note) + '</div>' : '') +
+      (a.excerpt ? '<details><summary>Excerpt</summary><pre class="ti-pre" id="' + id + '">' + esc(a.excerpt) + '</pre>' +
+        (a.log && a.log_bytes > 3200 ? '<div class="actions"><button class="btn sm quiet" data-act="tiFile" data-id="' + esc(t.id) + '" data-path="' + esc(a.log) + '" data-to="' + id + '">Open the whole log</button></div>' : '') + '</details>'
+        : a.log && a.log_bytes ? '<details><summary>Log</summary><pre class="ti-pre" id="' + id + '"></pre><div class="actions"><button class="btn sm quiet" data-act="tiFile" data-id="' + esc(t.id) + '" data-path="' + esc(a.log) + '" data-to="' + id + '">Open the log</button></div></details>' : '') + '</td></tr>';
+  };
+  return '<div class="ti-box"><p>' + head + '</p><table class="tbl ti-ev"><thead><tr><th>Trial</th><th>Result</th><th>Time</th><th>Log</th></tr></thead><tbody>' + att.map(row).join('') + '</tbody></table></div>';
+}
+function tiVerdict(t) {
+  const v = t.verdict || {}; const ran = (v.passes || 0) + (v.fails || 0);
+  if (t.status === 'too_easy') return '<p><b>Too easy in Cupel\'s probe:</b> ' + esc(v.model) + ' passed ' + esc(v.passes) + ' of ' + esc(ran) + ' trials; at most ' + esc(v.max_passes) + ' of ' + esc(v.trials) +
+    ' may pass. Make the task harder for a real reason and send a new version.</p>';
+  if (t.status === 'verified') return '<p><b>Verified by Cupel\'s probe:</b> ' + esc(v.model) + ' failed ' + esc(v.fails) + ' trial(s) and passed ' + esc(v.passes) + '.</p>';
+  if (ran && ['submitted', 'in_review'].includes(t.status)) return '<p class="muted">Cupel\'s probe so far: ' + esc(v.fails) + ' failed, ' + esc(v.passes) + ' passed. ' + esc(v.fails_needed) + ' failures verify the task; more than ' + esc(v.max_passes) + ' passes make it too easy.</p>';
+  return '';
+}
+function tiTrials(list, admin) {
+  if (!(list || []).length) return '';
+  return '<p><b>Cupel\'s own probe trials</b></p><table class="tbl"><thead><tr><th>Model</th><th>Effort</th><th>Minutes per trial</th><th>Agent</th><th>Result</th><th>When</th>' + (admin ? '<th class="num">Cost</th><th></th>' : '') + '</tr></thead><tbody>' +
+    list.map((x) => '<tr><td class="code">' + esc(x.model) + '</td><td>' + esc(x.effort) + '</td><td>' + esc(x.budget_minutes) + '</td><td>' + esc(x.agent || '') + '</td><td>' + esc(x.outcome) + '</td><td>' + fmtDate(x.at) + '</td>' +
+      (admin ? '<td class="num">' + money(x.cost_cents || 0) + '</td><td><button class="linkish" data-act="tiTrialRemove" data-id="' + esc(x.id) + '" data-confirm="Remove this trial? The task\'s status is worked out again.">Remove</button></td>' : '') + '</tr>').join('') + '</tbody></table>';
+}
+function tiUploadForm(rule, taskId) {
+  return '<form class="slip" data-form="intakeUpload"' + (taskId ? ' data-task="' + esc(taskId) + '"' : '') + '>' +
+    '<h3 style="margin-top:0">' + (taskId ? 'Send a new version' : 'Send a task') + '</h3>' +
+    '<p class="muted">One .zip (up to 4 MB) in the agent-task layout: instruction.md, task.toml, environment/, tests/ (a separate verifier that writes /logs/verifier/reward.txt), solution/, ' +
+    'and authoring/ with the probe report (authoring/difficulty_probe.json) and its logs. Start from the <a href="/intake-bundle-template.zip">intake template</a>.</p>' +
+    '<label class="fld">Task (.zip)<input type="file" name="zip" accept=".zip,application/zip" required></label>' +
+    '<fieldset class="tools"><legend>Declarations</legend>' + TI_DECL.map(([k, t]) => '<label class="check"><input type="checkbox" name="d_' + k + '" required> ' + esc(t.replace('{fee}', money(rule.pay_cents || 0))) + '</label>').join('') + '</fieldset>' +
+    '<fieldset class="tools"><legend>Did you use AI tools to build the task?</legend><label class="check"><input type="radio" name="ai_used" value="no" required> No</label>' +
+    '<label class="check"><input type="radio" name="ai_used" value="yes"> Yes, for</label><input type="text" name="ai_tools" maxlength="300" placeholder="which tools, and for what"></fieldset>' +
+    '<p class="err" role="alert"></p><div class="actions"><button class="btn">' + (taskId ? 'Send this version' : 'Send the task') + '</button></div></form>';
+}
+FORMS.intakeUpload = async (f, v) => {
+  const file = f.querySelector('input[name=zip]').files[0];
+  if (!file) throw new Error('Choose the .zip file.');
+  if (file.size > 4 * 1024 * 1024) throw new Error('The task is larger than 4 MB. Keep large data out of the zip or build it in the Dockerfile, and link long logs with log_url.');
+  const declarations = Object.fromEntries(TI_DECL.map(([k]) => [k, v['d_' + k] === 'on']));
+  declarations.ai_used = v.ai_used === 'yes'; declarations.ai_tools = v.ai_tools || '';
+  let r;
+  try { r = await api('POST', '/intake/tasks', { data_b64: await readFileB64(file), declarations, task_id: f.dataset.task || null }); }
+  catch (e) {
+    if (e.checks) { const err = f.querySelector('.err'); err.innerHTML = esc(e.message.split(':')[0]) + ':<ul>' + e.checks.hard.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' + ((e.checks.flags || []).length ? '<p>Also worth fixing:</p><ul>' + e.checks.flags.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : ''); return; }
+    throw e;
+  }
+  await after(r.code + ' sent. Cupel reviews it next; the result appears here.' + ((r.flags || []).length ? ' The check left ' + r.flags.length + ' note(s) to read.' : ''));
+};
+ACTS.tiDownload = async (d) => {
+  const f = await api('GET', '/intake/tasks/' + d.id + '/bundle');
+  const bin = atob(f.data_b64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+  const a = document.createElement('a'); a.href = url; a.download = f.file_name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+};
+// a whole file of the task (a probe log, instruction.md) into the box that shows its excerpt
+ACTS.tiFile = async (d) => {
+  const el = document.getElementById(d.to); if (el) el.textContent = 'Loading ' + d.path + '...';
+  const f = await api('GET', '/intake/tasks/' + d.id + '/file?path=' + encodeURIComponent(d.path));
+  if (el) el.textContent = f.text;
+};
+ACTS.tiWithdraw = async (d) => { await api('POST', '/intake/tasks/' + d.id + '/withdraw'); await after('Withdrawn.'); };
+ACTS.tiShowUpload = async (d) => { const el = $('#tiv-' + d.id); if (el) el.hidden = !el.hidden; };
+VIEWS.intake = async () => {
+  const x = await api('GET', '/intake/mine');
+  const rule = x.rule || {}; const tasks = x.tasks || [];
+  const taskHtml = tasks.map((t) => '<div class="slip"><div class="slip-h"><div><h3>' + esc(t.code) + (t.summary && t.summary.name ? ': ' + esc(t.summary.name) : '') + '</h3><p>Version ' + esc(t.version) +
+      (t.bundle ? ', ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files' : '') + ', sent ' + fmtDate(t.submitted_at) + '. Offer: ' + money(t.offer_cents || 0) + '.</p></div>' + tiStamp(t.status) + '</div>' +
+    (t.admin_note ? '<p><b>From Cupel:</b> ' + esc(t.admin_note) + '</p>' : '') +
+    (t.status === 'accepted' ? '<p><b>Accepted.</b> ' + money(t.pay_cents || 0) + ' was added to your earnings' + (t.paid && t.paid.in_payout ? ' and is in a payout.' : ': request it under Expert work.') + '</p>' : '') +
+    tiVerdict(t) + tiInstruction(t, false) + tiEvidence(t, false) + ((t.checks || []).length ? '<p class="muted">Check notes: ' + t.checks.map(esc).join(' ') + '</p>' : '') + tiTrials(t.trials, false) +
+    '<div class="actions"><button class="btn sm quiet" data-act="tiDownload" data-id="' + esc(t.id) + '">Download what you sent</button>' +
+    (['returned', 'too_easy'].includes(t.status) ? '<button class="btn sm" data-act="tiShowUpload" data-id="' + esc(t.id) + '">Send a new version</button>' : '') +
+    ([...TI_OPEN, 'returned'].includes(t.status) ? '<button class="linkish" data-act="tiWithdraw" data-id="' + esc(t.id) + '" data-confirm="Withdraw ' + esc(t.code) + '? Cupel stops looking at it and does not pay for it.">Withdraw</button>' : '') + '</div>' +
+    (['returned', 'too_easy'].includes(t.status) ? '<div id="tiv-' + esc(t.id) + '" hidden>' + tiUploadForm(rule, t.id) + '</div>' : '') + '</div>').join('');
+  return main('<div class="wrap"><div class="head"><div><h1>Task intake</h1><p>Send Cupel a finished agent task that the strongest agents cannot solve. Cupel pays <b>' + money(rule.pay_cents || 0) +
+    '</b> for every task it verifies and accepts, as an earning you request like any Cupel pay.' + (x.earned_cents ? ' You have earned ' + money(x.earned_cents) + ' here.' : '') + '</p></div></div>' +
+    (rule.on === false ? '<div class="notice">Task intake is closed for now. Tasks you already sent keep their place.</div>' : '') +
+    '<div class="slip"><h3 style="margin-top:0">How it works</h3><ol>' +
+    '<li><b>Probe it first.</b> Run your task with ' + esc(rule.model) + ' at ' + esc(rule.effort) + ' effort, at least ' + esc(tiHours(rule.budget_minutes)) + ' per trial, ' + esc(rule.trials) + ' trials or more, with any harness that supports the layout (for example Harbor). ' +
+    'Cupel takes the task only if Astra passes at most ' + esc(rule.max_passes) + ' of ' + esc(rule.trials) + '. Record every trial in <span class="code">authoring/difficulty_probe.json</span> and keep each log in <span class="code">authoring/probe/</span>: the logs are your evidence.</li>' +
+    '<li><b>Send the task only.</b> No names, emails or other author details in any file, and no <span class="code">[metadata]</span> table in task.toml. Cupel owns an accepted task, adds the metadata and submits it under its own name.</li>' +
+    '<li><b>Make it complete.</b> instruction.md, task.toml, the agent\'s environment/, a separate verifier in tests/ with no network, and a reference solution in solution/. The <a href="/intake-bundle-template.zip">intake template</a> shows the layout and the probe file.</li>' +
+    '<li><b>Cupel reviews it.</b> Your task shows <i>In review</i> while Cupel reads it and checks your evidence, and may run its own trials. Then it is <i>Accepted</i> (paid ' + money(rule.pay_cents || 0) + ', the offer fixed when you send it), <i>Returned</i> with what to change, or <i>Rejected</i> with the reason. A task Cupel does not accept stays yours.</li></ol></div>' +
+    (tasks.length ? '<h2>Your tasks</h2>' + taskHtml : '') + (rule.on === false ? '' : tiUploadForm(rule, null)) + '</div>');
+};
+
+// Admin: the inbox. The contributor's name shows here for payment only; it is never in the task.
+ADMIN.intake = async () => {
+  const x = await api('GET', '/admin/intake');
+  const r = x.rule || {}; const c = x.counts || {};
+  const effortSel = (cur) => TI_EFFORTS.map((e) => '<option' + (e === cur ? ' selected' : '') + '>' + e + '</option>').join('');
+  const head = '<div class="head"><div><h1>Task intake</h1><p>Contributors send finished tasks here, the task only: no author details and no metadata. Each one passed the automatic check, and its probe shows that ' + tiRule(r) +
+    '. Read the instructions and the evidence of the Astra attempts, mark the task <b>In review</b>, then <b>Accept</b> it (' + money(r.pay_cents || 0) + ' becomes the contributor\'s earning at once, paid through the normal payout requests) or <b>Reject</b> it. ' +
+    'You can also record Cupel\'s own probe trials: more than ' + esc(r.max_passes) + ' passes mark a task too easy. Download an accepted task to add the metadata and submit it.</p></div></div>' +
+    '<p>Paid this month: ' + money(x.paid_month_cents || 0) + '; in all: ' + money(x.paid_total_cents || 0) + '. ' + Object.entries(c).map(([k, n]) => esc((TI_STATE[k] || [k])[0]) + ': ' + esc(n)).join(' · ') + '</p>';
+  const settings = '<details class="slip"><summary><b>Settings</b> <span class="muted">(the probe rule and the pay)</span></summary><form data-form="tiSettings"><div class="grid">' +
+    '<label class="fld">Intake<select name="on"><option value="1"' + (r.on ? ' selected' : '') + '>Open</option><option value="0"' + (r.on ? '' : ' selected') + '>Closed</option></select></label>' +
+    '<label class="fld">Pay per accepted task (USD)<input type="number" name="pay" min="0" step="0.01" value="' + esc(((r.pay_cents || 0) / 100).toFixed(2)) + '"></label>' +
+    '<label class="fld">Probe model<input type="text" name="model" value="' + esc(r.model) + '"></label>' +
+    '<label class="fld">Effort<select name="effort">' + effortSel(r.effort) + '</select></label>' +
+    '<label class="fld">Trials in a probe<input type="number" name="trials" min="1" max="20" value="' + esc(r.trials) + '"></label>' +
+    '<label class="fld">Most passes allowed<input type="number" name="max_passes" min="0" max="19" value="' + esc(r.max_passes) + '"></label>' +
+    '<label class="fld">Minutes per trial, at least<input type="number" name="budget" min="10" max="1440" value="' + esc(r.budget_minutes) + '"></label>' +
+    '<label class="fld">Tasks waiting per contributor<input type="number" name="waiting" min="1" max="20" value="' + esc(r.waiting_max) + '"></label></div>' +
+    '<p class="muted">A new pay applies to tasks sent after the change; a task already sent is paid what was offered when it was sent.</p>' +
+    '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">Save</button></div></form></details>';
+  const tasks = (x.tasks || []).map((t) => '<div class="slip"><div class="slip-h"><div><h3>' + esc(t.code) + (t.summary && t.summary.name ? ': ' + esc(t.summary.name) : '') + '</h3><p>' +
+      esc(t.contributor ? t.contributor.name + ' <' + t.contributor.email + '>' : '') + ' (for payment only) · version ' + esc(t.version) +
+      (t.bundle ? ' · ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files, sha256 ' + esc(String(t.bundle.sha256).slice(0, 12)) : '') + ' · sent ' + fmtDate(t.submitted_at) + ' · offer ' + money(t.offer_cents || 0) + '</p></div>' + tiStamp(t.status) + '</div>' +
+    // the decision buttons first: In review, Accept, Reject
+    '<div class="actions ti-decide">' +
+    (t.status === 'submitted' ? '<button class="btn sm quiet" data-act="tiReview" data-id="' + esc(t.id) + '">Mark in review</button>' : '') +
+    (['submitted', 'in_review', 'verified'].includes(t.status) ? '<button class="btn sm" data-act="tiAccept" data-id="' + esc(t.id) + '" data-confirm="Accept ' + esc(t.code) + ' as verified? ' + esc(money(t.offer_cents || 0)) + ' becomes the contributor\'s earning at once.">Accept and pay ' + money(t.offer_cents || 0) + '</button>' : '') +
+    (t.status === 'too_easy' ? '<span class="muted">Cupel\'s probe found it too easy: it cannot be accepted.</span>' : '') +
+    '<button class="btn sm quiet" data-act="tiDownload" data-id="' + esc(t.id) + '">Download the task</button></div>' +
+    ([...TI_OPEN, 'returned'].includes(t.status) ? '<form class="inline-form" data-form="tiDecideNote" data-id="' + esc(t.id) + '"><label class="fld">Reason for the contributor (to reject or return)<input type="text" name="note" maxlength="2000" placeholder="what is wrong, or what to change"></label>' +
+      '<p class="err" role="alert"></p><div class="actions"><button class="btn sm quiet" name="d" value="reject" data-confirm="Reject ' + esc(t.code) + '? The contributor sees your reason.">Reject</button>' +
+      (t.status !== 'returned' ? '<button class="btn sm quiet" name="d" value="return">Return for changes</button>' : '') + '</div></form>' : '') +
+    (t.admin_note ? '<p><b>Note sent:</b> ' + esc(t.admin_note) + '</p>' : '') +
+    (t.status === 'accepted' ? '<p><b>Accepted ' + fmtDate(t.accepted_at) + '.</b> ' + money(t.pay_cents || 0) + ' earned' + (t.paid ? (t.paid.in_payout ? ', in a payout.' : ', not yet requested.') : '.') + '</p>' : '') +
+    tiVerdict(t) + tiSummary(t.summary) + tiInstruction(t, true) + tiEvidence(t, true) +
+    ((t.checks || []).length ? '<p class="muted">Check notes: ' + t.checks.map(esc).join(' ') + '</p>' : '') +
+    '<p class="muted">Declared AI use: ' + (t.declarations && t.declarations.ai_used ? 'yes, ' + esc(t.declarations.ai_tools || '') : 'no') + '.</p>' + tiTrials(t.trials, true) +
+    (TI_OPEN.includes(t.status) ? '<details><summary>Record Cupel\'s own probe trials on version ' + esc(t.version) + '</summary><form class="inline-form" data-form="tiTrials" data-id="' + esc(t.id) + '"><div class="grid">' +
+      '<label class="fld">Model<input type="text" name="model" value="' + esc(r.model) + '" required></label><label class="fld">Effort<select name="effort">' + effortSel(r.effort) + '</select></label>' +
+      '<label class="fld">Minutes per trial<input type="number" name="budget" min="1" max="1440" value="' + esc(r.budget_minutes) + '" required></label><label class="fld">Agent<input type="text" name="agent" placeholder="for example terminus-2"></label>' +
+      '<label class="fld">Passed<input type="number" name="pass" min="0" max="50" value="0"></label><label class="fld">Failed<input type="number" name="fail" min="0" max="50" value="0"></label>' +
+      '<label class="fld">Refused<input type="number" name="refused" min="0" max="50" value="0"></label><label class="fld">Errors (did not run)<input type="number" name="error" min="0" max="50" value="0"></label>' +
+      '<label class="fld">API cost of these trials (USD)<input type="number" name="cost" min="0" step="0.01" value="0"></label><label class="fld">Minutes each took<input type="number" name="minutes" min="0"></label>' +
+      '<label class="fld">Evidence link (https)<input type="url" name="evidence_url"></label></div><label class="fld">Note<input type="text" name="note" maxlength="1000"></label>' +
+      '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">Record trials</button></div></form></details>' : '') +
+    '</div>').join('');
+  return head + settings + '<h2>Tasks</h2>' + (tasks || '<p>No tasks yet.</p>');
+};
+FORMS.tiSettings = async (f, v) => {
+  await api('PATCH', '/admin/intake/settings', { on: v.on === '1', pay_cents: Math.round(Number(v.pay || 0) * 100), model: v.model.trim(), effort: v.effort, trials: Number(v.trials), max_passes: Number(v.max_passes),
+    budget_minutes: Number(v.budget), waiting_max: Number(v.waiting) });
+  await after('Settings saved.');
+};
+FORMS.tiTrials = async (f, v) => {
+  await api('POST', '/admin/intake/' + f.dataset.id + '/trials', { model: v.model.trim(), effort: v.effort, budget_minutes: Number(v.budget), agent: v.agent, pass: Number(v.pass || 0), fail: Number(v.fail || 0),
+    refused: Number(v.refused || 0), error: Number(v.error || 0), cost_cents: Math.round(Number(v.cost || 0) * 100), minutes: v.minutes === '' ? '' : Number(v.minutes), evidence_url: v.evidence_url || '', note: v.note || '' });
+  await after('Trials recorded.');
+};
+FORMS.tiDecideNote = async (f, v, intent) => { await api('POST', '/admin/intake/' + f.dataset.id + '/decide', { decision: intent, note: v.note }); await after(intent === 'return' ? 'Returned to the contributor.' : 'Rejected.'); };
+ACTS.tiReview = async (d) => { const r = await api('POST', '/admin/intake/' + d.id + '/review'); await after(r.code + ' is in review.'); };
+ACTS.tiAccept = async (d) => { const r = await api('POST', '/admin/intake/' + d.id + '/decide', { decision: 'accept' }); await after(r.code + ' accepted: ' + money(r.pay_cents || 0) + ' added to the contributor\'s earnings.'); };
+ACTS.tiTrialRemove = async (d) => { await api('POST', '/admin/intake/trials/' + d.id + '/remove'); await after('Trial removed.'); };
 
 async function boot() {
   $('#logoMark').innerHTML = CupelKit.hallmarks([{ shape: 'shield', text: 'C', label: 'Cupel' }], 30);

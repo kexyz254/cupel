@@ -222,11 +222,57 @@ def frontier_page():
             z.writestr(info, tpl[path])
     return fcsp
 fcsp = frontier_page()
+
+# ---- 2.9.6: Task intake: the template contributors start from. The frontier template's files, the task only: task.toml without the author
+# line and without the [metadata] table (Cupel writes those), and an example difficulty probe that the check refuses until it holds real results ----
+def intake_template():
+    import re as _re
+    tpl = json.loads((A / 'frontier_template.json').read_text())
+    toml = tpl['task.toml']
+    toml = _re.sub(r'^# TEMPLATE:.*$', '# TEMPLATE: Cupel Task intake settings. Replace every value. Send the task only: Cupel adds the metadata itself.', toml, count=1, flags=_re.M)
+    toml, n1 = _re.subn(r'^authors = .*\n', '', toml, flags=_re.M)
+    toml, n2 = _re.subn(r'\n\[metadata\]\n.*?(?=\n\[verifier\]\n)', '', toml, flags=_re.S)
+    assert n1 == 1 and n2 == 1 and '[metadata]' not in toml and 'author' not in toml, 'intake template: the frontier task.toml changed shape'
+    tpl['task.toml'] = toml
+    val = tpl['authoring/VALIDATION.md']
+    i = val.find('## Agent trials')
+    assert i > 0, 'intake template: VALIDATION.md changed shape'
+    tpl['authoring/VALIDATION.md'] = val[:i] + ('## Difficulty probe\n\nThe probe\'s results are in authoring/difficulty_probe.json, one entry per trial, and each trial\'s log is in '
+        'authoring/probe/. Cupel reads them, runs its own trials if it needs to, and pays only for a task it verifies and accepts.\n')
+    tpl['README.md'] = ('# Cupel Task intake template\n\n'
+        'This folder is a complete, tiny example of the layout Cupel takes in Task intake. Replace its content with your task, keep its structure, zip the '
+        'folder and send it from your Cupel workspace (Task intake). Send the task only: no names, emails or other author details in any file, and no '
+        '[metadata] table in task.toml. Cupel owns an accepted task, adds the metadata and submits it under its own name.\n\n'
+        '## The difficulty probe\n\n'
+        'Before you send a task, run it with GPT-6.3 Astra (gpt-6.3-astra) at xhigh reasoning effort, giving every trial at least 4 hours (240 minutes), '
+        'for at least 8 trials, with any harness that supports the layout (for example Harbor). Cupel takes the task only if Astra passes at most 3 of the 8 '
+        '(the panel shows the rule in force). Record every trial in authoring/difficulty_probe.json and keep each log in authoring/probe/. The example file here '
+        'is marked "example": true and is refused until you replace it with your own results.\n\n'
+        '## Layout\n\n'
+        '- `instruction.md`: what the agent is told.\n'
+        '- `task.toml`: the task\'s settings (timeouts, resources, the separate verifier with no network). No author details, no [metadata].\n'
+        '- `environment/`: the agent\'s container: Dockerfile, the public contract and worked examples.\n'
+        '- `tests/`: the verifier, with its own Dockerfile and the hidden cases; it writes 1 or 0 to /logs/verifier/reward.txt.\n'
+        '- `solution/`: the reference solution; solve.sh puts the answer where the verifier expects it.\n'
+        '- `authoring/`: the difficulty probe, its logs, validation evidence and the tools that built the hidden cases.\n'
+        '- `README.md` (optional): anything a reviewer should know about the task.\n')
+    tpl['authoring/difficulty_probe.json'] = json.dumps({
+        'example': True, 'note': 'Template example: replace every value with your own probe, and delete the "example" key.',
+        'model': 'gpt-6.3-astra', 'effort': 'xhigh', 'budget_minutes': 240, 'harness': 'harbor, terminus-2', 'run_date': 'YYYY-MM-DD',
+        'trials': [{'outcome': o, 'minutes': m, 'log': 'authoring/probe/trial-%d.log' % (k + 1)} for k, (o, m) in enumerate(
+            [('fail', 240), ('fail', 212), ('pass', 131), ('fail', 240), ('fail', 240), ('fail', 198), ('fail', 240), ('fail', 240)])]}, indent=2) + '\n'
+    tpl['authoring/probe/README.md'] = 'Put one log per probe trial here (trial-1.log, trial-2.log, ...), as authoring/difficulty_probe.json names them.\n'
+    with zipfile.ZipFile(N / 'intake-bundle-template.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+        for path in sorted(tpl):
+            info = zipfile.ZipInfo('intake-task/' + path, date_time=(2026, 12, 21, 0, 0, 0)); info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = (0o755 if path.endswith('.sh') else 0o644) << 16
+            z.writestr(info, tpl[path])
+intake_template()
 blocks.append(('/frontier', ["Content-Security-Policy: " + fcsp]))
 blocks.append(('/frontier.html', ["Content-Security-Policy: " + fcsp]))
 (N / '_headers').write_text('\n'.join(p + '\n' + '\n'.join('  ' + l for l in ls) for p, ls in blocks) + '\n')
 with zipfile.ZipFile(D / 'cupel-netlify-site.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-    for name in ['index.html', 'app.html', '_headers', 'robots.txt', '404.html', 'disputes.html', 'business-terms.html', 'terms/business.html', 'ai-policy.html', 'check.html', 'unsubscribe.html', 'frontier.html', 'frontier-bundle-template.zip']:
+    for name in ['index.html', 'app.html', '_headers', 'robots.txt', '404.html', 'disputes.html', 'business-terms.html', 'terms/business.html', 'ai-policy.html', 'check.html', 'unsubscribe.html', 'frontier.html', 'frontier-bundle-template.zip', 'intake-bundle-template.zip']:
         z.write(N / name, 'cupel-site/' + name)
 print('netlify package', [p.name for p in N.iterdir()], len(scripts), '+', len(app_scripts), 'inline scripts hashed')
 

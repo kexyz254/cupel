@@ -13,6 +13,7 @@ import { CHECK_EXAMPLES } from './check-examples.mjs';
 import { DOMAINS as FRONTIER_DOMAINS, costCents } from './frontier.mjs';
 import { keyHits, outcomeOf as attemptOutcome } from './difficulty.mjs';
 import { bundleChecks, MAX_BUNDLE_BYTES } from './bundle.mjs';
+import { intakeChecks, intakeFile, MAX_INTAKE_BYTES, DEFAULT_RULE as INTAKE_RULE } from './intake.mjs';
 
 // jsonb parameters are always sent as JSON text: node-postgres would turn a JS array into a Postgres array literal
 const J = (x) => JSON.stringify(x);
@@ -543,6 +544,89 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     const [review, solver, second] = await Promise.all([frontier.ping(frontier.reviewModel), frontier.ping((set.settings || {}).solver),
       frontier.secondModel ? frontier.ping(frontier.secondModel) : Promise.resolve(null)]);
     return { review, solver, second };
+  });
+
+  // ---------- 2.9.6: Task intake, a panel of its own: contributors send finished tasks (the task only: no author details, no metadata) with
+  // their difficulty probe; Cupel verifies the difficulty, accepts and pays a flat fee. The rule is public: it is the offer.
+  route('GET', '/intake/rule', 'public', async () => db.asAnon((tx) => tx.value('select app.intake_rule()')));
+  route('GET', '/intake/mine', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.my_intake()')));
+  // send a task (a new one, or a new version with task_id): the zip and its probe are checked here, before anything is stored
+  route('POST', '/intake/tasks', 'user', async (ctx) => {
+    const b = ctx.body;
+    const buf = fileB64(b.data_b64, 'data_b64', MAX_INTAKE_BYTES);
+    const rule = await asUser(ctx, (tx) => tx.value('select app.intake_rule()'));
+    if (rule && rule.on === false) throw bad('Task intake is closed for now');
+    const checks = intakeChecks(buf, { ...INTAKE_RULE, ...(rule || {}) });
+    if (!checks.ok) { const e = new HttpError(400, 'The task needs fixing before Cupel can take it: ' + checks.hard[0]); e.checks = { hard: checks.hard, flags: checks.flags }; throw e; }
+    const d = b.declarations && typeof b.declarations === 'object' && !Array.isArray(b.declarations) ? b.declarations : {};
+    const decl = { original: d.original === true, unpublished: d.unpublished === true, no_confidential: d.no_confidential === true, sale: d.sale === true,
+      no_author: d.no_author === true, safe: d.safe === true, ai_used: typeof d.ai_used === 'boolean' ? d.ai_used : null, ai_tools: typeof d.ai_tools === 'string' ? d.ai_tools.trim().slice(0, 300) : '' };
+    const id = b.task_id ? v.uuid(b.task_id, 'task') : null;
+    const sha = createHash('sha256').update(buf).digest('hex');
+    const out = await asUser(ctx, (tx) => tx.value('select app.submit_intake_task($1::uuid, $2::text, $3::text, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb)',
+      [id, buf.toString('base64'), sha, J(checks.manifest.slice(0, 2000)), J(checks.summary || {}), J(checks.probe || {}), J(checks.flags), J(decl)]));
+    return { ...out, flags: checks.flags };
+  }, { maxBody: Math.ceil(MAX_INTAKE_BYTES * 1.4) + 20_000 });
+  route('GET', '/intake/tasks/:id/bundle', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task'); const ver = ctx.query && ctx.query.version ? v.int(ctx.query.version, 'version', 1, 10000) : null;
+    return asUser(ctx, (tx) => tx.value('select app.intake_bundle($1::uuid, $2::int)', [id, ver]));
+  });
+  // one readable file of a task (a probe log, instruction.md) for the panel: its contributor, or Cupel
+  route('GET', '/intake/tasks/:id/file', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task'); const q = ctx.query || {};
+    const path = v.str(q.path, 'the file', 1, 300);
+    const ver = q.version ? v.int(q.version, 'version', 1, 10000) : null;
+    const b = await asUser(ctx, (tx) => tx.value('select app.intake_bundle($1::uuid, $2::int)', [id, ver]));
+    const f = intakeFile(Buffer.from(String(b.data_b64).replace(/\s+/g, ''), 'base64'), path);
+    if (!f) throw new HttpError(404, 'that file is not in the task');
+    if (f.text === null) throw bad('that file is not text; download the task to see it');
+    return { ...f, version: b.version };
+  });
+  route('POST', '/intake/tasks/:id/withdraw', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    await asUser(ctx, (tx) => tx.value('select app.withdraw_intake_task($1::uuid)', [id])); return { ok: true };
+  });
+  route('GET', '/admin/intake', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.admin_intake()')));
+  route('PATCH', '/admin/intake/settings', 'user', async (ctx) => {
+    const b = ctx.body; const p = {};
+    if (b.on !== undefined) p.on = v.bool(b.on, 'on');
+    if (b.pay_cents !== undefined) p.pay_cents = v.int(b.pay_cents, 'the pay per accepted task', 0, 1000000);
+    if (b.model !== undefined) {
+      const m = v.str(b.model, 'the probe model', 3, 67).toLowerCase().replace(/^openai\//, '');
+      if (!/^[a-z0-9][a-z0-9.-]{2,59}$/.test(m)) throw bad('name the model as its API id, for example gpt-6.3-astra'); p.model = m;
+    }
+    if (b.effort !== undefined) p.effort = v.oneOf(b.effort, 'the effort', ['high', 'xhigh', 'max']);
+    if (b.trials !== undefined) p.trials = v.int(b.trials, 'the trials in a probe', 1, 20);
+    if (b.max_passes !== undefined) p.max_passes = v.int(b.max_passes, 'the most passes allowed', 0, 19);
+    if (b.budget_minutes !== undefined) p.budget_minutes = v.int(b.budget_minutes, 'the minutes per trial', 10, 1440);
+    if (b.waiting_max !== undefined) p.waiting_max = v.int(b.waiting_max, 'tasks waiting per contributor', 1, 20);
+    if (!Object.keys(p).length) throw bad('nothing to change');
+    return asUser(ctx, (tx) => tx.value('select app.set_intake_settings($1::jsonb)', [J(p)]));
+  });
+  route('POST', '/admin/intake/:id/trials', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task'); const b = ctx.body;
+    const model = v.str(b.model, 'the model', 3, 67).toLowerCase().replace(/^openai\//, '');
+    if (!/^[a-z0-9][a-z0-9.-]{2,59}$/.test(model)) throw bad('name the model as its API id, for example gpt-6.3-astra');
+    const n = (k) => v.int(b[k] === undefined || b[k] === '' ? 0 : b[k], 'the number of ' + k + ' trials', 0, 50);
+    const p = { model, effort: v.oneOf(b.effort, 'the effort', ['high', 'xhigh', 'max']), budget_minutes: v.int(b.budget_minutes, 'the minutes per trial', 1, 1440),
+      agent: v.optStr(b.agent, 'the agent', 80) || '', pass: n('pass'), fail: n('fail'), refused: n('refused'), error: n('error'),
+      cost_cents: b.cost_cents === undefined || b.cost_cents === '' ? 0 : v.int(b.cost_cents, 'the cost', 0, 1000000),
+      minutes: b.minutes === undefined || b.minutes === '' || b.minutes === null ? null : v.int(b.minutes, 'the minutes', 0, 100000),
+      note: v.optStr(b.note, 'the note', 1000) || '', evidence_url: v.https(b.evidence_url, 'the evidence link') || '' };
+    return asUser(ctx, (tx) => tx.value('select app.record_intake_trials($1::uuid, $2::jsonb)', [id, J(p)]));
+  });
+  route('POST', '/admin/intake/trials/:id/remove', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'trial');
+    return asUser(ctx, (tx) => tx.value('select app.remove_intake_trial($1::uuid)', [id]));
+  });
+  route('POST', '/admin/intake/:id/review', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    return asUser(ctx, (tx) => tx.value('select app.review_intake_task($1::uuid)', [id]));
+  });
+  route('POST', '/admin/intake/:id/decide', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    const decision = v.oneOf(ctx.body.decision, 'decision', ['accept', 'return', 'reject']);
+    return asUser(ctx, (tx) => tx.value('select app.decide_intake_task($1::uuid, $2::text, $3::text)', [id, decision, v.optStr(ctx.body.note, 'note', 2000)]));
   });
 
   // 2.8.1: remove an assessment nobody has handed in (set by mistake, or the Lead's own); handed-in work is refused
