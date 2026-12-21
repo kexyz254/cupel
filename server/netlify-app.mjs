@@ -7,6 +7,7 @@ import { makeAi } from './ai.mjs';
 import { checkSalt, mailSalt } from './sweep.mjs';
 import { makeMailer } from './mail.mjs';
 import { makeFrontier } from './frontier.mjs';
+import { makeIntakeReviewer } from './intake-review.mjs';
 import { makeDifficulty } from './difficulty.mjs';
 
 let api;
@@ -25,6 +26,8 @@ export function getApi() {
       // 2.9.2: DeepSeek's second review of the agent-visible files, on when DEEPSEEK_API_KEY is set (and switched on in Admin -> Frontier tasks)
       frontier: makeFrontier({ apiKey: env.ANTHROPIC_API_KEY, baseUrl: env.ANTHROPIC_BASE_URL, reviewModel: env.CUPEL_FRONTIER_REVIEW_MODEL || 'claude-opus-5-5',
         deepseekKey: env.DEEPSEEK_API_KEY, deepseekBaseUrl: env.DEEPSEEK_BASE_URL, deepseekModel: env.CUPEL_FRONTIER_SECOND_MODEL || env.DEEPSEEK_MODEL || 'deepseek-v4-pro' }),
+      // 2.9.9: Task intake: DeepSeek reviews each submission as soon as it arrives (what the agent sees only), on when DEEPSEEK_API_KEY is set
+      intakeReviewer: makeIntakeReviewer({ deepseekKey: env.DEEPSEEK_API_KEY, deepseekBaseUrl: env.DEEPSEEK_BASE_URL, deepseekModel: env.CUPEL_INTAKE_REVIEW_MODEL || env.DEEPSEEK_MODEL || 'deepseek-v4-pro' }),
       // 2.9.4: the frontier difficulty test: Claude (ANTHROPIC_API_KEY) and GPT (OPENAI_API_KEY, optional) attempt a task as agents; Claude grades
       difficulty: makeDifficulty({ anthropicKey: env.ANTHROPIC_API_KEY, anthropicBase: env.ANTHROPIC_BASE_URL, openaiKey: env.OPENAI_API_KEY, openaiBase: env.OPENAI_BASE_URL,
         openaiTier: env.CUPEL_OPENAI_TIER || '' }),

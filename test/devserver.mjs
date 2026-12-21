@@ -4,6 +4,8 @@
 //   /.netlify/identity/* -> a small in-memory imitation of Netlify Identity (GoTrue) that "sends" emails to /__test/emails
 // Usage: node test/devserver.mjs [port] [database] [--reset]
 import { combineReviews } from '../server/frontier.mjs';
+import { readBundleText } from '../server/bundle.mjs';
+import { normalizeIntake } from '../server/intake-review.mjs';
 import http from 'node:http';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -101,6 +103,21 @@ const fakeFrontier = process.env.CUPEL_FAKE_FRONTIER === '1' ? { configured: tru
     const runs = [...(second ? [{ model: 'stand-in-deepseek', input_tokens: 800, output_tokens: 80, cost_cents: 2, ms: 8 }] : []), { model: 'stand-in-opus', input_tokens: 1000, output_tokens: 100, cost_cents: 50, ms: 10 }];
     return { review: combineReviews(claude, sec), run: runs[runs.length - 1], runs };
   } } : null;
+// CUPEL_FAKE_INTAKE_DS=1 (2.9.9): a stand-in for DeepSeek's check of Task intake submissions. It reads only what the agent sees (like the
+// real one): an instruction with "UNSAFE" is refused, one with "CHANGES" or a stated tolerance is returned, anything else passes.
+const fakeIntake = process.env.CUPEL_FAKE_INTAKE_DS === '1' ? { configured: true, model: 'stand-in-deepseek', seen: [],
+  async review(t, buf) {
+    const b = readBundleText(buf, 200000, { visibleOnly: true });
+    this.seen.push(b.files.map((f) => f.path));
+    const ins = (b.files.find((f) => f.path === 'instruction.md') || {}).text || '';
+    const unsafe = /UNSAFE/.test(ins); const changes = /CHANGES|tolerance/i.test(ins);
+    const review = normalizeIntake({ verdict: unsafe ? 'reject' : changes ? 'changes' : 'ready', safety: unsafe ? 'unsafe' : 'ok', safety_note: unsafe ? 'Outside the safety limits.' : '',
+      domain_fit: true, author_details: false, instruction_ok: !changes, instruction_note: changes ? 'The instruction states a tolerance.' : '', spec_complete: true, answers_exposed: false,
+      judgment: true, metadata_ok: true, originality_concern: false, expert_level: 5, real_world: 4, issues: changes ? ['Remove the stated tolerance from instruction.md.'] : [],
+      feedback: changes ? 'instruction.md states a tolerance: name what each output is scored on, and keep the limits in tests/.' : unsafe ? 'This task is outside the safety limits.' : 'Clear, complete and well isolated from the agent\'s side.',
+      notes: 'stand-in notes for Cupel' });
+    return { review: { ...review, model: 'stand-in-deepseek', provider: 'deepseek', files_read: b.files.length, withheld: b.withheld }, run: { model: 'stand-in-deepseek', input_tokens: 900, output_tokens: 90, cost_cents: 3, ms: 9 } };
+  } } : null;
 // CUPEL_FAKE_DIFFICULTY=1 (2.9.4): stand-in solvers for the difficulty test. They answer at once with one file; a task whose title has "EASY"
 // gets a file named test_answer.py, which the stand-in reading passes (solved); otherwise answer.md, which it fails (the task resists).
 const fakeDifficulty = process.env.CUPEL_FAKE_DIFFICULTY === '1' ? { providers: () => ({ anthropic: true, openai: process.env.CUPEL_FAKE_NO_GPT !== '1' }), has: () => true,
@@ -109,7 +126,7 @@ const fakeDifficulty = process.env.CUPEL_FAKE_DIFFICULTY === '1' ? { providers: 
     return { state: { phase: 'grade', turns: 1 }, next_seconds: 0, cost_cents: run.provider === 'openai' ? 180 : 95, usage: { input_tokens: 40000, output_tokens: 12000, turns: 1 },
       result: { kind: 'answer', attempt: { files: [{ path: easy ? 'test_answer.py' : 'answer.md', content: 'Stand-in attempt by ' + run.model + ' for ' + run.task.code }], note: 'stand-in note', finish: 'submitted' } } };
   } } : null;
-const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, mailer: fakeMailer, frontier: fakeFrontier, difficulty: fakeDifficulty, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' }, siteUrl: 'http://127.0.0.1:' + PORT, mailSecret: 'test-mail-secret' }, log: { error: (...a) => console.error(...a), warn() {} } });
+const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, mailer: fakeMailer, frontier: fakeFrontier, difficulty: fakeDifficulty, intakeReviewer: fakeIntake, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' }, siteUrl: 'http://127.0.0.1:' + PORT, mailSecret: 'test-mail-secret' }, log: { error: (...a) => console.error(...a), warn() {} } });
 
 // headers per path, parsed the way Netlify reads _headers (exact paths and trailing /* wildcards)
 const blocks = []; let cur = null;
@@ -172,6 +189,11 @@ http.createServer(async (req, res) => {
       if (bearer(req)) await api.runFrontierQueue();
       res.writeHead(202); return res.end();
     }
+    if (path === '/api-bg/intake-queue' && req.method === 'POST') {   // 2.9.9: DeepSeek's check of Task intake runs before answering, so tests see it at once
+      if (bearer(req)) await api.runIntakeQueue();
+      res.writeHead(202); return res.end();
+    }
+    if (path === '/__test/intake-seen') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeIntake ? fakeIntake.seen : [])); }
     if (path === '/api-bg/difficulty' && req.method === 'POST') {   // 2.9.4: the difficulty worker runs before answering, so tests see the verdict at once
       if (bearer(req)) await api.runDifficulty();
       res.writeHead(202); return res.end();

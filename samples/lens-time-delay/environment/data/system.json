@@ -1,0 +1,36 @@
+{
+  "system": "Synthetic quadruply imaged quasar behind the elliptical galaxy G1, with the satellite galaxy G2",
+  "frame": {
+    "dra_arcsec": "RA offset times cos(Dec), arcsec, positive to the east",
+    "ddec_arcsec": "Dec offset, arcsec, positive to the north",
+    "origin": "catalogue position of G1",
+    "position_angles": "degrees east of north"
+  },
+  "z_lens": 0.512,
+  "z_source": 2.071,
+  "cosmology": {
+    "model": "flat LambdaCDM",
+    "omega_m": 0.315,
+    "radiation": "neglected"
+  },
+  "kappa_ext": 0.041,
+  "satellite": {
+    "name": "G2",
+    "profile": "SIS",
+    "dra_arcsec": -1.942,
+    "ddec_arcsec": 1.371
+  },
+  "light_curve_model": {
+    "knot_start_mjd": 57720.0,
+    "knot_spacing_days": 20.0,
+    "knot_intervals": 64,
+    "smoothness_lambda": 10.0,
+    "trend_reference_mjd": 58350.0,
+    "max_abs_delay_days": 150.0
+  },
+  "constants": {
+    "c_m_s": 299792458.0,
+    "mpc_m": 3.085677581491367e+22,
+    "day_s": 86400.0
+  }
+}

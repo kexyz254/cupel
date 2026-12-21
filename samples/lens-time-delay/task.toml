@@ -1,0 +1,42 @@
+schema_version = "1.4"
+artifacts = ["/app/METHODS.md", "/app/results.json", "/app/images.csv"]
+
+[task]
+name = "cupel/lens-time-delay"
+description = "Measure the Hubble constant from a quadruply imaged quasar by fitting its lens model and three seasons of light curves jointly, with a profile-likelihood interval."
+keywords = ["time-delay cosmography", "strong gravitational lensing", "Hubble constant", "quasar light curves", "profile likelihood"]
+
+[metadata]
+domain = "physics-and-astronomy"
+field = "astronomy"
+subfield = "strong-lensing time-delay cosmography"
+category = "Science"
+subcategory = "Astronomy"
+tags = ["time-delay cosmography", "strong gravitational lensing", "Hubble constant", "quasar light curves", "profile likelihood"]
+expert_time_estimate_hours = 16
+difficulty_explanation = "The inputs are synthetic, written by a seeded generator (authoring/provenance/generate_system.py): a singular isothermal ellipsoid with external shear and an SIS satellite lenses a quasar into four images, measured with correlated astrometric errors, a lens-light centroid, flux ratios with a microlensing floor, and three observing seasons of photometry in which the quasar's variability is a smoothed damped random walk and each image drifts with slow microlensing; the challenge is realistic for a single quad with HST-like astrometry and a three-season monitoring campaign. The answer is the maximum of a fully specified joint likelihood, and several linked decisions stand between the data and it. The model images must be found by solving the lens equation; a source-plane fit, the usual shortcut, moves H0 well outside the limits. The image labels follow position angle, not arrival order, so the delays, one of them under a day between the fold pair, have to be found from the curves. The light curves enter through a penalised spline whose shift by each delay couples them to the lens model, so the delays cannot simply be measured first and frozen. J is flat along a valley that runs mostly through H0, with the ellipticity and the shear trading against it; a joint fit started from the second-best lens-only minimum ends in a separate minimum at J = 1464 instead of 548. The interval needs the profile likelihood: ten parameters refitted at each trial H0. And every convention matters: east-positive offsets, position angles east of north, the shear about the lens centre, the delay sign, the (1 - kappa_ext) factor; leaving out kappa_ext alone moves H0 by 4 percent."
+solution_explanation = "Find delay candidates from the light curves alone (each image scanned against A, then the three together), fit the lens to the astrometry, centroid and flux ratios from a grid of orientations, convert the delays to a starting H0 through the model's Fermat potentials, and fit all eleven parameters jointly from each lens minimum, profiling the 73 linear light-curve unknowns exactly at every step. Then walk the flat valley by minimising the profile likelihood over H0 in one dimension (Brent), free all eleven parameters again, and find the interval ends where the profile rises by one (Brent's root finder on warm-started ten-parameter fits). The SIE uses its closed-form deflection, the potential the isothermal identity psi = d . alpha, and the images Newton's method on the lens equation with a polar grid of starts as fallback."
+verification_explanation = "The verifier reads results.json and images.csv under the file rules of section 5 of lens_spec.md and runs 32 tests: three file and presence tests, the eleven parameters, J and its four parts, the two interval ends, D_dt, the light-curve offsets and trends, the image positions, magnifications, convergences, Fermat potentials, delays and parities, and two consistency checks against the submission itself (D_dt from the submitted H0, each delay from its submitted Fermat potential). The reference values in tests/reference.json come from a second implementation that shares no code with solution/: the Tessore-Metcalf hypergeometric series for the SIE, triangle-mapping image search, a hand-written Cox-de Boor spline basis solved by Cholesky, Gauss-Legendre distances, Levenberg-Marquardt in ellipticity and shear components, golden-section search over H0 and bisection for the interval. Each allowance is one tenth of the quantity's standard error at the maximum (Gauss-Newton covariance of the eleven parameters, propagated; the light-curve unknowns add their own variance), J is graded to 0.01 and the interval ends to 0.04 km/s/Mpc; the two implementations differ by at most 1/35 of any allowance (authoring/evidence/implementation_comparison.json). The oracle scores 1 and the nop, the shortcut, the near-copy and the perturbed control all score 0 (authoring/evidence/local_runs.json); authoring/evidence/verifier_audit.json records the file-rule violations rejected and the boundary cases."
+allowed_hosts = []
+published_answer = false
+tier = "T1"
+data_source = "Synthetic. Quad-lens synthetic generator 1.0 (authoring/provenance/generate_system.py, seed 20261221): SIE plus external shear plus SIS satellite, flat LambdaCDM distances, correlated astrometric noise, flux ratios with a microlensing floor, and three seasons of photometry from a damped random walk (tau 210 d) smoothed by a 12-day Gaussian window with per-image linear and slow sinusoidal microlensing. No external data."
+research_question = "What Hubble constant, with what 68 percent profile-likelihood interval, does this quadruply imaged quasar give when its lens model and its three seasons of light curves are fitted jointly?"
+expert_result = "H0 = 65.07 km/s/Mpc with the 68 percent profile-likelihood interval 60.96 to 69.14 km/s/Mpc, at J = 548.3512 (light curves 544.576); D_dt = 3263.2 Mpc; delays relative to A of -27.590 d (B), +15.031 d (C) and -0.930 d (D); theta_E = 1.16215 arcsec, q = 0.7885, shear 0.1138. The generator's own H0 of 72.40 lies outside this interval: the verifier grades the maximum of the specified likelihood, not the generator's input."
+
+[verifier]
+timeout_sec = 600.0
+environment_mode = "separate"
+
+[verifier.environment]
+network_mode = "no-network"
+
+[agent]
+timeout_sec = 28800.0
+
+[environment]
+build_timeout_sec = 600.0
+cpus = 2
+memory_mb = 4096
+storage_mb = 10240
+gpus = 0

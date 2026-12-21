@@ -1,0 +1,44 @@
+# TEMPLATE: Cupel Task intake. Replace every value. Keep out every author detail: no authors list and no author_name, author_email,
+# author_organization, author_profile, research_advisor, referred_by, relevant_experience or conflicts_of_interest. Cupel adds those.
+schema_version = "1.4"
+artifacts = ["/app/METHODS.md", "/app/result.json"]
+
+[task]
+name = "cupel/decay-dead-time"
+description = "Measure a source's half-life from detector counts with background and dead time."
+keywords = ["radioactive decay", "dead time", "Poisson likelihood"]
+
+[metadata]
+domain = "physics-and-astronomy"
+field = "physics"
+subfield = "nuclear counting statistics"
+category = "Science"
+subcategory = "Physics"
+tags = ["radioactive decay", "dead time", "Poisson likelihood"]
+expert_time_estimate_hours = 2
+difficulty_explanation = "Synthetic counts from a seeded generator (authoring/provenance/generate.py). TEMPLATE: say which linked scientific decisions make the task hard, why the obvious shortcut fails, and how realistic the inputs and the challenge are."
+solution_explanation = "TEMPLATE: the approach and the key insights, at a high level."
+verification_explanation = "TEMPLATE: what tests/ checks, where the ground truth comes from (here a second implementation, authoring/provenance/reference_fit.py) and the evidence behind each hidden allowance."
+allowed_hosts = []
+published_answer = false
+tier = "T1"
+data_source = "Synthetic. TEMPLATE: name the simulator or generator, its version, the seed and the inputs."
+research_question = "TEMPLATE: the scientific question in one or two sentences."
+expert_result = "TEMPLATE: the known answer with units."
+
+[verifier]
+timeout_sec = 600.0
+environment_mode = "separate"
+
+[verifier.environment]
+network_mode = "no-network"
+
+[agent]
+timeout_sec = 28800.0
+
+[environment]
+build_timeout_sec = 600.0
+cpus = 1
+memory_mb = 2048
+storage_mb = 10240
+gpus = 0
