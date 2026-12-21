@@ -241,10 +241,10 @@ def intake_template():
         'authoring/probe/. Cupel reads them, runs its own trials if it needs to, and pays only for a task it verifies and accepts.\n')
     tpl['README.md'] = ('# Cupel Task intake template\n\n'
         'This folder is a complete, tiny example of the layout Cupel takes in Task intake. Replace its content with your task, keep its structure, zip the '
-        'folder and send it from your Cupel workspace (Task intake). Send the task only: no names, emails or other author details in any file, and no '
+        'folder and submit it from your Cupel workspace (Task intake). Submit the task only: no names, emails or other author details in any file, and no '
         '[metadata] table in task.toml. Cupel owns an accepted task, adds the metadata and submits it under its own name.\n\n'
         '## The difficulty probe\n\n'
-        'Before you send a task, run it with GPT-6.3 Astra (gpt-6.3-astra) at xhigh reasoning effort, giving every trial at least 4 hours (240 minutes), '
+        'Before you submit a task, run it with GPT-6.3 Astra (gpt-6.3-astra) at xhigh reasoning effort, giving every trial at least 4 hours (240 minutes), '
         'for at least 8 trials, with any harness that supports the layout (for example Harbor). Cupel takes the task only if Astra passes at most 3 of the 8 '
         '(the panel shows the rule in force). Record every trial in authoring/difficulty_probe.json and keep each log in authoring/probe/. The example file here '
         'is marked "example": true and is refused until you replace it with your own results.\n\n'
@@ -269,7 +269,7 @@ def intake_template():
             z.writestr(info, tpl[path])
 intake_template()
 
-# ---- 2.9.6: the Task intake guide (public, /intake): the offer, what a quality task is, how to send one, the task instructions file by file,
+# ---- 2.9.6: the Task intake guide (public, /intake): the offer, what a quality task is, how to submit one, the task instructions file by file,
 # the difficulty probe, the review, payment and ownership. The rule and the pay are filled in from the live settings (/api/intake/rule). ----
 def intake_page():
     import html as _h
@@ -305,24 +305,25 @@ def intake_page():
         ('Original and safe', 'Your own unpublished work, synthetic or openly licensed data, nothing confidential. No weapons, offensive cyber work, hazardous or controlled substances, or biology.'),
     ]
     qcards = ''.join('<div class="card"><b>' + e(t) + '</b><p>' + e(d) + '</p></div>' for t, d in quality)
-    body = ('<p class="kicker">Cupel Task intake</p><h1>Send Cupel a task frontier agents cannot solve</h1>'
+    body = ('<p class="kicker">Cupel Task intake</p><h1>Submit a task frontier agents cannot solve</h1>'
             '<p class="lede">Cupel buys finished, verifiable agent tasks that the strongest models fail. Build the task from real professional work, show that '
-            'GPT-6.3 Astra fails it, and send it from your Cupel workspace. Cupel pays ' + pay + ' for every task it verifies and accepts.</p>'
-            '<p class="closed" id="closed" hidden>Task intake is closed for now. Tasks already sent keep their place.</p>'
+            'GPT-6.3 Astra fails it, and submit it from your Cupel workspace. Cupel pays ' + pay + ' for every task it verifies and accepts.</p>'
+            '<p class="closed" id="closed" hidden>Task intake is closed for now. Tasks already submitted keep their place.</p>'
             '<div class="tiles"><div><b>' + pay + '</b><span>per accepted task</span></div><div><b>' + model + '</b><span>at ' + effort + ' effort</span></div>'
             '<div><b>' + budget + '</b><span>per probe trial, at least</span></div><div><b>' + mx + ' of ' + trials + '</b><span>passes at most</span></div></div>'
             '<p class="doms"><b>Domains for now:</b> ' + domains + '.</p>'
             '<p class="cta"><a class="btn" href="/app#intake">Open Task intake</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>'
-            '<nav class="toc"><a href="#quality">What Cupel looks for</a><a href="#steps">How to send a task</a><a href="#files">Task instructions</a>'
+            '<nav class="toc"><a href="#quality">What Cupel looks for</a><a href="#steps">How to submit a task</a><a href="#files">Task instructions</a>'
             '<a href="#probe">The difficulty probe</a><a href="#review">Review</a><a href="#pay">Payment and ownership</a><a href="#faq">Questions</a></nav>'
             '<h2 id="quality">What Cupel looks for</h2><p>Every accepted task is licensed to AI companies to evaluate and train their strongest agents. A task earns its place when it is:</p>'
             '<div class="cards">' + qcards + '</div>'
-            '<h2 id="steps">How to send a task</h2><ol class="steps">'
+            '<h2 id="steps">How to submit a task</h2><ol class="steps">'
             '<li><b>Build it</b>Use the agent-task (Harbor) layout. Start from the <a href="/intake-bundle-template.zip">template</a>: a tiny complete example of every file.</li>'
             '<li><b>Validate it</b>Run the reference solution and a no-op through the verifier: the reference passes every hidden case, the no-op fails. Keep the runs in authoring/.</li>'
             '<li><b>Probe it</b>Run ' + model + ' at ' + effort + ' effort on the task, at least ' + budget + ' per trial, for at least ' + trials + ' trials. It qualifies only if Astra passes at most ' + mx + '. Record every trial and keep each log.</li>'
             '<li><b>Package the task only</b>Remove names, emails and every other author detail from every file, and leave out task.toml\'s [metadata] table. Zip the folder (up to 4 MB).</li>'
-            '<li><b>Send it</b>Upload the zip from Task intake in your workspace, choose its domain and tick the declarations. It is checked at once; anything to fix is listed, file by file.</li>'
+            '<li><b>Submit it</b>Upload the zip from Task intake in your workspace, choose its domain, tick the declarations and press Submit task. It is checked at once; anything to fix is listed, file by file. '
+            'A status bar on the task then shows where it is: submitted, in review, the decision, paid.</li>'
             '<li><b>Review</b>The task shows <i>In review</i> while Cupel reads it and checks your evidence; Cupel may run its own trials. Then it is <i>Accepted</i>, <i>Returned</i> with what to change, or <i>Rejected</i> with the reason.</li>'
             '<li><b>Get paid</b>An accepted task adds ' + pay + ' to your earnings at once. Request a payout under Expert work.</li></ol>'
             '<h2 id="files">Task instructions: what goes in the zip</h2>'
@@ -334,22 +335,22 @@ def intake_page():
             '<li>At least ' + trials + ' trials ran to a result. A trial that was refused or did not run does not count: run another.</li>'
             '<li>Astra passes at most ' + mx + ' of them. Cupel refuses an upload outside this rule.</li>'
             '<li>Each trial names its log: a file in authoring/probe/, or an https log_url. Cupel reads them, and may run its own trials: if Astra passes more often than the rule allows, '
-            'the task is too easy and cannot be accepted. Send a harder version.</li></ul>'
+            'the task is too easy and cannot be accepted. Submit a harder version.</li></ul>'
             '<h2 id="review">What Cupel checks in review</h2><div class="cards three">'
             '<div class="card ok"><b>Accepted</b><p>The task is complete and sound, the evidence is credible and the difficulty holds. ' + pay + ' is paid at once.</p></div>'
-            '<div class="card"><b>Returned, with what to change</b><p>A fixable gap: a case the contract does not state, a weakness in the verifier, unclear instructions, or too easy in Cupel\'s own trials. Send a new version.</p></div>'
+            '<div class="card"><b>Returned, with what to change</b><p>A fixable gap: a case the contract does not state, a weakness in the verifier, unclear instructions, or too easy in Cupel\'s own trials. Submit a new version.</p></div>'
             '<div class="card no"><b>Rejected, with the reason</b><p>Not real professional work, copied or published material, answers exposed to the agent, a verifier that can be gamed, outside the safety limits, or a probe that is not credible.</p></div></div>'
             '<h2 id="pay">Payment and ownership</h2><ul class="rules">'
-            '<li>Cupel pays ' + pay + ' per accepted task. The offer shown when you send a task is the one paid, even if it changes later.</li>'
+            '<li>Cupel pays ' + pay + ' per accepted task. The offer shown when you submit a task is the one paid, even if it changes later.</li>'
             '<li>The fee becomes an earning at once; request a payout under Expert work, paid by PayPal or M-PESA like any Cupel earning.</li>'
             '<li>If Cupel accepts a task, you sell it outright: Cupel owns it and may submit or license it under its own name. Do not publish or share it. If Cupel does not accept it, it stays yours.</li>'
             '<li>Up to three of your tasks can wait for review at once.</li></ul>'
             '<h2 id="faq">Questions</h2><dl>'
             '<dt>Which domains does Cupel take?</dt><dd>For now: ' + domains + '. A task in another domain is refused; the list will grow.</dd>'
             '<dt>Why no author details?</dt><dd>Cupel owns an accepted task and submits it under its own name. Your name stays with Cupel\'s payment record only.</dd>'
-            '<dt>Can I use AI tools?</dt><dd>Say so when you send the task, and what for. See the <a href="/ai-policy">AI-use policy</a>.</dd>'
-            '<dt>My upload was refused. What now?</dt><dd>The page lists every problem, file by file. Fix them and send the task again.</dd>'
-            '<dt>How do I send a new version?</dt><dd>When a task is returned or found too easy, open it in Task intake and send a new version. It is reviewed again from the start.</dd></dl>'
+            '<dt>Can I use AI tools?</dt><dd>Say so when you submit the task, and what for. See the <a href="/ai-policy">AI-use policy</a>.</dd>'
+            '<dt>My upload was refused. What now?</dt><dd>The page lists every problem, file by file. Fix them and submit the task again.</dd>'
+            '<dt>How do I submit a new version?</dt><dd>When a task is returned or found too easy, open it in Task intake and submit a new version. It is reviewed again from the start.</dd></dl>'
             '<p class="cta"><a class="btn" href="/app#intake">Open Task intake</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>')
     js = ("(function(){fetch('/api/intake/rule').then(function(r){return r.json();}).then(function(x){if(!x||!x.model)return;"
           "var h=function(m){return m%60===0?(m/60)+' hours':m+' minutes';};var p=x.pay_cents/100;"
@@ -379,7 +380,7 @@ def intake_page():
            'a{color:#8E1B3A;font-weight:600}footer{color:#5B6675;font-size:14.5px;border-top:1px solid #CBD3DC;margin-top:34px}'
            '@media(max-width:720px){.tiles{grid-template-columns:repeat(2,1fr)}.cards,.cards.three{grid-template-columns:1fr}h1{font-size:30px}.code{white-space:normal}}')
     html = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            '<title>Task intake guide | Cupel</title><meta name="description" content="How to send Cupel a finished agent task that frontier models cannot solve: what Cupel looks for, the task layout, the difficulty probe, review and payment.">'
+            '<title>Task intake guide | Cupel</title><meta name="description" content="How to submit a finished agent task to Cupel that frontier models cannot solve: what Cupel looks for, the task layout, the difficulty probe, review and payment.">'
             '<style>' + css + '</style></head><body><header><div><a href="/">Cupel</a></div></header><main>' + body + '</main>'
             '<footer><p><a href="/intake-bundle-template.zip">Intake template</a> · <a href="/ai-policy">AI-use policy</a> · <a href="/app#intake">Your workspace</a></p>'
             '<p>Cupel is operated by Peter Ndungu, Nairobi, Kenya.</p></footer><script>' + js + '</script></body></html>')

@@ -1,6 +1,7 @@
 // Cupel 2.9.7: Cupel chat, against a fresh local database. Who is in the chat (the team, experts and contributors; not business clients or
 // suspended experts), posting and its limits, the feed and polling by cursor, unread counts, removing, pinning, muting and pausing, what
 // each member may see, and the audit log.
+// 2.9.8: people with a business account are in the chat too (only suspended experts are left out).
 // Run: node test/v297_test.mjs
 import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
@@ -36,15 +37,15 @@ check('an expert is in the chat, with nothing unread', ok(r) && r.body.chat.memb
 r = await call(admin, 'GET', '/me');
 check('Cupel\'s team is in the chat', ok(r) && r.body.chat.member === true, r.body.chat);
 r = await call(biz, 'GET', '/me');
-check('a business client is not in the chat', ok(r) && r.body.chat.member === false, r.body.chat);
+check('2.9.8: someone with a business account is in the chat too', ok(r) && r.body.chat.member === true, r.body.chat);
 r = await call(sus, 'GET', '/me');
 check('a suspended expert is not in the chat', ok(r) && r.body.chat.member === false, r.body.chat);
 r = await call(biz, 'GET', '/chat');
-check('a business client cannot read the chat (403)', r.status === 403 && /not a member of the chat/.test(r.body.error), r);
-r = await post(biz, 'Hello?');
-check('...or post in it', r.status === 403, r.body);
+check('...and reads it', ok(r) && Array.isArray(r.body.messages), r.status);
 r = await call(sus, 'GET', '/chat');
-check('nor can a suspended expert', r.status === 403, r.body);
+check('a suspended expert cannot read the chat (403)', r.status === 403 && /not a member of the chat/.test(r.body.error), r.body);
+r = await post(sus, 'Hello?');
+check('...or post in it', r.status === 403, r.body);
 r = await call(null, 'GET', '/chat');
 check('nor anyone signed out', r.status === 401, r.status);
 
@@ -173,9 +174,11 @@ check('earlier messages come 60 at a time, oldest first, until none are left', o
 let direct = null;
 try { sql('set role authenticated; select count(*) from app.chat_messages'); } catch (e) { direct = String(e.stderr || e.message); }
 check('signed-in users cannot read the chat tables directly', direct && /permission denied/.test(direct), direct);
-let biz2 = null;
-try { sql(`set request.jwt.claims = '{"sub": "${biz.sub}"}'; select app.chat_post('direct')`); } catch (e) { biz2 = String(e.stderr || e.message); }
-check('the database refuses a business client on its own', biz2 && /not a member of the chat/.test(biz2), biz2);
+let sus2 = null;
+try { sql(`set request.jwt.claims = '{"sub": "${sus.sub}"}'; select app.chat_post('direct')`); } catch (e) { sus2 = String(e.stderr || e.message); }
+check('the database refuses a suspended expert on its own', sus2 && /not a member of the chat/.test(sus2), sus2);
+r = await post(biz, 'Hello from a business account.');
+check('2.9.8: someone with a business account posts like any member', ok(r) && r.body.author.name === 'Acme Buyer' && r.body.author.team === false, r.body);
 check('the audit log records pins and settings', ['chat.pin', 'chat.unpin', 'chat.settings'].every((a) => Number(sql(`select count(*) from app.audit_log where action = '${a}'`)) > 0));
 
 console.log(failed ? `${failed} FAILED, ${passed} passed` : `ALL 2.9.7 TESTS PASSED (${passed})`);

@@ -344,3 +344,28 @@ details.slip p{margin:8px 0 0}
 .chat-empty{text-align:center;margin:48px 0}
 .chat-note{font-size:13.5px;max-width:90ch}
 @media (max-width:640px){.chat-list{height:56vh;padding:10px}.chat-msg{max-width:100%}.chat-jump{bottom:120px}}
+
+/* 2.9.8: a submitted task's status bar (Submitted, In review, decision, Paid) */
+.ti-track{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));list-style:none;margin:14px 0 6px;padding:0}
+.ti-track li{position:relative;padding:24px 10px 0 0;min-width:0}
+.ti-track li::before{content:"";position:absolute;top:6px;left:0;right:0;height:4px;background:var(--line)}
+.ti-track li:first-child::before{border-radius:4px 0 0 4px} .ti-track li:last-child::before{border-radius:0 4px 4px 0}
+.ti-track li::after{content:"";position:absolute;top:0;left:0;width:16px;height:16px;border-radius:50%;background:var(--sheet);border:3px solid var(--line);box-sizing:border-box}
+.ti-track b{display:block;font-size:14.5px;font-weight:680;line-height:1.3}
+.ti-track span{display:block;font-size:13px;color:var(--muted);line-height:1.35;overflow-wrap:anywhere}
+.ti-track li.done::before{background:var(--ok)} .ti-track li.done::after{background:var(--ok);border-color:var(--ok)}
+.ti-track li.now::before{background:linear-gradient(90deg,var(--guil) 0 35%,var(--line) 35%)} .ti-track li.now::after{border-color:var(--guil);box-shadow:0 0 0 4px color-mix(in srgb,var(--guil) 20%,transparent)}
+.ti-track li.now b{color:var(--guil)}
+.ti-track li.warn::before{background:linear-gradient(90deg,var(--wait) 0 35%,var(--line) 35%)} .ti-track li.warn::after{background:var(--wait);border-color:var(--wait)} .ti-track li.warn b{color:var(--wait)}
+.ti-track li.bad::before{background:var(--seal)} .ti-track li.bad::after{background:var(--seal);border-color:var(--seal)} .ti-track li.bad b{color:var(--seal)}
+.ti-track li.off::after{background:var(--muted);border-color:var(--muted)} .ti-track li.off b{color:var(--muted)}
+.ti-track li.todo b,.ti-track li.skip b{color:var(--muted);font-weight:600}
+.ti-track li.skip{opacity:.55} .ti-track li.skip::before{background:repeating-linear-gradient(90deg,var(--line) 0 6px,transparent 6px 10px)}
+/* 2.9.8: the status bar over a contributor's submitted tasks */
+.ti-bar{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:4px 0 14px}
+.ti-bar div{background:var(--sheet);border:1px solid var(--line);border-top:4px solid var(--line);border-radius:8px;padding:9px 12px;min-width:0}
+.ti-bar b{display:block;font-size:22px;font-weight:760;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ti-bar span{display:block;font-size:13.5px;color:var(--muted)}
+.ti-bar .wait{border-top-color:var(--wait)} .ti-bar .info{border-top-color:var(--guil)} .ti-bar .act{border-top-color:var(--seal)} .ti-bar .ok{border-top-color:var(--ok)} .ti-bar .off{border-top-color:var(--muted)}
+.ti-bar .zero{border-top-color:var(--line)} .ti-bar .zero b{color:var(--muted);font-weight:600}
+@media (max-width:640px){.ti-bar{grid-template-columns:repeat(3,minmax(0,1fr))} .ti-track b{font-size:13px} .ti-track span{font-size:12px} .ti-track li{padding-right:6px}}

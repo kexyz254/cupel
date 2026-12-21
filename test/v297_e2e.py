@@ -1,7 +1,8 @@
 # Cupel 2.9.7: Cupel chat end to end in Chrome, with three people at once. An expert opens Chat, sends a message with Enter (Shift+Enter makes a
 # new line; links become links; markup stays text); Cupel's team sees it arrive without reloading and answers; the answer reaches the expert
 # the same way. The team pins a message (everyone sees it above the chat), removes a contributor's message (shown as removed by the team) and
-# mutes them (their send box closes); the unread count shows on the Chat tab. A business client has no Chat tab. It fits a phone; no errors.
+# mutes them (their send box closes); the unread count shows on the Chat tab. Someone with a business account has the chat too (2.9.8).
+# It fits a phone; no errors.
 # Run: python3 test/v297_e2e.py   (needs the cluster on port 5433 and python3 build.py)
 import json, os, pathlib, subprocess, time, urllib.request
 from playwright.sync_api import sync_playwright
@@ -90,7 +91,8 @@ try:
         uid = psql("select id from app.profiles where full_name = 'Acme Buyer'")
         psql(f"insert into app.organizations (id, name, created_by) values ('00000000-0000-4000-9000-000000000009', 'Acme Labs', '{uid}'); insert into app.org_members (org_id, user_id, role) values ('00000000-0000-4000-9000-000000000009', '{uid}', 'owner')")
         bz.goto(BASE + '/app#chat'); bz.reload(); bz.wait_for_selector('#tabrow a', timeout=10000); settle(bz)
-        check('a business client has no Chat tab; its address opens the overview', bz.locator('#tabrow a[href="#chat"]').count() == 0 and bz.locator('#tabrow a[aria-selected="true"]').first.inner_text() == 'Overview')
+        check('2.9.8: someone with a business account has the Chat tab and reads the chat', bz.locator('#tabrow a[href="#chat"]').count() == 1 and
+              bz.locator('#tabrow a[aria-selected="true"]').first.inner_text().startswith('Chat') and 'Welcome! Start with the Task intake guide.' in bz.inner_text('#chatPins'), bz.inner_text('#tabrow'))
         ex.screenshot(path=str(OUT / 'v297_chat_expert.png'), full_page=False)
         ad.screenshot(path=str(OUT / 'v297_chat_team.png'), full_page=True)
         ph = person(390, 844)
