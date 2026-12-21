@@ -116,11 +116,12 @@ const call = async (user, method, path, body) => api.handle({ method, path, user
 const ok = (x) => x.status === 200;
 for (const u of [admin, c1, c2]) await call(u, 'GET', '/me');
 const DECL = { original: true, unpublished: true, no_confidential: true, no_author: true, sale: true, safe: true, ai_used: false };
-const send = (user, zip, extra = {}) => call(user, 'POST', '/intake/tasks', { data_b64: zip.toString('base64'), declarations: DECL, ...extra });
+const send = (user, zip, extra = {}) => call(user, 'POST', '/intake/tasks', { data_b64: zip.toString('base64'), declarations: DECL, domain: 'Astronomy', ...extra });
 
 r = await call(null, 'GET', '/intake/rule');
 check('the rule is public: $75, gpt-6.3-astra at xhigh, 8 trials, at most 3 passes, 240 minutes', ok(r) && r.body.pay_cents === 7500 && r.body.model === 'gpt-6.3-astra' && r.body.effort === 'xhigh' &&
   r.body.trials === 8 && r.body.max_passes === 3 && r.body.budget_minutes === 240 && r.body.on === true, r.body);
+check('2.9.7: the domains Cupel takes for now are part of the rule', JSON.stringify(r.body.domains) === JSON.stringify(['Scientific computing', 'Astronomy', 'Astrophysics', 'Physics']), r.body.domains);
 r = await send(c1, TPL);
 check('the template as it ships is refused with the check\'s list', r.status === 400 && /needs fixing/.test(r.body.error) && r.body.checks.hard.length === 1, r.body);
 r = await send(c1, task({ toml: TOML + '\n[metadata]\nfield = "x"\n' }));
@@ -130,8 +131,14 @@ r = await send(c1, zip1, { declarations: { ...DECL, sale: false } });
 check('every declaration must be ticked, the sale included', r.status === 400 && /tick every declaration/.test(r.body.error), r.body);
 r = await send(c1, zip1, { declarations: { ...DECL, ai_used: undefined } });
 check('the contributor must say whether AI tools were used', r.status === 400 && /AI tools/.test(r.body.error), r.body);
-r = await send(c1, zip1);
+r = await send(c1, zip1, { domain: undefined });
+check('2.9.7: a task needs its domain', r.status === 400 && /choose the task's domain/.test(r.body.error), r.body);
+r = await send(c1, zip1, { domain: 'Chemistry' });
+check('2.9.7: a domain Cupel does not take now is refused, and the answer names the four', r.status === 400 && /Scientific computing, Astronomy, Astrophysics, Physics/.test(r.body.error) &&
+  sql('select count(*) from app.intake_tasks') === '0', r.body);
+r = await send(c1, zip1, { domain: 'astronomy' });
 const t1 = r.body;
+check('2.9.7: the domain is matched without regard to case and kept as Cupel names it', ok(r) && t1.domain === 'Astronomy', t1.domain);
 check('a good task is taken: TI-0001, waiting for Cupel, with its probe and no notes', ok(r) && t1.code === 'TI-0001' && t1.status === 'submitted' && t1.probe.passes === 1 && t1.probe.trials === 8 &&
   t1.flags.length === 0 && t1.offer_cents === 7500 && t1.bundle.sha256 === createHash('sha256').update(zip1).digest('hex'), r.body);
 check('the original file name is not kept anywhere', !JSON.stringify(t1).includes('.zip') && sql("select count(*) from information_schema.columns where table_schema = 'app' and table_name = 'intake_bundles' and column_name = 'file_name'") === '0');
@@ -272,6 +279,13 @@ r = await call(admin, 'PATCH', '/admin/intake/settings', { trials: 10, max_passe
 check('a stricter rule moves waiting tasks back: six failures of ten needed eight', ok(r) && sql(`select status from app.intake_tasks where id = '${sent[2].id}'`) === 'submitted', r.body);
 r = await call(c1, 'POST', '/intake/tasks', { data_b64: task({ tweak: 'Under the strict rule.' }).toString('base64'), declarations: DECL });
 check('uploads follow the rule in force (10 trials)', r.status === 400 && r.body.checks.hard.some((h) => /at least 10 trials/.test(h)), r.body);
+r = await call(admin, 'PATCH', '/admin/intake/settings', { domains: ['Physics', ' Physics ', 'Scientific computing'], trials: 8, max_passes: 3 });
+check('2.9.7: the domains can change (trimmed, without repeats)', ok(r) && JSON.stringify(r.body.domains) === JSON.stringify(['Physics', 'Scientific computing']), r.body.domains);
+r = await call(admin, 'PATCH', '/admin/intake/settings', { domains: [] });
+check('2.9.7: at least one domain stays', r.status === 400, r.body);
+r = await send(c1, task({ tweak: 'An astronomy task after the change.' }), { domain: 'Astronomy' });
+check('2.9.7: after the change an astronomy task is refused', r.status === 400 && /Physics, Scientific computing/.test(r.body.error), r.body);
+r = await call(admin, 'PATCH', '/admin/intake/settings', { domains: ['Scientific computing', 'Astronomy', 'Astrophysics', 'Physics'] });
 r = await call(admin, 'PATCH', '/admin/intake/settings', { trials: 8, max_passes: 3, on: false });
 r = await send(c1, task({ tweak: 'While closed.' }));
 check('a closed intake takes nothing', r.status === 400 && /closed/.test(r.body.error), r.body);
@@ -280,7 +294,7 @@ check('the model is stored without its provider prefix', ok(r) && r.body.model =
 
 // the database's own guard: a probe outside the rule is refused even if it reached the database
 let guard = null;
-try { sql(`set request.jwt.claims = '{"sub": "${c2.sub}"}'; select app.submit_intake_task(null, encode('x', 'base64'), repeat('a', 64), '[]', '{}', '{"model": "gpt-6.3-astra", "effort": "xhigh", "budget_minutes": 240, "trials": 8, "passes": 5}', '[]', '{"original": true, "unpublished": true, "no_confidential": true, "sale": true, "no_author": true, "safe": true, "ai_used": false}')`); }
+try { sql(`set request.jwt.claims = '{"sub": "${c2.sub}"}'; select app.submit_intake_task(null, 'Astronomy', encode('x', 'base64'), repeat('a', 64), '[]', '{}', '{"model": "gpt-6.3-astra", "effort": "xhigh", "budget_minutes": 240, "trials": 8, "passes": 5}', '[]', '{"original": true, "unpublished": true, "no_confidential": true, "sale": true, "no_author": true, "safe": true, "ai_used": false}')`); }
 catch (e) { guard = String(e.stderr || e.message); }
 check('the database refuses a probe outside the rule on its own', guard && /difficulty probe must show/.test(guard), guard);
 let direct = null;

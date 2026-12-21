@@ -1,4 +1,4 @@
-# Task intake (Cupel 2.9.6): how it works
+# Task intake (Cupel 2.9.6, domains in 2.9.7): how it works
 
 A panel of its own, apart from Frontier tasks. Cupel's contributors send finished agent tasks; Cupel reviews each one, accepts or rejects
 it, and pays a flat fee for an accepted task ($75 by default). Cupel owns an accepted task, adds the metadata and submits it under its
@@ -8,6 +8,12 @@ own name.
 The public guide at `/intake` (built by `build.py`, `intake_page()`) is what contributors read: the offer, what Cupel looks for, how to send a
 task step by step, the task instructions file by file, the probe with an example, what Cupel checks in review, payment and ownership, and
 questions. The rule and the pay on it are filled in from the live settings (`/api/intake/rule`). The Task intake tab and the admin inbox link to it.
+
+## Domains
+For now Cupel takes tasks in four domains: Scientific computing, Astronomy, Astrophysics and Physics (2.9.7). The contributor chooses one
+when sending a task; a task without one, or in another domain, is refused (the API and `app.submit_intake_task`). Cupel changes the list in
+Admin -> Task intake -> Settings (one domain per line, 1 to 20); the panel, the upload form and the guide follow it. Frontier tasks are not
+affected.
 
 ## What contributors send
 One zip (up to 4 MB) in the agent-task (Harbor) layout: `instruction.md`, `task.toml`, `environment/` (Dockerfile, contract, examples),

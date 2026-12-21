@@ -164,6 +164,7 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
                         where ra.reviewer_id = app.uid() and r.submitted_at is null),
     'pods', (select count(*)::int from app.project_members where expert_id = app.uid()),
     'project_lead', app.is_project_lead(),
+    'chat', app.chat_me(),
     'tasks', app.my_task_summary(),
     'business_actions', app.my_business_actions(),
     'business_due', app.my_business_due()
@@ -562,9 +563,13 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     const decl = { original: d.original === true, unpublished: d.unpublished === true, no_confidential: d.no_confidential === true, sale: d.sale === true,
       no_author: d.no_author === true, safe: d.safe === true, ai_used: typeof d.ai_used === 'boolean' ? d.ai_used : null, ai_tools: typeof d.ai_tools === 'string' ? d.ai_tools.trim().slice(0, 300) : '' };
     const id = b.task_id ? v.uuid(b.task_id, 'task') : null;
+    // 2.9.7: the task's domain, one of those Cupel takes now (kept beside the task, never in the zip)
+    const domains = Array.isArray(rule && rule.domains) ? rule.domains : [];
+    const domain = domains.find((x) => typeof b.domain === 'string' && x.toLowerCase() === b.domain.trim().toLowerCase());
+    if (!domain) throw bad('choose the task\'s domain: Cupel takes tasks in ' + (domains.join(', ') || 'no domain') + ' for now');
     const sha = createHash('sha256').update(buf).digest('hex');
-    const out = await asUser(ctx, (tx) => tx.value('select app.submit_intake_task($1::uuid, $2::text, $3::text, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb)',
-      [id, buf.toString('base64'), sha, J(checks.manifest.slice(0, 2000)), J(checks.summary || {}), J(checks.probe || {}), J(checks.flags), J(decl)]));
+    const out = await asUser(ctx, (tx) => tx.value('select app.submit_intake_task($1::uuid, $2::text, $3::text, $4::text, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb)',
+      [id, domain, buf.toString('base64'), sha, J(checks.manifest.slice(0, 2000)), J(checks.summary || {}), J(checks.probe || {}), J(checks.flags), J(decl)]));
     return { ...out, flags: checks.flags };
   }, { maxBody: Math.ceil(MAX_INTAKE_BYTES * 1.4) + 20_000 });
   route('GET', '/intake/tasks/:id/bundle', 'user', async (ctx) => {
@@ -600,6 +605,11 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     if (b.max_passes !== undefined) p.max_passes = v.int(b.max_passes, 'the most passes allowed', 0, 19);
     if (b.budget_minutes !== undefined) p.budget_minutes = v.int(b.budget_minutes, 'the minutes per trial', 10, 1440);
     if (b.waiting_max !== undefined) p.waiting_max = v.int(b.waiting_max, 'tasks waiting per contributor', 1, 20);
+    if (b.domains !== undefined) {
+      if (!Array.isArray(b.domains) || b.domains.length > 20 || b.domains.some((x) => typeof x !== 'string' || x.trim().length < 2 || x.trim().length > 60)) throw bad('name 1 to 20 domains, each 2 to 60 characters');
+      p.domains = [...new Set(b.domains.map((x) => x.trim()))];
+      if (!p.domains.length) throw bad('name 1 to 20 domains, each 2 to 60 characters');
+    }
     if (!Object.keys(p).length) throw bad('nothing to change');
     return asUser(ctx, (tx) => tx.value('select app.set_intake_settings($1::jsonb)', [J(p)]));
   });
@@ -628,6 +638,32 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     const decision = v.oneOf(ctx.body.decision, 'decision', ['accept', 'return', 'reject']);
     return asUser(ctx, (tx) => tx.value('select app.decide_intake_task($1::uuid, $2::text, $3::text)', [id, decision, v.optStr(ctx.body.note, 'note', 2000)]));
   });
+
+  // ---------- 2.9.7: Cupel chat: one group chat for Cupel's team and its experts and contributors (not business clients) ----------
+  const isoTime = (x, name) => {
+    if (x === undefined || x === null || x === '') return null;
+    if (typeof x !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/.test(x) || Number.isNaN(Date.parse(x))) throw bad(name + ' must be a time like 2026-12-21T09:00:00Z');
+    return x;
+  };
+  route('GET', '/chat', 'user', async (ctx) => {
+    const q = ctx.query || {};
+    return asUser(ctx, (tx) => tx.value('select app.chat_feed($1::timestamptz, $2::timestamptz)', [isoTime(q.since, 'since'), isoTime(q.before, 'before')]));
+  });
+  route('GET', '/chat/unread', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.chat_me()')));
+  route('POST', '/chat/messages', 'user', async (ctx) => {
+    const body = typeof ctx.body.body === 'string' ? ctx.body.body : '';
+    if (!body.trim()) throw bad('write a message first');
+    if (body.length > 4000) throw bad('a message is at most 2,000 characters');
+    return asUser(ctx, (tx) => tx.value('select app.chat_post($1::text)', [body]));
+  });
+  route('POST', '/chat/messages/:id/delete', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.chat_delete($1::uuid)', [v.uuid(ctx.params.id, 'message')])));
+  route('POST', '/chat/read', 'user', async (ctx) => { await asUser(ctx, (tx) => tx.value('select app.chat_read()')); return { ok: true }; });
+  route('POST', '/admin/chat/messages/:id/pin', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.chat_pin($1::uuid, $2::boolean)', [v.uuid(ctx.params.id, 'message'), v.bool(ctx.body.pin, 'pin')])));
+  route('POST', '/admin/chat/mutes', 'user', async (ctx) => {
+    const b = ctx.body;
+    return asUser(ctx, (tx) => tx.value('select app.chat_mute($1::uuid, $2::boolean, $3::text)', [v.uuid(b.user_id, 'member'), v.bool(b.mute, 'mute'), v.optStr(b.reason, 'the reason', 300) || '']));
+  });
+  route('PATCH', '/admin/chat/settings', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.set_chat_settings($1::jsonb)', [J({ on: v.bool(ctx.body.on, 'on') })])));
 
   // 2.8.1: remove an assessment nobody has handed in (set by mistake, or the Lead's own); handed-in work is refused
   route('POST', '/admin/assignments/:id/remove', 'user', async (ctx) => {
