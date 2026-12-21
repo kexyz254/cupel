@@ -14,6 +14,7 @@ Start with `docs/mvp-build-and-status.md` (what is built and tested), then `docs
   - `node test/checks_test.mjs`: the assessment bank and the automated checks, 25 checks.
   - `python3 test/v21_e2e.py`: version 2.1 end to end in Chrome, 28 checks.
   - `python3 test/portal_test.py`: the portal end to end in Chrome, 27 checks.
+  - `node test/v296_test.mjs` and `python3 test/v296_e2e.py`: Task intake (2.9.6, `docs/task-intake.md`), 102 and 18 checks.
   - `test/site_test.py`, `console_test.py`, `netlify_test.py`, `pay_test.py`: public site, console, headers and pay section.
 - `node test/devserver.mjs [port] [database] --reset`: local stand-in for Netlify (static files with headers, the real API, an imitation Identity service). For development only.
 - `.env.example`: environment variable names, without values.

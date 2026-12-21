@@ -282,3 +282,11 @@ form.inline-form{border-top:1px dashed var(--line);margin-top:14px;padding-top:1
 details.slip > summary{cursor:pointer}
 details.slip p{margin:8px 0 0}
 .review .pre-wrap{white-space:pre-wrap}
+/* 2.9.6: Task intake */
+.ti-box{border:1px solid var(--line);border-radius:8px;background:var(--sheet);padding:10px 14px;margin:12px 0}
+.ti-box > summary{cursor:pointer}
+.ti-box p{margin:0 0 8px}
+.ti-pre{white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto;background:var(--plate);border-radius:6px;padding:10px 12px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;margin:8px 0}
+.ti-ev td{vertical-align:top}
+.ti-ev tr.ti-pass td:nth-child(2){color:var(--seal)}
+.ti-decide{margin:10px 0 4px}
