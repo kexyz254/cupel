@@ -4,6 +4,11 @@ A panel of its own, apart from Frontier tasks. Cupel's contributors send finishe
 it, and pays a flat fee for an accepted task ($75 by default). Cupel owns an accepted task, adds the metadata and submits it under its
 own name.
 
+## The guide
+The public guide at `/intake` (built by `build.py`, `intake_page()`) is what contributors read: the offer, what Cupel looks for, how to send a
+task step by step, the task instructions file by file, the probe with an example, what Cupel checks in review, payment and ownership, and
+questions. The rule and the pay on it are filled in from the live settings (`/api/intake/rule`). The Task intake tab and the admin inbox link to it.
+
 ## What contributors send
 One zip (up to 4 MB) in the agent-task (Harbor) layout: `instruction.md`, `task.toml`, `environment/` (Dockerfile, contract, examples),
 `tests/` (a separate verifier with no network that writes `/logs/verifier/reward.txt`), `solution/solve.sh`, and `authoring/` with the

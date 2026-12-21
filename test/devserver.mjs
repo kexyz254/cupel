@@ -203,6 +203,7 @@ http.createServer(async (req, res) => {
     if (path === '/check') file = 'check.html';
     if (path === '/unsubscribe') file = 'unsubscribe.html';
     if (path === '/frontier') file = 'frontier.html';
+    if (path === '/intake') file = 'intake.html';   // 2.9.6: the Task intake guide
     if (file.includes('..') || !existsSync(STATIC + file)) { res.writeHead(404, { 'content-type': 'text/html', ...Object.fromEntries(headersFor('/404.html')) }); return res.end(readFileSync(STATIC + '404.html')); }
     const hs = Object.fromEntries(headersFor(path));
     res.writeHead(200, { 'content-type': TYPES[file.split('.').pop()] || 'application/octet-stream', ...hs }); res.end(readFileSync(STATIC + file));

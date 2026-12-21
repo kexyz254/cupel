@@ -2629,6 +2629,23 @@ const TI_DECL = [['original', 'This task is my own original work.'], ['unpublish
   ['safe', 'It stays within the safety limits: no weapons, no offensive cyber work, no synthesis of hazardous or controlled substances, no biology.']];
 const TI_EFFORTS = ['high', 'xhigh', 'max'];
 const TI_OPEN = ['submitted', 'in_review', 'verified', 'too_easy'];
+// the offer at a glance, as four tiles
+function tiTiles(r) {
+  return '<div class="ti-tiles"><div><b>' + money(r.pay_cents || 0) + '</b><span>per accepted task</span></div><div><b class="code">' + esc(r.model) + '</b><span>at ' + esc(r.effort) + ' effort</span></div>' +
+    '<div><b>' + esc(tiHours(r.budget_minutes)) + '</b><span>per probe trial, at least</span></div><div><b>' + esc(r.max_passes) + ' of ' + esc(r.trials) + '</b><span>passes at most</span></div></div>';
+}
+// the task instructions, as what to check before sending
+function tiChecklist(r) {
+  const items = ['The reference solution in solution/ passes every hidden case, and a no-op fails. Keep the runs in authoring/.',
+    'The difficulty probe: at least ' + r.trials + ' trials of ' + r.model + ' at ' + r.effort + ' effort, ' + tiHours(r.budget_minutes) + ' each, with at most ' + r.max_passes + ' passes, recorded in authoring/difficulty_probe.json.',
+    'One log per probe trial in authoring/probe/ (or an https log_url), with no keys or tokens in it.',
+    'instruction.md states the problem, the inputs and the output exactly; everything the verifier checks is in it or in the public contract.',
+    'A separate verifier with no network writes 1 or 0 to /logs/verifier/reward.txt; the agent\'s environment holds no hidden cases or answers.',
+    'No names, emails or other author details in any file, and no [metadata] table in task.toml.',
+    'The zip is under 4 MB.'];
+  return '<div class="slip ti-check"><h3>Before you send</h3><ul>' + items.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>' +
+    '<p class="muted">The <a href="/intake" target="_blank" rel="noopener">guide</a> explains each point, with the task instructions file by file and an example probe.</p></div>';
+}
 function tiSummary(s) {
   if (!s) return '';
   const bits = [s.name ? 'task.toml: <span class="code">' + esc(s.name) + '</span>' : '', s.agent_timeout_sec ? 'agent ' + esc(Math.round(s.agent_timeout_sec / 60)) + ' min' : '',
@@ -2680,14 +2697,14 @@ function tiTrials(list, admin) {
 }
 function tiUploadForm(rule, taskId) {
   return '<form class="slip" data-form="intakeUpload"' + (taskId ? ' data-task="' + esc(taskId) + '"' : '') + '>' +
-    '<h3 style="margin-top:0">' + (taskId ? 'Send a new version' : 'Send a task') + '</h3>' +
+    '<h3 style="margin-top:0">' + (taskId ? 'Send a new version' : 'Upload your task') + '</h3>' +
     '<p class="muted">One .zip (up to 4 MB) in the agent-task layout: instruction.md, task.toml, environment/, tests/ (a separate verifier that writes /logs/verifier/reward.txt), solution/, ' +
     'and authoring/ with the probe report (authoring/difficulty_probe.json) and its logs. Start from the <a href="/intake-bundle-template.zip">intake template</a>.</p>' +
     '<label class="fld">Task (.zip)<input type="file" name="zip" accept=".zip,application/zip" required></label>' +
     '<fieldset class="tools"><legend>Declarations</legend>' + TI_DECL.map(([k, t]) => '<label class="check"><input type="checkbox" name="d_' + k + '" required> ' + esc(t.replace('{fee}', money(rule.pay_cents || 0))) + '</label>').join('') + '</fieldset>' +
     '<fieldset class="tools"><legend>Did you use AI tools to build the task?</legend><label class="check"><input type="radio" name="ai_used" value="no" required> No</label>' +
     '<label class="check"><input type="radio" name="ai_used" value="yes"> Yes, for</label><input type="text" name="ai_tools" maxlength="300" placeholder="which tools, and for what"></fieldset>' +
-    '<p class="err" role="alert"></p><div class="actions"><button class="btn">' + (taskId ? 'Send this version' : 'Send the task') + '</button></div></form>';
+    '<p class="err" role="alert"></p><div class="actions"><button class="btn seal">' + (taskId ? 'Send this version' : 'Send the task') + '</button></div></form>';
 }
 FORMS.intakeUpload = async (f, v) => {
   const file = f.querySelector('input[name=zip]').files[0];
@@ -2729,16 +2746,17 @@ VIEWS.intake = async () => {
     (['returned', 'too_easy'].includes(t.status) ? '<button class="btn sm" data-act="tiShowUpload" data-id="' + esc(t.id) + '">Send a new version</button>' : '') +
     ([...TI_OPEN, 'returned'].includes(t.status) ? '<button class="linkish" data-act="tiWithdraw" data-id="' + esc(t.id) + '" data-confirm="Withdraw ' + esc(t.code) + '? Cupel stops looking at it and does not pay for it.">Withdraw</button>' : '') + '</div>' +
     (['returned', 'too_easy'].includes(t.status) ? '<div id="tiv-' + esc(t.id) + '" hidden>' + tiUploadForm(rule, t.id) + '</div>' : '') + '</div>').join('');
-  return main('<div class="wrap"><div class="head"><div><h1>Task intake</h1><p>Send Cupel a finished agent task that the strongest agents cannot solve. Cupel pays <b>' + money(rule.pay_cents || 0) +
-    '</b> for every task it verifies and accepts, as an earning you request like any Cupel pay.' + (x.earned_cents ? ' You have earned ' + money(x.earned_cents) + ' here.' : '') + '</p></div></div>' +
+  const n = (k) => tasks.filter((t) => t.status === k).length;
+  const tally = [['submitted', 'new'], ['in_review', 'in review'], ['verified', 'verified'], ['too_easy', 'too easy'], ['returned', 'returned'], ['accepted', 'accepted'], ['rejected', 'rejected']]
+    .filter(([k]) => n(k)).map(([k, l]) => n(k) + ' ' + l);
+  return main('<div class="wrap"><div class="ti-hero"><p class="ti-kicker">Task intake</p><h1>Send a task frontier agents cannot solve</h1>' +
+    '<p class="lede">Cupel buys finished, verifiable agent tasks built from real professional work. Show that ' + esc(rule.model) + ' fails your task, send the task only, and Cupel pays <b>' + money(rule.pay_cents || 0) +
+    '</b> for every task it verifies and accepts, as an earning you request like any Cupel pay.</p>' +
+    '<div class="actions"><a class="btn seal" href="/intake" target="_blank" rel="noopener">Read the guide</a><a class="btn" href="/intake-bundle-template.zip">Download the template</a></div></div>' +
+    tiTiles(rule) +
     (rule.on === false ? '<div class="notice">Task intake is closed for now. Tasks you already sent keep their place.</div>' : '') +
-    '<div class="slip"><h3 style="margin-top:0">How it works</h3><ol>' +
-    '<li><b>Probe it first.</b> Run your task with ' + esc(rule.model) + ' at ' + esc(rule.effort) + ' effort, at least ' + esc(tiHours(rule.budget_minutes)) + ' per trial, ' + esc(rule.trials) + ' trials or more, with any harness that supports the layout (for example Harbor). ' +
-    'Cupel takes the task only if Astra passes at most ' + esc(rule.max_passes) + ' of ' + esc(rule.trials) + '. Record every trial in <span class="code">authoring/difficulty_probe.json</span> and keep each log in <span class="code">authoring/probe/</span>: the logs are your evidence.</li>' +
-    '<li><b>Send the task only.</b> No names, emails or other author details in any file, and no <span class="code">[metadata]</span> table in task.toml. Cupel owns an accepted task, adds the metadata and submits it under its own name.</li>' +
-    '<li><b>Make it complete.</b> instruction.md, task.toml, the agent\'s environment/, a separate verifier in tests/ with no network, and a reference solution in solution/. The <a href="/intake-bundle-template.zip">intake template</a> shows the layout and the probe file.</li>' +
-    '<li><b>Cupel reviews it.</b> Your task shows <i>In review</i> while Cupel reads it and checks your evidence, and may run its own trials. Then it is <i>Accepted</i> (paid ' + money(rule.pay_cents || 0) + ', the offer fixed when you send it), <i>Returned</i> with what to change, or <i>Rejected</i> with the reason. A task Cupel does not accept stays yours.</li></ol></div>' +
-    (tasks.length ? '<h2>Your tasks</h2>' + taskHtml : '') + (rule.on === false ? '' : tiUploadForm(rule, null)) + '</div>');
+    (tasks.length ? '<h2>Your tasks</h2><p class="muted">' + esc(tally.join(' · ')) + (x.earned_cents ? ' · ' + money(x.earned_cents) + ' earned here' : '') + '</p>' + taskHtml : '') +
+    (rule.on === false ? '' : '<h2>' + (tasks.length ? 'Send another task' : 'Send a task') + '</h2><div class="two">' + tiUploadForm(rule, null) + tiChecklist(rule) + '</div>') + '</div>');
 };
 
 // Admin: the inbox. The contributor's name shows here for payment only; it is never in the task.
@@ -2746,10 +2764,15 @@ ADMIN.intake = async () => {
   const x = await api('GET', '/admin/intake');
   const r = x.rule || {}; const c = x.counts || {};
   const effortSel = (cur) => TI_EFFORTS.map((e) => '<option' + (e === cur ? ' selected' : '') + '>' + e + '</option>').join('');
+  const shown = ['submitted', 'in_review', 'verified', 'too_easy', 'returned', 'accepted', 'rejected'];
+  const total = shown.reduce((a, k) => a + (c[k] || 0), 0);
+  const stat = (k, label) => '<button type="button" class="ti-stat" data-act="tiFilter" data-s="' + k + '" aria-pressed="' + (k === 'all') + '"><b>' + esc(k === 'all' ? total : (c[k] || 0)) + '</b><span>' + esc(label) + '</span></button>';
   const head = '<div class="head"><div><h1>Task intake</h1><p>Contributors send finished tasks here, the task only: no author details and no metadata. Each one passed the automatic check, and its probe shows that ' + tiRule(r) +
     '. Read the instructions and the evidence of the Astra attempts, mark the task <b>In review</b>, then <b>Accept</b> it (' + money(r.pay_cents || 0) + ' becomes the contributor\'s earning at once, paid through the normal payout requests) or <b>Reject</b> it. ' +
-    'You can also record Cupel\'s own probe trials: more than ' + esc(r.max_passes) + ' passes mark a task too easy. Download an accepted task to add the metadata and submit it.</p></div></div>' +
-    '<p>Paid this month: ' + money(x.paid_month_cents || 0) + '; in all: ' + money(x.paid_total_cents || 0) + '. ' + Object.entries(c).map(([k, n]) => esc((TI_STATE[k] || [k])[0]) + ': ' + esc(n)).join(' · ') + '</p>';
+    'You can also record Cupel\'s own probe trials: more than ' + esc(r.max_passes) + ' passes mark a task too easy. Download an accepted task to add the metadata and submit it.</p></div><div class="actions"><a class="btn sm" href="/intake" target="_blank" rel="noopener">The contributors\' guide</a></div></div>' +
+    '<div class="ti-stats">' + stat('all', 'All') + stat('submitted', 'New') + stat('in_review', 'In review') + stat('verified', 'Verified') + stat('too_easy', 'Too easy') +
+    stat('returned', 'Returned') + stat('accepted', 'Accepted') + stat('rejected', 'Rejected') + '</div>' +
+    '<p class="muted">Paid this month: ' + money(x.paid_month_cents || 0) + '; in all: ' + money(x.paid_total_cents || 0) + '.</p>';
   const settings = '<details class="slip"><summary><b>Settings</b> <span class="muted">(the probe rule and the pay)</span></summary><form data-form="tiSettings"><div class="grid">' +
     '<label class="fld">Intake<select name="on"><option value="1"' + (r.on ? ' selected' : '') + '>Open</option><option value="0"' + (r.on ? '' : ' selected') + '>Closed</option></select></label>' +
     '<label class="fld">Pay per accepted task (USD)<input type="number" name="pay" min="0" step="0.01" value="' + esc(((r.pay_cents || 0) / 100).toFixed(2)) + '"></label>' +
@@ -2761,7 +2784,7 @@ ADMIN.intake = async () => {
     '<label class="fld">Tasks waiting per contributor<input type="number" name="waiting" min="1" max="20" value="' + esc(r.waiting_max) + '"></label></div>' +
     '<p class="muted">A new pay applies to tasks sent after the change; a task already sent is paid what was offered when it was sent.</p>' +
     '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">Save</button></div></form></details>';
-  const tasks = (x.tasks || []).map((t) => '<div class="slip"><div class="slip-h"><div><h3>' + esc(t.code) + (t.summary && t.summary.name ? ': ' + esc(t.summary.name) : '') + '</h3><p>' +
+  const tasks = (x.tasks || []).map((t) => '<div class="slip" data-ti-status="' + esc(t.status) + '"><div class="slip-h"><div><h3>' + esc(t.code) + (t.summary && t.summary.name ? ': ' + esc(t.summary.name) : '') + '</h3><p>' +
       esc(t.contributor ? t.contributor.name + ' <' + t.contributor.email + '>' : '') + ' (for payment only) · version ' + esc(t.version) +
       (t.bundle ? ' · ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files, sha256 ' + esc(String(t.bundle.sha256).slice(0, 12)) : '') + ' · sent ' + fmtDate(t.submitted_at) + ' · offer ' + money(t.offer_cents || 0) + '</p></div>' + tiStamp(t.status) + '</div>' +
     // the decision buttons first: In review, Accept, Reject
@@ -2787,7 +2810,15 @@ ADMIN.intake = async () => {
       '<label class="fld">Evidence link (https)<input type="url" name="evidence_url"></label></div><label class="fld">Note<input type="text" name="note" maxlength="1000"></label>' +
       '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">Record trials</button></div></form></details>' : '') +
     '</div>').join('');
-  return head + settings + '<h2>Tasks</h2>' + (tasks || '<p>No tasks yet.</p>');
+  return head + settings + '<h2>Tasks</h2>' + (tasks || '<p>No tasks yet. Contributors send them from the Task intake tab; share the <a href="/intake" target="_blank" rel="noopener">guide</a> with them.</p>') +
+    '<p class="muted" id="tiNone" hidden>No task has this status.</p>';
+};
+// the status tiles filter the inbox on the page
+ACTS.tiFilter = async (d) => {
+  let shownCount = 0;
+  document.querySelectorAll('#main [data-ti-status]').forEach((el) => { el.hidden = d.s !== 'all' && el.dataset.tiStatus !== d.s; if (!el.hidden) shownCount++; });
+  document.querySelectorAll('#main .ti-stat').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === d.s)));
+  const none = document.getElementById('tiNone'); if (none) none.hidden = shownCount > 0;
 };
 FORMS.tiSettings = async (f, v) => {
   await api('PATCH', '/admin/intake/settings', { on: v.on === '1', pay_cents: Math.round(Number(v.pay || 0) * 100), model: v.model.trim(), effort: v.effort, trials: Number(v.trials), max_passes: Number(v.max_passes),

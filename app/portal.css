@@ -290,3 +290,22 @@ details.slip p{margin:8px 0 0}
 .ti-ev td{vertical-align:top}
 .ti-ev tr.ti-pass td:nth-child(2){color:var(--seal)}
 .ti-decide{margin:10px 0 4px}
+.ti-hero{margin:8px 0 4px}
+.ti-kicker{margin:0;color:var(--seal);font-weight:700;letter-spacing:.05em;text-transform:uppercase;font-size:13px}
+.ti-hero h1{margin:4px 0 8px}
+.ti-hero .lede{margin:0;color:var(--muted);max-width:70ch;font-size:17px}
+.ti-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0 6px}
+.ti-tiles div{background:var(--sheet);border:1px solid var(--line);border-top:4px solid var(--seal);border-radius:8px;padding:12px 14px}
+.ti-tiles b{display:block;font-size:21px;line-height:1.25;overflow-wrap:anywhere}
+.ti-tiles b.code{font:600 17px/1.5 ui-monospace,Menlo,Consolas,monospace}
+.ti-tiles span{color:var(--muted);font-size:14px}
+.ti-check h3{margin:0 0 8px}
+.ti-check ul{list-style:none;padding:0;margin:0 0 10px}
+.ti-check li{position:relative;padding:0 0 8px 26px;font-size:15px}
+.ti-check li::before{content:"\2713";position:absolute;left:0;top:0;color:var(--ok);font-weight:800}
+.ti-stats{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 6px}
+.ti-stat{display:flex;flex-direction:column;align-items:flex-start;min-width:96px;background:var(--sheet);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit;color:var(--ink);cursor:pointer;text-align:left}
+.ti-stat b{font-size:20px;line-height:1.2}
+.ti-stat span{color:var(--muted);font-size:13.5px}
+.ti-stat[aria-pressed="true"]{border-color:var(--ink);box-shadow:inset 0 -3px 0 var(--seal)}
+@media (max-width:640px){.ti-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}

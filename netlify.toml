@@ -58,3 +58,9 @@ status = 200
 from = "/frontier"
 to = "/frontier.html"
 status = 200
+
+# 2.9.6: the Task intake guide
+[[redirects]]
+from = "/intake"
+to = "/intake.html"
+status = 200
