@@ -268,11 +268,129 @@ def intake_template():
             info.external_attr = (0o755 if path.endswith('.sh') else 0o644) << 16
             z.writestr(info, tpl[path])
 intake_template()
+
+# ---- 2.9.6: the Task intake guide (public, /intake): the offer, what a quality task is, how to send one, the task instructions file by file,
+# the difficulty probe, the review, payment and ownership. The rule and the pay are filled in from the live settings (/api/intake/rule). ----
+def intake_page():
+    import html as _h
+    e = lambda t: _h.escape(str(t), quote=True)
+    v = lambda key, default: '<span data-v="' + key + '">' + e(default) + '</span>'
+    pay, model, effort, budget, trials, mx = v('pay', '$75'), v('model', 'gpt-6.3-astra'), v('effort', 'xhigh'), v('budget', '4 hours'), v('trials', '8'), v('max', '3')
+    probe_example = json.dumps({'model': 'gpt-6.3-astra', 'effort': 'xhigh', 'budget_minutes': 240, 'harness': 'harbor, terminus-2', 'run_date': '2026-12-19',
+        'trials': [{'outcome': 'fail', 'minutes': 240, 'log': 'authoring/probe/trial-1.log'}, {'outcome': 'fail', 'minutes': 212, 'log': 'authoring/probe/trial-2.log'},
+                   {'outcome': 'pass', 'minutes': 131, 'log': 'authoring/probe/trial-3.log'}, '...']}, indent=2).replace('"..."', '...')
+    files = [
+        ('instruction.md', 'What the agent is told: the problem, the inputs, what to produce and where to put it.',
+         '200 to 20,000 characters. Exact and self-contained; it may point to the public contract for detail. No hints at the method, and no requirement the verifier checks that is not stated here or in the contract.'),
+        ('task.toml', 'The settings: agent and verifier timeouts, resources, and the separate verifier with its network mode.',
+         'agent.timeout_sec and verifier.timeout_sec are required; verifier.environment_mode = "separate" with network_mode = "no-network". No author details and no [metadata] table: Cupel writes the metadata.'),
+        ('environment/', 'The agent\'s container: a Dockerfile with a pinned base image, the public contract, worked examples and input data.',
+         'It never copies tests/ or solution/, and holds no hidden cases or answers.'),
+        ('tests/', 'The verifier: test.sh, its own Dockerfile and the hidden cases.',
+         'It writes 1 or 0 to /logs/verifier/reward.txt, decides on behaviour, is deterministic, handles malformed output, and cannot be passed by printing memorised answers.'),
+        ('solution/', 'The reference solution: solve.sh puts the result where the verifier expects it.', 'It passes every hidden case.'),
+        ('authoring/', 'The evidence: difficulty_probe.json, one log per probe trial in authoring/probe/, the validation runs and the tools that built the hidden cases.',
+         'Logs hold no keys or tokens; the zip stays under 4 MB (link very long logs with log_url).'),
+        ('README.md (optional)', 'What a reviewer should know: the practice behind the task, why it is hard, the case inventory.', 'No names or other author details.'),
+    ]
+    ftable = ''.join('<tr><td class="code">' + e(a) + '</td><td>' + e(b) + '</td><td>' + e(c) + '</td></tr>' for a, b, c in files)
+    quality = [
+        ('Real professional work', 'A task a practitioner actually does (a calibration, a timing analysis, a standard parsed exactly, a ledger reconciled), not a puzzle.'),
+        ('Exact and complete', 'Inputs, outputs, units, tolerances, file paths and edge cases are stated. Everything the verifier checks is in the instructions or the public contract.'),
+        ('Hard for real reasons', 'The difficulty comes from the domain: exceptional cases, subtle requirements, long careful work. Not from ambiguity, hidden requirements, trick wording or an unfair verifier.'),
+        ('Verified soundly', 'A separate verifier with no network decides on behaviour, deterministically, against hidden cases, and writes 1 only when every check passes.'),
+        ('Isolated', 'The agent\'s environment holds no hidden cases, answers or reference solution; images and versions are pinned.'),
+        ('Proven', 'The reference solution passes every hidden case, a no-op and a naive attempt fail, and the answers were checked independently.'),
+        ('Original and safe', 'Your own unpublished work, synthetic or openly licensed data, nothing confidential. No weapons, offensive cyber work, hazardous or controlled substances, or biology.'),
+    ]
+    qcards = ''.join('<div class="card"><b>' + e(t) + '</b><p>' + e(d) + '</p></div>' for t, d in quality)
+    body = ('<p class="kicker">Cupel Task intake</p><h1>Send Cupel a task frontier agents cannot solve</h1>'
+            '<p class="lede">Cupel buys finished, verifiable agent tasks that the strongest models fail. Build the task from real professional work, show that '
+            'GPT-6.3 Astra fails it, and send it from your Cupel workspace. Cupel pays ' + pay + ' for every task it verifies and accepts.</p>'
+            '<p class="closed" id="closed" hidden>Task intake is closed for now. Tasks already sent keep their place.</p>'
+            '<div class="tiles"><div><b>' + pay + '</b><span>per accepted task</span></div><div><b>' + model + '</b><span>at ' + effort + ' effort</span></div>'
+            '<div><b>' + budget + '</b><span>per probe trial, at least</span></div><div><b>' + mx + ' of ' + trials + '</b><span>passes at most</span></div></div>'
+            '<p class="cta"><a class="btn" href="/app#intake">Open Task intake</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>'
+            '<nav class="toc"><a href="#quality">What Cupel looks for</a><a href="#steps">How to send a task</a><a href="#files">Task instructions</a>'
+            '<a href="#probe">The difficulty probe</a><a href="#review">Review</a><a href="#pay">Payment and ownership</a><a href="#faq">Questions</a></nav>'
+            '<h2 id="quality">What Cupel looks for</h2><p>Every accepted task is licensed to AI companies to evaluate and train their strongest agents. A task earns its place when it is:</p>'
+            '<div class="cards">' + qcards + '</div>'
+            '<h2 id="steps">How to send a task</h2><ol class="steps">'
+            '<li><b>Build it</b>Use the agent-task (Harbor) layout. Start from the <a href="/intake-bundle-template.zip">template</a>: a tiny complete example of every file.</li>'
+            '<li><b>Validate it</b>Run the reference solution and a no-op through the verifier: the reference passes every hidden case, the no-op fails. Keep the runs in authoring/.</li>'
+            '<li><b>Probe it</b>Run ' + model + ' at ' + effort + ' effort on the task, at least ' + budget + ' per trial, for at least ' + trials + ' trials. It qualifies only if Astra passes at most ' + mx + '. Record every trial and keep each log.</li>'
+            '<li><b>Package the task only</b>Remove names, emails and every other author detail from every file, and leave out task.toml\'s [metadata] table. Zip the folder (up to 4 MB).</li>'
+            '<li><b>Send it</b>Upload the zip from Task intake in your workspace and tick the declarations. It is checked at once; anything to fix is listed, file by file.</li>'
+            '<li><b>Review</b>The task shows <i>In review</i> while Cupel reads it and checks your evidence; Cupel may run its own trials. Then it is <i>Accepted</i>, <i>Returned</i> with what to change, or <i>Rejected</i> with the reason.</li>'
+            '<li><b>Get paid</b>An accepted task adds ' + pay + ' to your earnings at once. Request a payout under Expert work.</li></ol>'
+            '<h2 id="files">Task instructions: what goes in the zip</h2>'
+            '<div class="tbl-wrap"><table><thead><tr><th>File</th><th>What it holds</th><th>Rules</th></tr></thead><tbody>' + ftable + '</tbody></table></div>'
+            '<h2 id="probe">The difficulty probe</h2>'
+            '<p>The probe is your evidence that the task is hard for the strongest agents. Run it with any harness that supports the layout (for example Harbor), then record it in '
+            '<span class="code">authoring/difficulty_probe.json</span>, one entry per trial:</p><pre>' + e(probe_example) + '</pre>'
+            '<ul class="rules"><li>The model is ' + model + ' at ' + effort + ' effort, and every trial gets at least ' + budget + '.</li>'
+            '<li>At least ' + trials + ' trials ran to a result. A trial that was refused or did not run does not count: run another.</li>'
+            '<li>Astra passes at most ' + mx + ' of them. Cupel refuses an upload outside this rule.</li>'
+            '<li>Each trial names its log: a file in authoring/probe/, or an https log_url. Cupel reads them, and may run its own trials: if Astra passes more often than the rule allows, '
+            'the task is too easy and cannot be accepted. Send a harder version.</li></ul>'
+            '<h2 id="review">What Cupel checks in review</h2><div class="cards three">'
+            '<div class="card ok"><b>Accepted</b><p>The task is complete and sound, the evidence is credible and the difficulty holds. ' + pay + ' is paid at once.</p></div>'
+            '<div class="card"><b>Returned, with what to change</b><p>A fixable gap: a case the contract does not state, a weakness in the verifier, unclear instructions, or too easy in Cupel\'s own trials. Send a new version.</p></div>'
+            '<div class="card no"><b>Rejected, with the reason</b><p>Not real professional work, copied or published material, answers exposed to the agent, a verifier that can be gamed, outside the safety limits, or a probe that is not credible.</p></div></div>'
+            '<h2 id="pay">Payment and ownership</h2><ul class="rules">'
+            '<li>Cupel pays ' + pay + ' per accepted task. The offer shown when you send a task is the one paid, even if it changes later.</li>'
+            '<li>The fee becomes an earning at once; request a payout under Expert work, paid by PayPal or M-PESA like any Cupel earning.</li>'
+            '<li>If Cupel accepts a task, you sell it outright: Cupel owns it and may submit or license it under its own name. Do not publish or share it. If Cupel does not accept it, it stays yours.</li>'
+            '<li>Up to three of your tasks can wait for review at once.</li></ul>'
+            '<h2 id="faq">Questions</h2><dl>'
+            '<dt>Why no author details?</dt><dd>Cupel owns an accepted task and submits it under its own name. Your name stays with Cupel\'s payment record only.</dd>'
+            '<dt>Can I use AI tools?</dt><dd>Say so when you send the task, and what for. See the <a href="/ai-policy">AI-use policy</a>.</dd>'
+            '<dt>My upload was refused. What now?</dt><dd>The page lists every problem, file by file. Fix them and send the task again.</dd>'
+            '<dt>How do I send a new version?</dt><dd>When a task is returned or found too easy, open it in Task intake and send a new version. It is reviewed again from the start.</dd></dl>'
+            '<p class="cta"><a class="btn" href="/app#intake">Open Task intake</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>')
+    js = ("(function(){fetch('/api/intake/rule').then(function(r){return r.json();}).then(function(x){if(!x||!x.model)return;"
+          "var h=function(m){return m%60===0?(m/60)+' hours':m+' minutes';};var p=x.pay_cents/100;"
+          "var map={pay:'$'+(p%1===0?p:p.toFixed(2)),model:x.model,effort:x.effort,budget:h(x.budget_minutes),trials:String(x.trials),max:String(x.max_passes)};"
+          "document.querySelectorAll('[data-v]').forEach(function(el){if(map[el.dataset.v]!=null)el.textContent=map[el.dataset.v];});"
+          "if(x.on===false){var c=document.getElementById('closed');if(c)c.hidden=false;}}).catch(function(){});})();")
+    css = ('body{margin:0;background:#EEF1F4;color:#16202C;font:17px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}'
+           'header{border-bottom:1px solid #CBD3DC;background:#F9FAFB}header div,main,footer{max-width:56rem;margin:0 auto;padding:16px 22px}'
+           'header a{color:#16202C;font-weight:800;text-decoration:none;font-size:20px}.kicker{margin:26px 0 0;color:#8E1B3A;font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:13.5px}'
+           'h1{font-size:38px;line-height:1.15;margin:6px 0 10px}h2{font-size:24px;margin:40px 0 10px;scroll-margin-top:12px}p{margin:0 0 10px}.lede{font-size:19px;color:#36414F;max-width:46rem}'
+           '.closed{background:#FFF4E5;border:1px solid #E7B66B;border-radius:8px;padding:10px 14px}'
+           '.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:22px 0 14px}.tiles div{background:#F9FAFB;border:1px solid #CBD3DC;border-top:4px solid #8E1B3A;border-radius:8px;padding:12px 14px}'
+           '.tiles b{display:block;font-size:22px;line-height:1.25;overflow-wrap:anywhere}.tiles div > span{color:#5B6675;font-size:14.5px}'
+           '.cta{margin:18px 0}.btn{display:inline-block;background:#16202C;color:#fff;text-decoration:none;font-weight:700;border-radius:8px;padding:10px 16px;margin:0 8px 8px 0}'
+           '.btn.quiet{background:#F9FAFB;color:#16202C;border:1px solid #CBD3DC}'
+           '.toc{display:flex;flex-wrap:wrap;gap:6px 16px;border-top:1px solid #CBD3DC;border-bottom:1px solid #CBD3DC;padding:10px 0;margin:18px 0 0;font-size:15px}.toc a{font-weight:600}'
+           '.cards{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.cards.three{grid-template-columns:repeat(3,1fr)}'
+           '.card{background:#F9FAFB;border:1px solid #CBD3DC;border-radius:8px;padding:12px 14px}.card b{display:block;margin-bottom:4px}.card p{margin:0;font-size:15.5px;color:#36414F}'
+           '.card.ok{border-left:4px solid #1E7A4B}.card.no{border-left:4px solid #8E1B3A}.cards:not(.three) .card:last-child:nth-child(odd){grid-column:1/-1}'
+           'ol.steps{list-style:none;counter-reset:s;padding:0;margin:14px 0}ol.steps li{counter-increment:s;position:relative;background:#F9FAFB;border:1px solid #CBD3DC;border-radius:8px;padding:12px 16px 12px 52px;margin:0 0 8px}'
+           'ol.steps li::before{content:counter(s);position:absolute;left:14px;top:12px;width:26px;height:26px;border-radius:50%;background:#8E1B3A;color:#fff;font-weight:700;font-size:14px;text-align:center;line-height:26px}'
+           'ol.steps b{display:block}'
+           '.tbl-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;background:#F9FAFB;border:1px solid #CBD3DC;font-size:15px}th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid #CBD3DC}'
+           'th{background:#E3E8EE;font-size:14px}.code{font:13.5px ui-monospace,Menlo,Consolas,monospace;white-space:nowrap}'
+           'pre{background:#16202C;color:#E9EEF3;border-radius:8px;padding:14px 16px;overflow-x:auto;font:13.5px/1.5 ui-monospace,Menlo,Consolas,monospace}'
+           'ul.rules{padding-left:20px}ul.rules li{margin:0 0 6px}dl{margin:0}dt{font-weight:700;margin-top:12px}dd{margin:2px 0 0}'
+           'a{color:#8E1B3A;font-weight:600}footer{color:#5B6675;font-size:14.5px;border-top:1px solid #CBD3DC;margin-top:34px}'
+           '@media(max-width:720px){.tiles{grid-template-columns:repeat(2,1fr)}.cards,.cards.three{grid-template-columns:1fr}h1{font-size:30px}.code{white-space:normal}}')
+    html = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<title>Task intake guide | Cupel</title><meta name="description" content="How to send Cupel a finished agent task that frontier models cannot solve: what Cupel looks for, the task layout, the difficulty probe, review and payment.">'
+            '<style>' + css + '</style></head><body><header><div><a href="/">Cupel</a></div></header><main>' + body + '</main>'
+            '<footer><p><a href="/intake-bundle-template.zip">Intake template</a> · <a href="/ai-policy">AI-use policy</a> · <a href="/app#intake">Your workspace</a></p>'
+            '<p>Cupel is operated by Peter Ndungu, Nairobi, Kenya.</p></footer><script>' + js + '</script></body></html>')
+    (N / 'intake.html').write_text(html)
+    h = "'sha256-%s'" % base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()
+    return ("default-src 'none'; script-src %s; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'") % h
+icsp = intake_page()
+blocks.append(('/intake', ["Content-Security-Policy: " + icsp]))
+blocks.append(('/intake.html', ["Content-Security-Policy: " + icsp]))
 blocks.append(('/frontier', ["Content-Security-Policy: " + fcsp]))
 blocks.append(('/frontier.html', ["Content-Security-Policy: " + fcsp]))
 (N / '_headers').write_text('\n'.join(p + '\n' + '\n'.join('  ' + l for l in ls) for p, ls in blocks) + '\n')
 with zipfile.ZipFile(D / 'cupel-netlify-site.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-    for name in ['index.html', 'app.html', '_headers', 'robots.txt', '404.html', 'disputes.html', 'business-terms.html', 'terms/business.html', 'ai-policy.html', 'check.html', 'unsubscribe.html', 'frontier.html', 'frontier-bundle-template.zip', 'intake-bundle-template.zip']:
+    for name in ['index.html', 'app.html', '_headers', 'robots.txt', '404.html', 'disputes.html', 'business-terms.html', 'terms/business.html', 'ai-policy.html', 'check.html', 'unsubscribe.html', 'frontier.html', 'frontier-bundle-template.zip', 'intake-bundle-template.zip', 'intake.html']:
         z.write(N / name, 'cupel-site/' + name)
 print('netlify package', [p.name for p in N.iterdir()], len(scripts), '+', len(app_scripts), 'inline scripts hashed')
 
