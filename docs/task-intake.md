@@ -32,6 +32,13 @@ The rule in force (Admin -> Task intake -> Settings; by default gpt-6.3-astra at
 8 trials that ran to a result, at most 3 passes) is checked on upload (`server/intake.mjs`) and again in the database
 (`app.intake_probe_ok`). Refusals and errors do not count as trials. A task outside the rule is refused before anything is stored.
 
+## Where a task is (2.9.8)
+Each submitted task has a status bar: **Submitted** (with the date), **In review** (waiting for Cupel, being reviewed, or verified by
+Cupel's probe), the **decision** (Accepted, Returned with changes needed, Too easy, or Rejected) and **Paid** (the fee if accepted; once
+accepted, in the contributor's earnings, then "Payout requested", then paid with the date, from the payout it is in). Over the contributor's
+tasks, a bar counts them: waiting for review, in review, needs changes, accepted, rejected, and what they earned. The admin inbox shows
+the same bar on each task. The upload button reads **Submit task**.
+
 ## What Cupel sees
 Admin -> Task intake lists each task with the contributor (for payment only; never in the task), the instructions, and the evidence:
 every Astra attempt of the probe with its result, time and log (an excerpt of the start and the end, and the whole log on demand).

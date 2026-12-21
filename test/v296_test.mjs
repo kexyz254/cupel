@@ -206,6 +206,16 @@ check('the earning is an ordinary one, available for a payout request', sql(`sel
   sql(`select coalesce(sum(amount_cents), 0) from app.task_earnings where worker_id = '${c1.sub}' and status = 'available' and payout_id is null`) === '7500');
 r = await call(c1, 'GET', '/intake/mine');
 check('the contributor sees the acceptance and what they earned', ok(r) && r.body.earned_cents === 7500 && r.body.tasks.find((x) => x.id === t1.id).status === 'accepted');
+check('2.9.8: an accepted task says its pay is not in a payout yet', r.body.tasks.find((x) => x.id === t1.id).paid.payout_status === null, r.body.tasks.find((x) => x.id === t1.id).paid);
+r = await call(c1, 'POST', '/tasks/payouts', { method: 'paypal', destination: 'amina@example.com' });
+const pay1 = r.body.payout_id;
+r = await call(c1, 'GET', '/intake/mine');
+check('2.9.8: once the contributor asks for a payout, the task says so', ok(r) && r.body.tasks.find((x) => x.id === t1.id).paid.payout_status === 'requested' && r.body.tasks.find((x) => x.id === t1.id).paid.paid_at === null, r.body.tasks.find((x) => x.id === t1.id).paid);
+r = await call(admin, 'POST', '/admin/tasks/payouts/' + pay1 + '/paid', { reference: 'PAYPAL-7500-TI1', note: 'Paid by PayPal' });
+r = await call(c1, 'GET', '/intake/mine');
+check('2.9.8: once Cupel pays it, the task says when it was paid', ok(r) && r.body.tasks.find((x) => x.id === t1.id).paid.payout_status === 'paid' && typeof r.body.tasks.find((x) => x.id === t1.id).paid.paid_at === 'string', r.body.tasks.find((x) => x.id === t1.id).paid);
+r = await call(admin, 'GET', '/admin/intake');
+check('2.9.8: ...and so does the inbox', r.body.tasks.find((x) => x.id === t1.id).paid.payout_status === 'paid');
 r = await call(admin, 'GET', '/admin/intake');
 a1 = r.body.tasks.find((x) => x.id === t1.id);
 check('a decided task comes into the inbox without its long texts (they load on demand), keeping each attempt\'s result and log', ok(r) && !('instruction' in a1.summary) &&

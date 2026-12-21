@@ -2649,7 +2649,7 @@ function tiChecklist(r) {
     'A separate verifier with no network writes 1 or 0 to /logs/verifier/reward.txt; the agent\'s environment holds no hidden cases or answers.',
     'No names, emails or other author details in any file, and no [metadata] table in task.toml.',
     'The zip is under 4 MB.'];
-  return '<div class="slip ti-check"><h3>Before you send</h3><ul>' + items.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>' +
+  return '<div class="slip ti-check"><h3>Before you submit</h3><ul>' + items.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>' +
     '<p class="muted">The <a href="/intake" target="_blank" rel="noopener">guide</a> explains each point, with the task instructions file by file and an example probe.</p></div>';
 }
 function tiSummary(s) {
@@ -2701,9 +2701,34 @@ function tiTrials(list, admin) {
     list.map((x) => '<tr><td class="code">' + esc(x.model) + '</td><td>' + esc(x.effort) + '</td><td>' + esc(x.budget_minutes) + '</td><td>' + esc(x.agent || '') + '</td><td>' + esc(x.outcome) + '</td><td>' + fmtDate(x.at) + '</td>' +
       (admin ? '<td class="num">' + money(x.cost_cents || 0) + '</td><td><button class="linkish" data-act="tiTrialRemove" data-id="' + esc(x.id) + '" data-confirm="Remove this trial? The task\'s status is worked out again.">Remove</button></td>' : '') + '</tr>').join('') + '</tbody></table>';
 }
+// 2.9.8: a submitted task's status bar: Submitted, In review, the decision, Paid. Each step is done, current, waiting, or not reached.
+function tiTrack(t) {
+  const s = t.status; const pay = money(t.pay_cents || t.offer_cents || 0); const pd = t.paid || {};
+  const st = [['done', 'Submitted', fmtDate(t.submitted_at)]];
+  if (s === 'withdrawn') st.push(['off', 'Withdrawn', fmtDate(t.updated_at)], ['skip', 'Decision', ''], ['skip', 'Paid', '']);
+  else {
+    st.push(s === 'submitted' ? ['now', 'In review', 'Waiting for Cupel'] : s === 'in_review' ? ['now', 'In review', 'Cupel is reviewing it'] :
+      s === 'verified' ? ['now', 'In review', 'Verified by Cupel\'s probe'] : ['done', 'In review', 'Reviewed']);
+    st.push(s === 'accepted' ? ['done', 'Accepted', fmtDate(t.accepted_at || t.decided_at)] : s === 'rejected' ? ['bad', 'Rejected', fmtDate(t.decided_at)] :
+      s === 'returned' ? ['warn', 'Returned', 'Changes needed'] : s === 'too_easy' ? ['warn', 'Too easy', 'In Cupel\'s probe'] : ['todo', 'Decision', 'Accept or reject']);
+    st.push(s === 'rejected' ? ['skip', 'Paid', 'Not paid'] : s !== 'accepted' ? ['todo', 'Paid', pay + ' if accepted'] :
+      pd.status === 'cancelled' ? ['bad', 'Paid', 'Earning cancelled'] : pd.payout_status === 'paid' ? ['done', 'Paid', pay + ', ' + fmtDate(pd.paid_at)] :
+      pd.payout_status === 'requested' ? ['now', 'Paid', 'Payout requested'] : ['now', 'Paid', pay + ' in your earnings']);
+  }
+  const cur = st.reduce((a, x, i) => (['now', 'warn', 'bad', 'off'].includes(x[0]) ? i : a), -1);
+  return '<ol class="ti-track" aria-label="Status of ' + esc(t.code) + '">' + st.map(([k, l, d], i) => '<li class="' + k + '"' + (i === cur ? ' aria-current="step"' : '') + '><b>' + esc(l) + '</b>' +
+    (d ? '<span>' + esc(d) + '</span>' : '') + '</li>').join('') + '</ol>';
+}
+// 2.9.8: the status bar over a contributor's submitted tasks: how many wait, are in review, need changes, were accepted or rejected, and what they earned
+function tiStatusBar(tasks, earned) {
+  const n = (...ks) => tasks.filter((t) => ks.includes(t.status)).length;
+  const seg = (c, label, k) => '<div class="' + k + (c ? '' : ' zero') + '"><b>' + esc(c) + '</b><span>' + esc(label) + '</span></div>';
+  return '<div class="ti-bar">' + seg(n('submitted'), 'Waiting for review', 'wait') + seg(n('in_review', 'verified'), 'In review', 'info') + seg(n('returned', 'too_easy'), 'Needs changes', 'act') +
+    seg(n('accepted'), 'Accepted', 'ok') + seg(n('rejected'), 'Rejected', 'off') + '<div class="ok' + (earned ? '' : ' zero') + '"><b>' + money(earned || 0) + '</b><span>Earned</span></div></div>';
+}
 function tiUploadForm(rule, taskId, curDomain) {
   return '<form class="slip" data-form="intakeUpload"' + (taskId ? ' data-task="' + esc(taskId) + '"' : '') + '>' +
-    '<h3 style="margin-top:0">' + (taskId ? 'Send a new version' : 'Upload your task') + '</h3>' +
+    '<h3 style="margin-top:0">' + (taskId ? 'Submit a new version' : 'Upload your task') + '</h3>' +
     '<p class="muted">One .zip (up to 4 MB) in the agent-task layout: instruction.md, task.toml, environment/, tests/ (a separate verifier that writes /logs/verifier/reward.txt), solution/, ' +
     'and authoring/ with the probe report (authoring/difficulty_probe.json) and its logs. Start from the <a href="/intake-bundle-template.zip">intake template</a>.</p>' +
     '<label class="fld">Domain<select name="domain" required><option value="">Choose the task\'s domain</option>' + (rule.domains || []).map((d) => '<option' + (d === curDomain ? ' selected' : '') + '>' + esc(d) + '</option>').join('') +
@@ -2712,7 +2737,7 @@ function tiUploadForm(rule, taskId, curDomain) {
     '<fieldset class="tools"><legend>Declarations</legend>' + TI_DECL.map(([k, t]) => '<label class="check"><input type="checkbox" name="d_' + k + '" required> ' + esc(t.replace('{fee}', money(rule.pay_cents || 0))) + '</label>').join('') + '</fieldset>' +
     '<fieldset class="tools"><legend>Did you use AI tools to build the task?</legend><label class="check"><input type="radio" name="ai_used" value="no" required> No</label>' +
     '<label class="check"><input type="radio" name="ai_used" value="yes"> Yes, for</label><input type="text" name="ai_tools" maxlength="300" placeholder="which tools, and for what"></fieldset>' +
-    '<p class="err" role="alert"></p><div class="actions"><button class="btn seal">' + (taskId ? 'Send this version' : 'Send the task') + '</button></div></form>';
+    '<p class="err" role="alert"></p><div class="actions"><button class="btn seal">' + (taskId ? 'Submit this version' : 'Submit task') + '</button></div></form>';
 }
 FORMS.intakeUpload = async (f, v) => {
   const file = f.querySelector('input[name=zip]').files[0];
@@ -2727,7 +2752,7 @@ FORMS.intakeUpload = async (f, v) => {
     if (e.checks) { const err = f.querySelector('.err'); err.innerHTML = esc(e.message.split(':')[0]) + ':<ul>' + e.checks.hard.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' + ((e.checks.flags || []).length ? '<p>Also worth fixing:</p><ul>' + e.checks.flags.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : ''); return; }
     throw e;
   }
-  await after(r.code + ' sent. Cupel reviews it next; the result appears here.' + ((r.flags || []).length ? ' The check left ' + r.flags.length + ' note(s) to read.' : ''));
+  await after(r.code + ' submitted. Cupel reviews it next; its status bar shows where it is.' + ((r.flags || []).length ? ' The check left ' + r.flags.length + ' note(s) to read.' : ''));
 };
 ACTS.tiDownload = async (d) => {
   const f = await api('GET', '/intake/tasks/' + d.id + '/bundle');
@@ -2747,25 +2772,22 @@ VIEWS.intake = async () => {
   const x = await api('GET', '/intake/mine');
   const rule = x.rule || {}; const tasks = x.tasks || [];
   const taskHtml = tasks.map((t) => '<div class="slip"><div class="slip-h"><div><h3>' + esc(t.code) + (t.summary && t.summary.name ? ': ' + esc(t.summary.name) : '') + '</h3><p>Version ' + esc(t.version) +
-      (t.bundle ? ', ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files' : '') + ', sent ' + fmtDate(t.submitted_at) + '. ' + (t.domain ? esc(t.domain) + '. ' : '') + 'Offer: ' + money(t.offer_cents || 0) + '.</p></div>' + tiStamp(t.status) + '</div>' +
+      (t.bundle ? ', ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files' : '') + ', submitted ' + fmtDate(t.submitted_at) + '. ' + (t.domain ? esc(t.domain) + '. ' : '') + 'Offer: ' + money(t.offer_cents || 0) + '.</p></div>' + tiStamp(t.status) + '</div>' + tiTrack(t) +
     (t.admin_note ? '<p><b>From Cupel:</b> ' + esc(t.admin_note) + '</p>' : '') +
     (t.status === 'accepted' ? '<p><b>Accepted.</b> ' + money(t.pay_cents || 0) + ' was added to your earnings' + (t.paid && t.paid.in_payout ? ' and is in a payout.' : ': request it under Expert work.') + '</p>' : '') +
     tiVerdict(t) + tiInstruction(t, false) + tiEvidence(t, false) + ((t.checks || []).length ? '<p class="muted">Check notes: ' + t.checks.map(esc).join(' ') + '</p>' : '') + tiTrials(t.trials, false) +
     '<div class="actions"><button class="btn sm quiet" data-act="tiDownload" data-id="' + esc(t.id) + '">Download what you sent</button>' +
-    (['returned', 'too_easy'].includes(t.status) ? '<button class="btn sm" data-act="tiShowUpload" data-id="' + esc(t.id) + '">Send a new version</button>' : '') +
+    (['returned', 'too_easy'].includes(t.status) ? '<button class="btn sm" data-act="tiShowUpload" data-id="' + esc(t.id) + '">Submit a new version</button>' : '') +
     ([...TI_OPEN, 'returned'].includes(t.status) ? '<button class="linkish" data-act="tiWithdraw" data-id="' + esc(t.id) + '" data-confirm="Withdraw ' + esc(t.code) + '? Cupel stops looking at it and does not pay for it.">Withdraw</button>' : '') + '</div>' +
     (['returned', 'too_easy'].includes(t.status) ? '<div id="tiv-' + esc(t.id) + '" hidden>' + tiUploadForm(rule, t.id, t.domain) + '</div>' : '') + '</div>').join('');
-  const n = (k) => tasks.filter((t) => t.status === k).length;
-  const tally = [['submitted', 'new'], ['in_review', 'in review'], ['verified', 'verified'], ['too_easy', 'too easy'], ['returned', 'returned'], ['accepted', 'accepted'], ['rejected', 'rejected']]
-    .filter(([k]) => n(k)).map(([k, l]) => n(k) + ' ' + l);
-  return main('<div class="wrap"><div class="ti-hero"><p class="ti-kicker">Task intake</p><h1>Send a task frontier agents cannot solve</h1>' +
-    '<p class="lede">Cupel buys finished, verifiable agent tasks built from real professional work. Show that ' + esc(rule.model) + ' fails your task, send the task only, and Cupel pays <b>' + money(rule.pay_cents || 0) +
+  return main('<div class="wrap"><div class="ti-hero"><p class="ti-kicker">Task intake</p><h1>Submit a task frontier agents cannot solve</h1>' +
+    '<p class="lede">Cupel buys finished, verifiable agent tasks built from real professional work. Show that ' + esc(rule.model) + ' fails your task, submit the task only, and Cupel pays <b>' + money(rule.pay_cents || 0) +
     '</b> for every task it verifies and accepts, as an earning you request like any Cupel pay.</p>' +
     '<div class="actions"><a class="btn seal" href="/intake" target="_blank" rel="noopener">Read the guide</a><a class="btn" href="/intake-bundle-template.zip">Download the template</a></div></div>' +
     tiTiles(rule) + tiDomains(rule) +
-    (rule.on === false ? '<div class="notice">Task intake is closed for now. Tasks you already sent keep their place.</div>' : '') +
-    (tasks.length ? '<h2>Your tasks</h2><p class="muted">' + esc(tally.join(' · ')) + (x.earned_cents ? ' · ' + money(x.earned_cents) + ' earned here' : '') + '</p>' + taskHtml : '') +
-    (rule.on === false ? '' : '<h2>' + (tasks.length ? 'Send another task' : 'Send a task') + '</h2><div class="two">' + tiUploadForm(rule, null) + tiChecklist(rule) + '</div>') + '</div>');
+    (rule.on === false ? '<div class="notice">Task intake is closed for now. Tasks you already submitted keep their place.</div>' : '') +
+    (tasks.length ? '<h2>Your submitted tasks</h2>' + tiStatusBar(tasks, x.earned_cents) + taskHtml : '') +
+    (rule.on === false ? '' : '<h2>' + (tasks.length ? 'Submit another task' : 'Submit a task') + '</h2><div class="two">' + tiUploadForm(rule, null) + tiChecklist(rule) + '</div>') + '</div>');
 };
 
 // Admin: the inbox. The contributor's name shows here for payment only; it is never in the task.
@@ -2776,7 +2798,7 @@ ADMIN.intake = async () => {
   const shown = ['submitted', 'in_review', 'verified', 'too_easy', 'returned', 'accepted', 'rejected'];
   const total = shown.reduce((a, k) => a + (c[k] || 0), 0);
   const stat = (k, label) => '<button type="button" class="ti-stat" data-act="tiFilter" data-s="' + k + '" aria-pressed="' + (k === 'all') + '"><b>' + esc(k === 'all' ? total : (c[k] || 0)) + '</b><span>' + esc(label) + '</span></button>';
-  const head = '<div class="head"><div><h1>Task intake</h1><p>Contributors send finished tasks here, the task only: no author details and no metadata. Each one passed the automatic check, and its probe shows that ' + tiRule(r) +
+  const head = '<div class="head"><div><h1>Task intake</h1><p>Contributors submit finished tasks here, the task only: no author details and no metadata. Each one passed the automatic check, and its probe shows that ' + tiRule(r) +
     ', in ' + esc((r.domains || []).join(', ')) + '. Read the instructions and the evidence of the Astra attempts, mark the task <b>In review</b>, then <b>Accept</b> it (' + money(r.pay_cents || 0) + ' becomes the contributor\'s earning at once, paid through the normal payout requests) or <b>Reject</b> it. ' +
     'You can also record Cupel\'s own probe trials: more than ' + esc(r.max_passes) + ' passes mark a task too easy. Download an accepted task to add the metadata and submit it.</p></div><div class="actions"><a class="btn sm" href="/intake" target="_blank" rel="noopener">The contributors\' guide</a></div></div>' +
     '<div class="ti-stats">' + stat('all', 'All') + stat('submitted', 'New') + stat('in_review', 'In review') + stat('verified', 'Verified') + stat('too_easy', 'Too easy') +
@@ -2791,12 +2813,12 @@ ADMIN.intake = async () => {
     '<label class="fld">Most passes allowed<input type="number" name="max_passes" min="0" max="19" value="' + esc(r.max_passes) + '"></label>' +
     '<label class="fld">Minutes per trial, at least<input type="number" name="budget" min="10" max="1440" value="' + esc(r.budget_minutes) + '"></label>' +
     '<label class="fld">Tasks waiting per contributor<input type="number" name="waiting" min="1" max="20" value="' + esc(r.waiting_max) + '"></label></div>' +
-    '<label class="fld">Domains Cupel takes, one per line<textarea name="domains" rows="4">' + esc((r.domains || []).join('\n')) + '</textarea><small>Contributors pick one of these when they send a task; anything else is refused.</small></label>' +
-    '<p class="muted">A new pay applies to tasks sent after the change; a task already sent is paid what was offered when it was sent.</p>' +
+    '<label class="fld">Domains Cupel takes, one per line<textarea name="domains" rows="4">' + esc((r.domains || []).join('\n')) + '</textarea><small>Contributors pick one of these when they submit a task; anything else is refused.</small></label>' +
+    '<p class="muted">A new pay applies to tasks submitted after the change; a task already submitted is paid what was offered when it was submitted.</p>' +
     '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">Save</button></div></form></details>';
   const tasks = (x.tasks || []).map((t) => '<div class="slip" data-ti-status="' + esc(t.status) + '"><div class="slip-h"><div><h3>' + esc(t.code) + (t.summary && t.summary.name ? ': ' + esc(t.summary.name) : '') + '</h3><p>' +
       esc(t.contributor ? t.contributor.name + ' <' + t.contributor.email + '>' : '') + ' (for payment only) · ' + (t.domain ? esc(t.domain) + ' · ' : '') + 'version ' + esc(t.version) +
-      (t.bundle ? ' · ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files, sha256 ' + esc(String(t.bundle.sha256).slice(0, 12)) : '') + ' · sent ' + fmtDate(t.submitted_at) + ' · offer ' + money(t.offer_cents || 0) + '</p></div>' + tiStamp(t.status) + '</div>' +
+      (t.bundle ? ' · ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files, sha256 ' + esc(String(t.bundle.sha256).slice(0, 12)) : '') + ' · submitted ' + fmtDate(t.submitted_at) + ' · offer ' + money(t.offer_cents || 0) + '</p></div>' + tiStamp(t.status) + '</div>' + tiTrack(t) +
     // the decision buttons first: In review, Accept, Reject
     '<div class="actions ti-decide">' +
     (t.status === 'submitted' ? '<button class="btn sm quiet" data-act="tiReview" data-id="' + esc(t.id) + '">Mark in review</button>' : '') +
@@ -2820,7 +2842,7 @@ ADMIN.intake = async () => {
       '<label class="fld">Evidence link (https)<input type="url" name="evidence_url"></label></div><label class="fld">Note<input type="text" name="note" maxlength="1000"></label>' +
       '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">Record trials</button></div></form></details>' : '') +
     '</div>').join('');
-  return head + settings + '<h2>Tasks</h2>' + (tasks || '<p>No tasks yet. Contributors send them from the Task intake tab; share the <a href="/intake" target="_blank" rel="noopener">guide</a> with them.</p>') +
+  return head + settings + '<h2>Tasks</h2>' + (tasks || '<p>No tasks yet. Contributors submit them from the Task intake tab; share the <a href="/intake" target="_blank" rel="noopener">guide</a> with them.</p>') +
     '<p class="muted" id="tiNone" hidden>No task has this status.</p>';
 };
 // the status tiles filter the inbox on the page

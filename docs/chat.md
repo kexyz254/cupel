@@ -1,12 +1,13 @@
-# Cupel chat (Cupel 2.9.7): how it works
+# Cupel chat (Cupel 2.9.7, everyone from 2.9.8): how it works
 
 One group chat inside the portal (the **Chat** tab) where Cupel's team and Cupel's people talk: questions about tasks, reviews and pay,
 announcements, and help between experts.
 
 ## Who is in it
 - Cupel's team (admins and leads): always.
-- Every other signed-in person (experts and contributors), except business clients (anyone in a client organization) and suspended
-  experts. They see no Chat tab, and the API and the database both refuse them (`app.chat_member()`).
+- Every other signed-in account, including people who have opened a business account (2.9.8; 2.9.7 left those out, which hid the chat
+  from experts who had also opened one). Only suspended experts are left out: they see no Chat tab, and the API and the database both
+  refuse them (`app.chat_member()`).
 
 Members see each other's names, never emails. Cupel's team sees, in addition, each author's account id (to mute them) and who is muted.
 

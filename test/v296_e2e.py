@@ -20,6 +20,7 @@ def check(name, ok, extra=None):
     if ok: passed += 1; print('PASS: ' + name)
     else: failed += 1; print('FAIL: ' + name + ('' if extra is None else ' -> ' + str(extra)[:500]))
 def psql(sql): return subprocess.check_output(['psql', '-h', '/tmp', '-p', '5433', '-U', 'postgres', '-d', DB, '-v', 'ON_ERROR_STOP=1', '-Atqc', sql]).decode().strip()
+def track(loc): return [x.get_attribute('class') for x in loc.locator('ol.ti-track li').all()]
 def emails(): return json.load(urllib.request.urlopen(BASE + '/__test/emails'))
 def last_link(to, kind): return BASE + [e for e in emails() if e['to'] == to and e['type'] == kind][-1]['link']
 TMP = pathlib.Path('/tmp/cupel_v296'); TMP.mkdir(exist_ok=True)
@@ -73,7 +74,7 @@ try:
             gd.wait_for_timeout(100)
         t = gd.inner_text('main')
         check('the guide has every section: what Cupel looks for, the steps, the task instructions, the probe, review, payment, questions',
-              all(h in t for h in ['What Cupel looks for', 'How to send a task', 'Task instructions: what goes in the zip', 'The difficulty probe', 'What Cupel checks in review', 'Payment and ownership', 'Questions']), t[:400])
+              all(h in t for h in ['What Cupel looks for', 'How to submit a task', 'Task instructions: what goes in the zip', 'The difficulty probe', 'What Cupel checks in review', 'Payment and ownership', 'Questions']), t[:400])
         check('the task instructions cover every file of the zip', gd.locator('#files ~ .tbl-wrap tbody tr').count() == 7 and all(f in t for f in ['instruction.md', 'task.toml', 'environment/', 'tests/', 'solution/', 'authoring/']))
         check('the rule and the pay are filled in from the live settings ($90 here)', '$90' in gd.inner_text('.tiles') and 'gpt-6.3-astra' in t and '4 hours' in t and '3 of 8' in gd.inner_text('.tiles'), gd.inner_text('.tiles'))
         check('2.9.7: the guide names the four domains Cupel takes for now', 'Domains for now: Scientific computing, Astronomy, Astrophysics, Physics.' in t, t[:600])
@@ -105,10 +106,14 @@ try:
         co.click(f + 'button.btn'); co.wait_for_selector(f + '.err li', timeout=8000)
         check('a task with author details is refused on the page, saying what to remove', 'author details (task.authors)' in co.inner_text(f + '.err') and psql('select count(*) from app.intake_tasks') == '0', co.inner_text(f + '.err'))
         fill_upload(TMP / 'good.zip')
-        co.click(f + 'button.btn'); co.wait_for_selector('#main h2:has-text("Your tasks")', timeout=10000); settle(co)
+        check('2.9.8: the button reads Submit task', co.inner_text(f + 'button.btn').strip() == 'Submit task', co.inner_text(f + 'button.btn'))
+        co.click(f + 'button.btn'); co.wait_for_selector('#main h2:has-text("Your submitted tasks")', timeout=10000); settle(co)
         go(co, '#intake')
         slip = co.locator('#main .slip').filter(has_text='TI-0001').first; t = slip.inner_text()
-        check('the task shows as New, with its offer', 'TI-0001' in t and 'New: waiting for review' in t and 'Offer: $75.00' in t, t[:500])
+        check('the task shows as New, with its offer', 'TI-0001' in t and 'New: waiting for review' in t and 'Offer: $75.00' in t and 'submitted ' in t, t[:500])
+        check('2.9.8: its status bar: submitted, waiting for review, no decision yet, $75 if accepted', track(slip) == ['done', 'now', 'todo', 'todo'] and
+              'Waiting for Cupel' in slip.locator('ol.ti-track').inner_text() and '$75.00 if accepted' in slip.locator('ol.ti-track').inner_text() and slip.locator('ol.ti-track li[aria-current="step"]').count() == 1, (track(slip), slip.locator('ol.ti-track').inner_text()))
+        check('2.9.8: the bar over the tasks counts one waiting for review', co.inner_text('#main .ti-bar .wait b') == '1' and co.locator('#main .ti-bar .zero').count() == 5, co.inner_text('#main .ti-bar'))
         check('...its instructions and the evidence of the Astra attempts (7 failed, 1 passed)', slip.locator('details.ti-box summary:has-text("Instructions")').count() == 1 and
               'Evidence: the gpt-6.3-astra attempts' in t and '7 failed' in t and slip.locator('table.ti-ev tbody tr').count() == 8, t[:900])
         co.screenshot(path=str(OUT / 'v296_contributor.png'), full_page=True)
@@ -132,19 +137,25 @@ try:
             ad.wait_for_timeout(200)
         check('"Open the whole log" shows all of it in the panel', 'MIDDLE-MARKER' in row3.inner_text() and 'FINAL reward=1' in row3.inner_text())
         check('the inbox counts tasks by status', ad.inner_text('#main .ti-stat[data-s="submitted"]').startswith('1'), ad.inner_text('#main .ti-stats'))
+        check('2.9.8: the inbox shows the task\'s status bar too', track(card) == ['done', 'now', 'todo', 'todo'] and 'submitted ' in t, track(card))
         ad.screenshot(path=str(OUT / 'v296_admin_inbox.png'), full_page=True)
         card.locator('button[data-act="tiReview"]').click(); ad.wait_for_timeout(600); settle(ad)
         card = ad.locator('#main .slip').filter(has_text='TI-0001').first
         check('Mark in review', 'In review' in card.inner_text() and card.locator('button[data-act="tiReview"]').count() == 0, card.inner_text()[:300])
         go(co, '#intake')
-        check('the contributor sees In review', 'In review' in co.locator('#main .slip').filter(has_text='TI-0001').first.inner_text())
+        slip = co.locator('#main .slip').filter(has_text='TI-0001').first
+        check('the contributor sees In review', 'In review' in slip.inner_text())
+        check('2.9.8: ...and the status bar says Cupel is reviewing it', track(slip) == ['done', 'now', 'todo', 'todo'] and 'Cupel is reviewing it' in slip.locator('ol.ti-track').inner_text(), slip.locator('ol.ti-track').inner_text())
         card.locator('button[data-act="tiAccept"]').click(); ad.wait_for_timeout(600); settle(ad)
         card = ad.locator('#main .slip').filter(has_text='TI-0001').first
         check('Accept pays the offer at once', 'Accepted' in card.inner_text() and '$75.00 earned' in card.inner_text() and
               psql("select amount_cents || ' ' || status from app.task_earnings where intake_task_id is not null") == '7500 available', card.inner_text()[:300])
         go(co, '#intake')
         t = co.inner_text('#main')
-        check('the contributor sees Accepted and the $75 in their earnings', 'Accepted.' in t and '$75.00 was added to your earnings' in t and '1 accepted · $75.00 earned here' in t, t[:600])
+        check('the contributor sees Accepted and the $75 in their earnings', 'Accepted.' in t and '$75.00 was added to your earnings' in t, t[:600])
+        slip = co.locator('#main .slip').filter(has_text='TI-0001').first
+        check('2.9.8: the status bar: accepted, $75 in their earnings', track(slip) == ['done', 'done', 'done', 'now'] and '$75.00 in your earnings' in slip.locator('ol.ti-track').inner_text(), (track(slip), slip.locator('ol.ti-track').inner_text()))
+        check('2.9.8: the bar over the tasks: 1 accepted, $75.00 earned', co.inner_text('#main .ti-bar div.ok b >> nth=0') == '1' and co.inner_text('#main .ti-bar div.ok b >> nth=1') == '$75.00', co.inner_text('#main .ti-bar'))
         # a second task, rejected with a reason
         go(co, '#intake'); fill_upload(TMP / 'second.zip'); co.click(f + 'button.btn'); co.wait_for_timeout(800); settle(co)
         go(ad, '#admin/intake')
@@ -160,6 +171,10 @@ try:
         go(co, '#intake')
         t = co.locator('#main .slip').filter(has_text='TI-0002').first.inner_text()
         check('the contributor sees Rejected and the reason', 'Rejected' in t and 'hard-coded total' in t, t[:400])
+        slip = co.locator('#main .slip').filter(has_text='TI-0002').first
+        check('2.9.8: the status bar ends at Rejected, not paid', track(slip) == ['done', 'done', 'bad', 'skip'] and 'Not paid' in slip.locator('ol.ti-track').inner_text(), track(slip))
+        check('2.9.8: the bar over the tasks: 1 accepted, 1 rejected, none waiting', co.inner_text('#main .ti-bar .off b') == '1' and co.inner_text('#main .ti-bar .wait b') == '0', co.inner_text('#main .ti-bar'))
+        co.locator('#main h2:has-text("Your submitted tasks")').scroll_into_view_if_needed(); co.screenshot(path=str(OUT / 'v298_status_bars.png'), full_page=False)
         ph = person(390, 844)
         ph.goto(BASE + '/app'); ph.evaluate("([s]) => localStorage.setItem('cupel.session', s)", [co.evaluate("localStorage.getItem('cupel.session')")])
         ph.goto(BASE + '/app#intake'); ph.reload(); ph.wait_for_selector('#tabrow a', timeout=10000); settle(ph)
