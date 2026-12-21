@@ -369,3 +369,16 @@ details.slip p{margin:8px 0 0}
 .ti-bar .wait{border-top-color:var(--wait)} .ti-bar .info{border-top-color:var(--guil)} .ti-bar .act{border-top-color:var(--seal)} .ti-bar .ok{border-top-color:var(--ok)} .ti-bar .off{border-top-color:var(--muted)}
 .ti-bar .zero{border-top-color:var(--line)} .ti-bar .zero b{color:var(--muted);font-weight:600}
 @media (max-width:640px){.ti-bar{grid-template-columns:repeat(3,minmax(0,1fr))} .ti-track b{font-size:13px} .ti-track span{font-size:12px} .ti-track li{padding-right:6px}}
+
+/* 2.9.9: DeepSeek's check: a fifth step in the status bar, and the review on a task */
+.ti-track{grid-template-columns:repeat(5,minmax(0,1fr))}
+.ti-ai{background:var(--sheet);border:1px solid var(--line);border-left:4px solid var(--guil);border-radius:8px;padding:10px 14px;margin:10px 0}
+.ti-ai.pending{border-left-color:var(--wait)}
+.ti-ai summary{cursor:pointer}
+.ti-ai .stamp{margin-left:6px}
+.ti-ai-fb{white-space:pre-wrap;margin:8px 0}
+.ti-ai-checks{list-style:none;padding:0;margin:8px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 14px;font-size:14.5px}
+.ti-ai-checks li::before{content:"\2013";margin-right:6px;color:var(--muted)}
+.ti-ai-checks li.ok::before{content:"\2713";color:var(--ok)} .ti-ai-checks li.no::before{content:"\2717";color:var(--seal)}
+.ti-ai-line{font-size:15px}
+@media (max-width:640px){.ti-ai-checks{grid-template-columns:1fr} .ti-track b{font-size:12px}}

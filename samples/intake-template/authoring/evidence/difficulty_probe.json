@@ -1,0 +1,51 @@
+{
+  "example": true,
+  "note": "Template example: replace every value with your own probe results and delete the \"example\" key.",
+  "model": "gpt-6.3-astra",
+  "effort": "xhigh",
+  "budget_minutes": 240,
+  "harness": "harbor, terminus-2",
+  "run_date": "YYYY-MM-DD",
+  "trials": [
+    {
+      "outcome": "fail",
+      "minutes": 240,
+      "log": "authoring/evidence/probe/trial-1.log"
+    },
+    {
+      "outcome": "fail",
+      "minutes": 212,
+      "log": "authoring/evidence/probe/trial-2.log"
+    },
+    {
+      "outcome": "pass",
+      "minutes": 131,
+      "log": "authoring/evidence/probe/trial-3.log"
+    },
+    {
+      "outcome": "fail",
+      "minutes": 240,
+      "log": "authoring/evidence/probe/trial-4.log"
+    },
+    {
+      "outcome": "fail",
+      "minutes": 240,
+      "log": "authoring/evidence/probe/trial-5.log"
+    },
+    {
+      "outcome": "fail",
+      "minutes": 198,
+      "log": "authoring/evidence/probe/trial-6.log"
+    },
+    {
+      "outcome": "fail",
+      "minutes": 240,
+      "log": "authoring/evidence/probe/trial-7.log"
+    },
+    {
+      "outcome": "fail",
+      "minutes": 240,
+      "log": "authoring/evidence/probe/trial-8.log"
+    }
+  ]
+}

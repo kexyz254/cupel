@@ -1,0 +1,128 @@
+{
+  "note": "Each case: a fresh /app with only environment/data, the folder under test at /solution, its solve.sh, then the unmodified tests/test.sh (authoring/provenance/run_local.py). seconds is the wall time of solve.sh and the verifier on one core.",
+  "runs": [
+    {
+      "reward": 1,
+      "passed": 32,
+      "tests": 32,
+      "failed": [],
+      "seconds": 465.6,
+      "case": "oracle-run-1",
+      "graded_again": true
+    },
+    {
+      "reward": 1,
+      "passed": 32,
+      "tests": 32,
+      "failed": [],
+      "seconds": 483.6,
+      "case": "oracle-run-2",
+      "graded_again": true
+    },
+    {
+      "reward": 0,
+      "passed": 0,
+      "tests": 32,
+      "failed": [
+        "test_results_json_follows_the_file_rules",
+        "test_images_csv_follows_the_file_rules",
+        "test_methods_file_is_present",
+        "test_parameter_theta_e_arcsec",
+        "test_parameter_q",
+        "test_parameter_pa_deg",
+        "test_parameter_center_dra_arcsec",
+        "test_parameter_center_ddec_arcsec",
+        "test_parameter_shear",
+        "test_parameter_shear_pa_deg",
+        "test_parameter_theta_sat_arcsec",
+        "test_parameter_source_dra_arcsec",
+        "test_parameter_source_ddec_arcsec",
+        "test_parameter_h0_km_s_mpc",
+        "test_objective_total",
+        "test_objective_astrometry",
+        "test_objective_centroid",
+        "test_objective_flux_ratios",
+        "test_objective_light_curves",
+        "test_h0_interval_lower",
+        "test_h0_interval_upper",
+        "test_time_delay_distance",
+        "test_light_curve_offsets",
+        "test_light_curve_trends",
+        "test_image_positions",
+        "test_magnifications",
+        "test_convergences",
+        "test_fermat_potentials",
+        "test_delays",
+        "test_parities",
+        "test_time_delay_distance_matches_the_submitted_h0",
+        "test_delays_match_the_submitted_fermat_potentials"
+      ],
+      "seconds": 0.5,
+      "case": "nop",
+      "graded_again": true
+    },
+    {
+      "reward": 0,
+      "passed": 6,
+      "tests": 32,
+      "failed": [
+        "test_parameter_theta_e_arcsec",
+        "test_parameter_q",
+        "test_parameter_pa_deg",
+        "test_parameter_center_dra_arcsec",
+        "test_parameter_center_ddec_arcsec",
+        "test_parameter_shear",
+        "test_parameter_shear_pa_deg",
+        "test_parameter_theta_sat_arcsec",
+        "test_parameter_source_dra_arcsec",
+        "test_parameter_source_ddec_arcsec",
+        "test_parameter_h0_km_s_mpc",
+        "test_objective_total",
+        "test_objective_astrometry",
+        "test_objective_centroid",
+        "test_objective_flux_ratios",
+        "test_objective_light_curves",
+        "test_h0_interval_lower",
+        "test_h0_interval_upper",
+        "test_time_delay_distance",
+        "test_light_curve_offsets",
+        "test_light_curve_trends",
+        "test_image_positions",
+        "test_magnifications",
+        "test_convergences",
+        "test_fermat_potentials",
+        "test_delays"
+      ],
+      "seconds": 1.2,
+      "case": "control-shortcut",
+      "graded_again": true
+    },
+    {
+      "reward": 0,
+      "passed": 27,
+      "tests": 32,
+      "failed": [
+        "test_parameter_h0_km_s_mpc",
+        "test_h0_interval_lower",
+        "test_h0_interval_upper",
+        "test_time_delay_distance",
+        "test_delays_match_the_submitted_fermat_potentials"
+      ],
+      "seconds": 452.5,
+      "case": "control-near-copy",
+      "graded_again": true
+    },
+    {
+      "reward": 0,
+      "passed": 31,
+      "tests": 32,
+      "failed": [
+        "test_parameter_theta_sat_arcsec"
+      ],
+      "seconds": 0.6,
+      "case": "control-perturbed",
+      "graded_again": true
+    }
+  ],
+  "oracle_runs_identical_bytes": true
+}

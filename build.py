@@ -28,6 +28,8 @@ print('built', [p.name + ' ' + str(p.stat().st_size) for p in D.iterdir() if p.i
 
 # ---- Netlify launch package ----
 import base64, hashlib, re as _re, zipfile
+import re
+ROOT = pathlib.Path(__file__).resolve().parent
 N = D / 'netlify'; N.mkdir(exist_ok=True)
 site_html = (D / 'site.html').read_text()
 site_html = site_html.replace('<script>', '<script>window.CUPEL_NETLIFY = true;</script>\n<script>', 1)
@@ -225,48 +227,27 @@ fcsp = frontier_page()
 
 # ---- 2.9.6: Task intake: the template contributors start from. The frontier template's files, the task only: task.toml without the author
 # line and without the [metadata] table (Cupel writes those), and an example difficulty probe that the check refuses until it holds real results ----
+def zip_folder(src, out, top):
+    """A folder of the repository as a downloadable zip under one top folder (scripts executable, no caches)."""
+    with zipfile.ZipFile(N / out, 'w', zipfile.ZIP_DEFLATED) as z:
+        for path in sorted(x for x in src.rglob('*') if x.is_file() and '__pycache__' not in x.parts):
+            rel = path.relative_to(src).as_posix()
+            info = zipfile.ZipInfo(top + rel, date_time=(2026, 12, 21, 0, 0, 0)); info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = (0o755 if rel.endswith('.sh') else 0o644) << 16
+            z.writestr(info, path.read_bytes())
+
+
 def intake_template():
-    import re as _re
-    tpl = json.loads((A / 'frontier_template.json').read_text())
-    toml = tpl['task.toml']
-    toml = _re.sub(r'^# TEMPLATE:.*$', '# TEMPLATE: Cupel Task intake settings. Replace every value. Send the task only: Cupel adds the metadata itself.', toml, count=1, flags=_re.M)
-    toml, n1 = _re.subn(r'^authors = .*\n', '', toml, flags=_re.M)
-    toml, n2 = _re.subn(r'\n\[metadata\]\n.*?(?=\n\[verifier\]\n)', '', toml, flags=_re.S)
-    assert n1 == 1 and n2 == 1 and '[metadata]' not in toml and 'author' not in toml, 'intake template: the frontier task.toml changed shape'
-    tpl['task.toml'] = toml
-    val = tpl['authoring/VALIDATION.md']
-    i = val.find('## Agent trials')
-    assert i > 0, 'intake template: VALIDATION.md changed shape'
-    tpl['authoring/VALIDATION.md'] = val[:i] + ('## Difficulty probe\n\nThe probe\'s results are in authoring/difficulty_probe.json, one entry per trial, and each trial\'s log is in '
-        'authoring/probe/. Cupel reads them, runs its own trials if it needs to, and pays only for a task it verifies and accepts.\n')
-    tpl['README.md'] = ('# Cupel Task intake template\n\n'
-        'This folder is a complete, tiny example of the layout Cupel takes in Task intake. Replace its content with your task, keep its structure, zip the '
-        'folder and submit it from your Cupel workspace (Task intake). Submit the task only: no names, emails or other author details in any file, and no '
-        '[metadata] table in task.toml. Cupel owns an accepted task, adds the metadata and submits it under its own name.\n\n'
-        '## The difficulty probe\n\n'
-        'Before you submit a task, run it with GPT-6.3 Astra (gpt-6.3-astra) at xhigh reasoning effort, giving every trial at least 4 hours (240 minutes), '
-        'for at least 8 trials, with any harness that supports the layout (for example Harbor). Cupel takes the task only if Astra passes at most 3 of the 8 '
-        '(the panel shows the rule in force). Record every trial in authoring/difficulty_probe.json and keep each log in authoring/probe/. The example file here '
-        'is marked "example": true and is refused until you replace it with your own results.\n\n'
-        '## Layout\n\n'
-        '- `instruction.md`: what the agent is told.\n'
-        '- `task.toml`: the task\'s settings (timeouts, resources, the separate verifier with no network). No author details, no [metadata].\n'
-        '- `environment/`: the agent\'s container: Dockerfile, the public contract and worked examples.\n'
-        '- `tests/`: the verifier, with its own Dockerfile and the hidden cases; it writes 1 or 0 to /logs/verifier/reward.txt.\n'
-        '- `solution/`: the reference solution; solve.sh puts the answer where the verifier expects it.\n'
-        '- `authoring/`: the difficulty probe, its logs, validation evidence and the tools that built the hidden cases.\n'
-        '- `README.md` (optional): anything a reviewer should know about the task.\n')
-    tpl['authoring/difficulty_probe.json'] = json.dumps({
-        'example': True, 'note': 'Template example: replace every value with your own probe, and delete the "example" key.',
-        'model': 'gpt-6.3-astra', 'effort': 'xhigh', 'budget_minutes': 240, 'harness': 'harbor, terminus-2', 'run_date': 'YYYY-MM-DD',
-        'trials': [{'outcome': o, 'minutes': m, 'log': 'authoring/probe/trial-%d.log' % (k + 1)} for k, (o, m) in enumerate(
-            [('fail', 240), ('fail', 212), ('pass', 131), ('fail', 240), ('fail', 240), ('fail', 198), ('fail', 240), ('fail', 240)])]}, indent=2) + '\n'
-    tpl['authoring/probe/README.md'] = 'Put one log per probe trial here (trial-1.log, trial-2.log, ...), as authoring/difficulty_probe.json names them.\n'
-    with zipfile.ZipFile(N / 'intake-bundle-template.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-        for path in sorted(tpl):
-            info = zipfile.ZipInfo('intake-task/' + path, date_time=(2026, 12, 21, 0, 0, 0)); info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = (0o755 if path.endswith('.sh') else 0o644) << 16
-            z.writestr(info, tpl[path])
+    """2.9.9: the template (a tiny complete task in the catalogue layout) and the sample task (what a strong task looks like)."""
+    src = ROOT / 'samples' / 'intake-template'
+    toml = (src / 'task.toml').read_text()
+    assert '[metadata]' in toml and not re.search(r'^(authors|author_[a-z]+|relevant_experience|research_advisor|referred_by|conflicts_of_interest)\s*=', toml, re.M), 'intake template: author fields in task.toml'
+    assert json.loads((src / 'authoring' / 'evidence' / 'difficulty_probe.json').read_text()).get('example') is True, 'intake template: the probe must stay an example'
+    zip_folder(src, 'intake-bundle-template.zip', 'intake-task/')
+    sample = ROOT / 'samples' / 'lens-time-delay'
+    assert json.loads((sample / 'authoring' / 'evidence' / 'difficulty_probe.json').read_text()).get('example') is True, 'sample task: its probe is a format example'
+    assert not re.search(r'author|@', (sample / 'task.toml').read_text().split('[metadata]')[0]), 'sample task: author details in task.toml'
+    zip_folder(sample, 'intake-sample-task.zip', 'lens-time-delay/')
 intake_template()
 
 # ---- 2.9.6: the Task intake guide (public, /intake): the offer, what a quality task is, how to submit one, the task instructions file by file,
@@ -278,68 +259,124 @@ def intake_page():
     pay, model, effort, budget, trials, mx = v('pay', '$75'), v('model', 'gpt-6.3-astra'), v('effort', 'xhigh'), v('budget', '4 hours'), v('trials', '8'), v('max', '3')
     domains = v('domains', 'Scientific computing, Astronomy, Astrophysics, Physics')   # 2.9.7
     probe_example = json.dumps({'model': 'gpt-6.3-astra', 'effort': 'xhigh', 'budget_minutes': 240, 'harness': 'harbor, terminus-2', 'run_date': '2026-12-19',
-        'trials': [{'outcome': 'fail', 'minutes': 240, 'log': 'authoring/probe/trial-1.log'}, {'outcome': 'fail', 'minutes': 212, 'log': 'authoring/probe/trial-2.log'},
-                   {'outcome': 'pass', 'minutes': 131, 'log': 'authoring/probe/trial-3.log'}, '...']}, indent=2).replace('"..."', '...')
+        'trials': [{'outcome': 'fail', 'minutes': 240, 'log': 'authoring/evidence/probe/trial-1.log'}, {'outcome': 'fail', 'minutes': 212, 'log': 'authoring/evidence/probe/trial-2.log'},
+                   {'outcome': 'pass', 'minutes': 131, 'log': 'authoring/evidence/probe/trial-3.log'}, '...']}, indent=2).replace('"..."', '...')
+    tree = ('your-task/\n'
+            '├── instruction.md            the complete task instruction\n'
+            '├── task.toml                 settings and the task\'s own [metadata], no author fields\n'
+            '├── README.md                 ## Difficulty · ## Reference solution · ## Verification\n'
+            '├── environment/\n'
+            '│   ├── Dockerfile            the agent\'s container, every version pinned\n'
+            '│   └── data/ ...             inputs and documentation, copied into the image\n'
+            '├── solution/\n'
+            '│   ├── solve.sh              the reference solution: must pass\n'
+            '│   └── controls/             each must run and score 0\n'
+            '│       ├── shortcut/solve.sh          the laziest output that could pass\n'
+            '│       ├── near-copy/solve.sh         the reference, slightly changed\n'
+            '│       ├── perturbed/solve.sh         answers just outside the hidden limit\n'
+            '│       └── published-answer/solve.sh  the published value (when published_answer = true)\n'
+            '├── tests/\n'
+            '│   ├── test.sh               writes /logs/verifier/reward.txt (1 = pass) and the test report\n'
+            '│   ├── Dockerfile            pins pytest==8.4.1 and pytest-json-ctrf==0.3.5\n'
+            '│   ├── requirements.txt      direct and transitive pins\n'
+            '│   └── ...                   the ground truth and the hidden limits\n'
+            '└── authoring/                never mounted into a container\n'
+            '    ├── hint.md               optional numbered hints for reviewers\n'
+            '    ├── provenance/           generators, seeds, source manifests\n'
+            '    └── evidence/             validation runs, calibration, difficulty_probe.json and probe/ logs')
+    toml_example = ('schema_version = "1.4"\nartifacts = ["/app/METHODS.md", "/app/results.json"]   # the methods file, and every file the verifier reads\n\n'
+                    '[task]\nname = "cupel/<your-task-slug>"   # lowercase kebab-case, at most three words\ndescription = ""   # one sentence: what the task asks for\nkeywords = []     # mirrors tags\n\n'
+                    '[metadata]\ndomain = "physics-and-astronomy"   # or math-and-scientific-ml, engineering-sciences ...\nfield = ""           # e.g. "astronomy"\nsubfield = ""        # your specialisation, e.g. "radio interferometry"\n'
+                    'category = "Science"\nsubcategory = ""     # the field\'s display name, e.g. "Astronomy"\ntags = []\nexpert_time_estimate_hours = 0\n'
+                    'difficulty_explanation = ""     # real or synthetic inputs, prior processing, the linked decisions that remain\n'
+                    'solution_explanation = ""       # the approach and the key insights\n'
+                    'verification_explanation = ""   # what the tests check, where the ground truth comes from, the evidence for each limit\n'
+                    'allowed_hosts = []\npublished_answer = false\ntier = "T1"                      # T1 synthetic inputs, T2 real observations\n'
+                    'data_source = ""   # T1: "Synthetic" and the simulator, version and seed; T2: the dataset or paper\n'
+                    'research_question = ""\nexpert_result = ""   # the known answer, with units\n\n'
+                    '[verifier]\ntimeout_sec = 600.0          # 600 to 28800\nenvironment_mode = "separate"\n\n[verifier.environment]\nnetwork_mode = "no-network"\n\n'
+                    '[agent]\ntimeout_sec = 28800.0        # exactly 8 hours\n\n[environment]\nbuild_timeout_sec = 600.0\ncpus = 1                     # 1, 2, 4, 8 or 16\nmemory_mb = 2048             # 1024, 2048, 4096, 8192 or 16384\n'
+                    'storage_mb = 10240           # at most 40960\ngpus = 0                     # 0, or 1 with gpu_types = ["H100"]')
+    leave_out = ['authors (in [task])', 'author_name', 'author_email', 'author_organization', 'author_profile', 'research_advisor', 'referred_by', 'relevant_experience', 'conflicts_of_interest']
     files = [
-        ('instruction.md', 'What the agent is told: the problem, the inputs, what to produce and where to put it.',
-         '200 to 20,000 characters. Exact and self-contained; it may point to the public contract for detail. No hints at the method, and no requirement the verifier checks that is not stated here or in the contract.'),
-        ('task.toml', 'The settings: agent and verifier timeouts, resources, and the separate verifier with its network mode.',
-         'agent.timeout_sec and verifier.timeout_sec are required; verifier.environment_mode = "separate" with network_mode = "no-network". No author details and no [metadata] table: Cupel writes the metadata.'),
-        ('environment/', 'The agent\'s container: a Dockerfile with a pinned base image, the public contract, worked examples and input data.',
-         'It never copies tests/ or solution/, and holds no hidden cases or answers.'),
-        ('tests/', 'The verifier: test.sh, its own Dockerfile and the hidden cases.',
-         'It writes 1 or 0 to /logs/verifier/reward.txt, decides on behaviour, is deterministic, handles malformed output, and cannot be passed by printing memorised answers.'),
-        ('solution/', 'The reference solution: solve.sh puts the result where the verifier expects it.', 'It passes every hidden case.'),
-        ('authoring/', 'The evidence: difficulty_probe.json, one log per probe trial in authoring/probe/, the validation runs and the tools that built the hidden cases.',
-         'Logs hold no keys or tokens; the zip stays under 4 MB (link very long logs with log_url).'),
-        ('README.md (optional)', 'What a reviewer should know: the practice behind the task, why it is hard, the case inventory.', 'No names or other author details.'),
+        ('instruction.md', 'The complete instruction: the research question, the inputs, every required output with its format and what it is scored on, and a request for /app/METHODS.md.',
+         'Never suggest a method, and never state a tolerance or pass threshold: those stay in tests/. 200 to 20,000 characters.'),
+        ('task.toml', 'The settings and the task\'s own [metadata]: research question, expert result, the difficulty, solution and verification explanations, data source, tier, domain, field and tags.',
+         'No author fields at all (Cupel adds them). artifacts includes "/app/METHODS.md"; the agent gets exactly 28800 s; the verifier runs separately with no network; standard CPU and memory sizes; never allow_internet.'),
+        ('README.md', 'What a reviewer needs, in three sections: ## Difficulty, ## Reference solution, ## Verification.', 'No names or other author details.'),
+        ('environment/', 'The agent\'s container: a pinned Dockerfile and the inputs and documentation a colleague would have.',
+         'Nothing here may reference solution/ or tests/, hold the answer, or give it away through a file name, row order or convenient rounding.'),
+        ('solution/', 'solve.sh, the reference solution (scripts over about 20 lines in their own files), and solution/controls/.',
+         'The oracle must pass. Each control (shortcut, near-copy, perturbed; published-answer when published_answer = true) must run and score 0. The reference reads named files only, so the controls cannot change its output.'),
+        ('tests/', 'test.sh, its own Dockerfile and requirements.txt, the ground truth and the hidden limits.',
+         'Writes 1 or 0 to /logs/verifier/reward.txt and a test report; deterministic; rejects malformed output; graded values beat trivial baselines.'),
+        ('authoring/', 'provenance/ (generators, seeds, source manifests), evidence/ (validation runs, calibration, the probe and its logs), and an optional hint.md.',
+         'Only hint.md goes directly in authoring/. Never mounted into a container. Logs hold no keys; the zip stays under 4 MB.'),
     ]
     ftable = ''.join('<tr><td class="code">' + e(a) + '</td><td>' + e(b) + '</td><td>' + e(c) + '</td></tr>' for a, b, c in files)
     quality = [
-        ('Real professional work', 'A task a practitioner actually does (a calibration, a timing analysis, a standard parsed exactly, a ledger reconciled), not a puzzle.'),
-        ('Exact and complete', 'Inputs, outputs, units, tolerances, file paths and edge cases are stated. Everything the verifier checks is in the instructions or the public contract.'),
-        ('Hard for real reasons', 'The difficulty comes from the domain: exceptional cases, subtle requirements, long careful work. Not from ambiguity, hidden requirements, trick wording or an unfair verifier.'),
-        ('Verified soundly', 'A separate verifier with no network decides on behaviour, deterministically, against hidden cases, and writes 1 only when every check passes.'),
-        ('Isolated', 'The agent\'s environment holds no hidden cases, answers or reference solution; images and versions are pinned.'),
-        ('Proven', 'The reference solution passes every hidden case, a no-op and a naive attempt fail, and the answers were checked independently.'),
-        ('Original and safe', 'Your own unpublished work, synthetic or openly licensed data, nothing confidential. No weapons, offensive cyber work, hazardous or controlled substances, or biology.'),
+        ('A research question from your field', 'Ask what a colleague in your field would ask, and request a result that can be verified independently. Say what decision depends on it.'),
+        ('Room for scientific judgment', 'Linked decisions the data force: background, drift, calibration, model choice, uncertainty. A routine curve fit on a clean table leaves no room for judgment.'),
+        ('An instruction that names every output', 'Each output, its format and what it is scored on, and a methods file (/app/METHODS.md) with the choices, evidence and limitations. Never the method, never a tolerance.'),
+        ('A known result, kept private', 'The reference result and the pass limits stay in tests/. Say where the ground truth comes from, and show that graded values beat trivial baselines.'),
+        ('Controls that must fail', 'A shortcut (the laziest output that could pass), a near-copy (the reference slightly changed) and a perturbed answer just outside the hidden limit. The oracle passes; the nop scores 0.'),
+        ('Honest data', 'T1: synthetic inputs, with the simulator, version and seed in data_source. T2: real observations with a readable citation. Only data you may share; no clue that gives the answer away.'),
+        ('Hard for real reasons', 'The difficulty comes from the science, not from ambiguity, hidden requirements or an unfair verifier, and the probe shows that ' + model + ' fails it.'),
+        ('Original and safe', 'Your own unpublished work, nothing confidential. No weapons, offensive cyber work, hazardous or controlled substances, or biology.'),
     ]
     qcards = ''.join('<div class="card"><b>' + e(t) + '</b><p>' + e(d) + '</p></div>' for t, d in quality)
+    sample_points = [
+        'The instruction names every output, its format and what it is scored on, and asks for METHODS.md; it suggests no method and states no tolerance.',
+        'The contract (environment/data/lens_spec.md) fixes every convention a result depends on: sky coordinates, position angles, the lens model, the cosmology, the light-curve model and the objective.',
+        'The image labels follow position angle, not arrival order, so they do not give the answer away.',
+        'Two implementations that share no code reach the same maximum; the verifier grades against the second one (tests/reference.json), with every limit set from the curvature of the likelihood.',
+        'Three controls fail for the reasons a reviewer expects: the shortcut, the near-copy without the external convergence, and a perturbed answer just outside one limit.',
+        'authoring/ holds the generator with its seed, the second implementation, the local runs through the unmodified tests/test.sh and the verifier audit.',
+    ]
     body = ('<p class="kicker">Cupel Task intake</p><h1>Submit a task frontier agents cannot solve</h1>'
-            '<p class="lede">Cupel buys finished, verifiable agent tasks that the strongest models fail. Build the task from real professional work, show that '
+            '<p class="lede">Cupel buys finished, verifiable research tasks that the strongest models fail. Ask a real question from your field, build the task in the layout below, show that '
             'GPT-6.3 Astra fails it, and submit it from your Cupel workspace. Cupel pays ' + pay + ' for every task it verifies and accepts.</p>'
             '<p class="closed" id="closed" hidden>Task intake is closed for now. Tasks already submitted keep their place.</p>'
             '<div class="tiles"><div><b>' + pay + '</b><span>per accepted task</span></div><div><b>' + model + '</b><span>at ' + effort + ' effort</span></div>'
             '<div><b>' + budget + '</b><span>per probe trial, at least</span></div><div><b>' + mx + ' of ' + trials + '</b><span>passes at most</span></div></div>'
             '<p class="doms"><b>Domains for now:</b> ' + domains + '.</p>'
-            '<p class="cta"><a class="btn" href="/app#intake">Open Task intake</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>'
-            '<nav class="toc"><a href="#quality">What Cupel looks for</a><a href="#steps">How to submit a task</a><a href="#files">Task instructions</a>'
+            '<p class="cta"><a class="btn" href="/app#intake">Open Task intake</a> <a class="btn quiet" href="/intake-sample-task.zip">Download the sample task</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>'
+            '<nav class="toc"><a href="#quality">What Cupel looks for</a><a href="#sample">The sample task</a><a href="#steps">How to submit</a><a href="#layout">The bundle</a><a href="#toml">task.toml</a>'
             '<a href="#probe">The difficulty probe</a><a href="#review">Review</a><a href="#pay">Payment and ownership</a><a href="#faq">Questions</a></nav>'
-            '<h2 id="quality">What Cupel looks for</h2><p>Every accepted task is licensed to AI companies to evaluate and train their strongest agents. A task earns its place when it is:</p>'
+            '<h2 id="quality">What Cupel looks for</h2><p>Every accepted task is licensed to AI companies to evaluate their strongest agents on real scientific work. A task earns its place when it has:</p>'
             '<div class="cards">' + qcards + '</div>'
+            '<h2 id="sample">The sample task</h2>'
+            '<p>The <a href="/intake-sample-task.zip">sample task</a> shows the quality Cupel looks for. It is a complete, working bundle: measure the Hubble constant from a quadruply imaged quasar, '
+            'fitting a lens model and three seasons of light curves together and reporting the maximum of that likelihood with its profile-likelihood interval. Read it before you build. Notice that:</p>'
+            '<ul class="rules">' + ''.join('<li>' + e(x) + '</li>' for x in sample_points) + '</ul>'
+            '<p class="note">Its probe file is a format example: nobody has run Astra on the sample, so it would be refused as it is. Your task needs your own probe.</p>'
             '<h2 id="steps">How to submit a task</h2><ol class="steps">'
-            '<li><b>Build it</b>Use the agent-task (Harbor) layout. Start from the <a href="/intake-bundle-template.zip">template</a>: a tiny complete example of every file.</li>'
-            '<li><b>Validate it</b>Run the reference solution and a no-op through the verifier: the reference passes every hidden case, the no-op fails. Keep the runs in authoring/.</li>'
+            '<li><b>Build it</b>Start from the <a href="/intake-bundle-template.zip">template</a> (a tiny complete example of every file) and keep the layout below.</li>'
+            '<li><b>Validate it</b>Through the unmodified tests/test.sh: the oracle (solution/solve.sh) scores 1, the nop (nothing written) scores 0, and every control scores 0. Record the runs in authoring/evidence/.</li>'
             '<li><b>Probe it</b>Run ' + model + ' at ' + effort + ' effort on the task, at least ' + budget + ' per trial, for at least ' + trials + ' trials. It qualifies only if Astra passes at most ' + mx + '. Record every trial and keep each log.</li>'
-            '<li><b>Package the task only</b>Remove names, emails and every other author detail from every file, and leave out task.toml\'s [metadata] table. Zip the folder (up to 4 MB).</li>'
-            '<li><b>Submit it</b>Upload the zip from Task intake in your workspace, choose its domain, tick the declarations and press Submit task. It is checked at once; anything to fix is listed, file by file. '
-            'A status bar on the task then shows where it is: submitted, in review, the decision, paid.</li>'
-            '<li><b>Review</b>The task shows <i>In review</i> while Cupel reads it and checks your evidence; Cupel may run its own trials. Then it is <i>Accepted</i>, <i>Returned</i> with what to change, or <i>Rejected</i> with the reason.</li>'
-            '<li><b>Get paid</b>An accepted task adds ' + pay + ' to your earnings at once. Request a payout under Expert work.</li></ol>'
-            '<h2 id="files">Task instructions: what goes in the zip</h2>'
-            '<div class="tbl-wrap"><table><thead><tr><th>File</th><th>What it holds</th><th>Rules</th></tr></thead><tbody>' + ftable + '</tbody></table></div>'
+            '<li><b>Fill in task.toml</b>The task\'s own fields: the research question, the expert result, the three explanations, the data source, tier, domain and field. Leave out every author field.</li>'
+            '<li><b>Package the task only</b>No names, emails or other author details in any file. Zip the task folder (up to 4 MB).</li>'
+            '<li><b>Submit it</b>Upload the zip from Task intake, choose its domain, tick the declarations and press Submit task. The layout is checked at once; anything to fix is listed, file by file.</li>'
+            '<li><b>DeepSeek reviews it</b>Straight away, DeepSeek reads what the agent sees (instruction.md, task.toml, README.md and environment/; never tests/, solution/ or authoring/). If it finds problems, the task comes back with its notes; if not, it goes to Cupel\'s review. The status bar shows each step.</li>'
+            '<li><b>Cupel decides</b>Cupel reads the whole task and the evidence and may run its own trials: <i>Accepted</i> (' + pay + ' is added to your earnings at once), <i>Returned</i> with what to change, or <i>Rejected</i> with the reason.</li></ol>'
+            '<h2 id="layout">The bundle</h2><p>Zip the task directory. The agent and the verifier run in separate containers: the runner builds environment/Dockerfile, the agent reads instruction.md and works until it '
+            'finishes or reaches the agent timeout, only the files listed in artifacts are kept, and tests/test.sh grades them in the image built from tests/Dockerfile. For each control, the runner mounts '
+            'that control\'s folder alone at /solution, so keep its helpers beside its solve.sh.</p><pre class="tree">' + e(tree) + '</pre>'
+            '<div class="tbl-wrap"><table><thead><tr><th>Part</th><th>What it holds</th><th>Rules</th></tr></thead><tbody>' + ftable + '</tbody></table></div>'
+            '<h2 id="toml">task.toml</h2><p>Fill in the task\'s own fields. Leave out every author field: ' + ', '.join('<span class="code">' + e(x) + '</span>' for x in leave_out) + '. Cupel adds them when it submits an accepted task.</p>'
+            '<pre>' + e(toml_example) + '</pre>'
             '<h2 id="probe">The difficulty probe</h2>'
             '<p>The probe is your evidence that the task is hard for the strongest agents. Run it with any harness that supports the layout (for example Harbor), then record it in '
-            '<span class="code">authoring/difficulty_probe.json</span>, one entry per trial:</p><pre>' + e(probe_example) + '</pre>'
+            '<span class="code">authoring/evidence/difficulty_probe.json</span>, one entry per trial:</p><pre>' + e(probe_example) + '</pre>'
             '<ul class="rules"><li>The model is ' + model + ' at ' + effort + ' effort, and every trial gets at least ' + budget + '.</li>'
             '<li>At least ' + trials + ' trials ran to a result. A trial that was refused or did not run does not count: run another.</li>'
             '<li>Astra passes at most ' + mx + ' of them. Cupel refuses an upload outside this rule.</li>'
-            '<li>Each trial names its log: a file in authoring/probe/, or an https log_url. Cupel reads them, and may run its own trials: if Astra passes more often than the rule allows, '
+            '<li>Each trial names its log: a file in authoring/evidence/probe/, or an https log_url. Cupel reads them, and may run its own trials: if Astra passes more often than the rule allows, '
             'the task is too easy and cannot be accepted. Submit a harder version.</li></ul>'
-            '<h2 id="review">What Cupel checks in review</h2><div class="cards three">'
+            '<h2 id="review">Review</h2><div class="cards three">'
             '<div class="card ok"><b>Accepted</b><p>The task is complete and sound, the evidence is credible and the difficulty holds. ' + pay + ' is paid at once.</p></div>'
-            '<div class="card"><b>Returned, with what to change</b><p>A fixable gap: a case the contract does not state, a weakness in the verifier, unclear instructions, or too easy in Cupel\'s own trials. Submit a new version.</p></div>'
-            '<div class="card no"><b>Rejected, with the reason</b><p>Not real professional work, copied or published material, answers exposed to the agent, a verifier that can be gamed, outside the safety limits, or a probe that is not credible.</p></div></div>'
+            '<div class="card"><b>Returned, with what to change</b><p>A fixable gap, found by DeepSeek or by Cupel: an output the instruction does not name, a stated tolerance, a missing control, a weak verifier, or too easy in Cupel\'s trials. Submit a new version.</p></div>'
+            '<div class="card no"><b>Rejected, with the reason</b><p>Not real scientific work, copied or published material, answers exposed to the agent, a verifier that can be gamed, outside the safety limits, or a probe that does not hold.</p></div></div>'
             '<h2 id="pay">Payment and ownership</h2><ul class="rules">'
             '<li>Cupel pays ' + pay + ' per accepted task. The offer shown when you submit a task is the one paid, even if it changes later.</li>'
             '<li>The fee becomes an earning at once; request a payout under Expert work, paid by PayPal or M-PESA like any Cupel earning.</li>'
@@ -348,10 +385,13 @@ def intake_page():
             '<h2 id="faq">Questions</h2><dl>'
             '<dt>Which domains does Cupel take?</dt><dd>For now: ' + domains + '. A task in another domain is refused; the list will grow.</dd>'
             '<dt>Why no author details?</dt><dd>Cupel owns an accepted task and submits it under its own name. Your name stays with Cupel\'s payment record only.</dd>'
+            '<dt>Then why fill in [metadata]?</dt><dd>Its task fields (the research question, the expert result, the explanations, the data source, tier, domain and field) describe the task, not you, and only you can write them well.</dd>'
+            '<dt>T1 or T2?</dt><dd>T1 tasks use synthetic inputs from a simulator you name. T2 tasks start from real observations, with a readable citation for public inputs.</dd>'
+            '<dt>What does DeepSeek see?</dt><dd>Only what the agent sees, plus README.md and task.toml. tests/, solution/ and authoring/ never leave Cupel, so your answers stay private.</dd>'
             '<dt>Can I use AI tools?</dt><dd>Say so when you submit the task, and what for. See the <a href="/ai-policy">AI-use policy</a>.</dd>'
             '<dt>My upload was refused. What now?</dt><dd>The page lists every problem, file by file. Fix them and submit the task again.</dd>'
             '<dt>How do I submit a new version?</dt><dd>When a task is returned or found too easy, open it in Task intake and submit a new version. It is reviewed again from the start.</dd></dl>'
-            '<p class="cta"><a class="btn" href="/app#intake">Open Task intake</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>')
+            '<p class="cta"><a class="btn" href="/app#intake">Open Task intake</a> <a class="btn quiet" href="/intake-sample-task.zip">Download the sample task</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>')
     js = ("(function(){fetch('/api/intake/rule').then(function(r){return r.json();}).then(function(x){if(!x||!x.model)return;"
           "var h=function(m){return m%60===0?(m/60)+' hours':m+' minutes';};var p=x.pay_cents/100;"
           "var map={pay:'$'+(p%1===0?p:p.toFixed(2)),model:x.model,effort:x.effort,budget:h(x.budget_minutes),trials:String(x.trials),max:String(x.max_passes),domains:(x.domains||[]).join(', ')};"
@@ -376,13 +416,14 @@ def intake_page():
            '.tbl-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;background:#F9FAFB;border:1px solid #CBD3DC;font-size:15px}th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid #CBD3DC}'
            'th{background:#E3E8EE;font-size:14px}.code{font:13.5px ui-monospace,Menlo,Consolas,monospace;white-space:nowrap}'
            'pre{background:#16202C;color:#E9EEF3;border-radius:8px;padding:14px 16px;overflow-x:auto;font:13.5px/1.5 ui-monospace,Menlo,Consolas,monospace}'
+           'pre.tree{background:#F9FAFB;color:#16202C;border:1px solid #CBD3DC}.note{color:#5B6675;font-size:15.5px}'
            'ul.rules{padding-left:20px}ul.rules li{margin:0 0 6px}dl{margin:0}dt{font-weight:700;margin-top:12px}dd{margin:2px 0 0}'
            'a{color:#8E1B3A;font-weight:600}footer{color:#5B6675;font-size:14.5px;border-top:1px solid #CBD3DC;margin-top:34px}'
            '@media(max-width:720px){.tiles{grid-template-columns:repeat(2,1fr)}.cards,.cards.three{grid-template-columns:1fr}h1{font-size:30px}.code{white-space:normal}}')
     html = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             '<title>Task intake guide | Cupel</title><meta name="description" content="How to submit a finished agent task to Cupel that frontier models cannot solve: what Cupel looks for, the task layout, the difficulty probe, review and payment.">'
             '<style>' + css + '</style></head><body><header><div><a href="/">Cupel</a></div></header><main>' + body + '</main>'
-            '<footer><p><a href="/intake-bundle-template.zip">Intake template</a> · <a href="/ai-policy">AI-use policy</a> · <a href="/app#intake">Your workspace</a></p>'
+            '<footer><p><a href="/intake-sample-task.zip">Sample task</a> · <a href="/intake-bundle-template.zip">Intake template</a> · <a href="/ai-policy">AI-use policy</a> · <a href="/app#intake">Your workspace</a></p>'
             '<p>Cupel is operated by Peter Ndungu, Nairobi, Kenya.</p></footer><script>' + js + '</script></body></html>')
     (N / 'intake.html').write_text(html)
     h = "'sha256-%s'" % base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()

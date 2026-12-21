@@ -172,6 +172,7 @@ function render() {
 }
 async function renderNow() {
   chatStop();   // 2.9.7: a view other than the chat must not keep polling it
+  tiPollStop();   // 2.9.9: nor Task intake while a DeepSeek check runs
   lastPath = location.pathname;
   if (location.pathname.startsWith('/verify')) { $('#tabs').classList.add('hide'); renderWho(); return renderVerify(); }
   if (!S.session && location.hash.startsWith('#start/')) { store.set('cupel.next', location.hash); S.pending = decodeURIComponent(location.hash.slice(7)); }
@@ -2627,7 +2628,7 @@ const tiHours = (m) => (Number(m) % 60 === 0 ? Number(m) / 60 + ' hours' : m + '
 const tiRule = (r) => esc(r.model) + ' at ' + esc(r.effort) + ' effort, given at least ' + esc(tiHours(r.budget_minutes)) + ' per trial, passes the task in at most ' + esc(r.max_passes) + ' of ' + esc(r.trials) + ' trials';
 const TI_DECL = [['original', 'This task is my own original work.'], ['unpublished', 'It has not been published or given to anyone else, and I will not publish or share it.'],
   ['no_confidential', 'It holds nothing confidential from an employer, client or another platform, and only synthetic or openly licensed data.'],
-  ['no_author', 'It carries no author details: no names, emails or other details about me or anyone else in any file, and no [metadata] table in task.toml.'],
+  ['no_author', 'It carries no author details: no names, emails or other details about me or anyone else in any file, and no author field in task.toml.'],
   ['sale', 'If Cupel accepts it, I sell it outright to Cupel for {fee}: Cupel owns it and may submit or license it under its own name. If Cupel does not accept it, it stays mine.'],
   ['safe', 'It stays within the safety limits: no weapons, no offensive cyber work, no synthesis of hazardous or controlled substances, no biology.']];
 const TI_EFFORTS = ['high', 'xhigh', 'max'];
@@ -2641,20 +2642,21 @@ function tiTiles(r) {
 const tiDomains = (r) => ((r.domains || []).length ? '<p class="ti-domains"><b>Domains for now:</b> ' + r.domains.map((d) => '<span class="ti-chip">' + esc(d) + '</span>').join(' ') + '</p>' : '');
 // the task instructions, as what to check before sending
 function tiChecklist(r) {
-  const items = ['The task is in one of the domains Cupel takes for now: ' + (r.domains || []).join(', ') + '.',
-    'The reference solution in solution/ passes every hidden case, and a no-op fails. Keep the runs in authoring/.',
-    'The difficulty probe: at least ' + r.trials + ' trials of ' + r.model + ' at ' + r.effort + ' effort, ' + tiHours(r.budget_minutes) + ' each, with at most ' + r.max_passes + ' passes, recorded in authoring/difficulty_probe.json.',
-    'One log per probe trial in authoring/probe/ (or an https log_url), with no keys or tokens in it.',
-    'instruction.md states the problem, the inputs and the output exactly; everything the verifier checks is in it or in the public contract.',
-    'A separate verifier with no network writes 1 or 0 to /logs/verifier/reward.txt; the agent\'s environment holds no hidden cases or answers.',
-    'No names, emails or other author details in any file, and no [metadata] table in task.toml.',
+  const items = ['A research question in one of the domains Cupel takes for now: ' + (r.domains || []).join(', ') + ', with linked scientific decisions (not a routine fit).',
+    'instruction.md names every output, its format and what it is scored on, and asks for /app/METHODS.md. It suggests no method and states no tolerance.',
+    'Validated through the unmodified tests/test.sh: the oracle scores 1, the nop 0, and every control in solution/controls/ (shortcut, near-copy, perturbed) 0. The runs are in authoring/evidence/.',
+    'The difficulty probe: at least ' + r.trials + ' trials of ' + r.model + ' at ' + r.effort + ' effort, ' + tiHours(r.budget_minutes) + ' each, with at most ' + r.max_passes + ' passes, in authoring/evidence/difficulty_probe.json with one log per trial.',
+    'task.toml: the task\'s own [metadata] filled in (research question, expert result, the three explanations, data source, tier, domain, field), the agent\'s 28800 s, a separate verifier with no network, standard CPU and memory.',
+    'README.md with ## Difficulty, ## Reference solution and ## Verification; tests/ pins pytest==8.4.1 and pytest-json-ctrf==0.3.5.',
+    'No names, emails or other author details in any file, and no author field in task.toml.',
     'The zip is under 4 MB.'];
   return '<div class="slip ti-check"><h3>Before you submit</h3><ul>' + items.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>' +
-    '<p class="muted">The <a href="/intake" target="_blank" rel="noopener">guide</a> explains each point, with the task instructions file by file and an example probe.</p></div>';
+    '<p class="muted">The <a href="/intake" target="_blank" rel="noopener">guide</a> explains each point. The <a href="/intake-sample-task.zip">sample task</a> shows the quality Cupel looks for; the <a href="/intake-bundle-template.zip">template</a> is a tiny example of every file.</p></div>';
 }
 function tiSummary(s) {
   if (!s) return '';
-  const bits = [s.name ? 'task.toml: <span class="code">' + esc(s.name) + '</span>' : '', s.agent_timeout_sec ? 'agent ' + esc(Math.round(s.agent_timeout_sec / 60)) + ' min' : '',
+  const bits = [s.name ? 'task.toml: <span class="code">' + esc(s.name) + '</span>' : '', s.tier ? 'tier ' + esc(s.tier) : '', s.field ? esc(s.field) + (s.subfield ? ' (' + esc(s.subfield) + ')' : '') : '',
+    s.agent_timeout_sec ? 'agent ' + esc(Math.round(s.agent_timeout_sec / 60)) + ' min' : '',
     s.verifier_timeout_sec ? 'verifier ' + esc(Math.round(s.verifier_timeout_sec / 60)) + ' min' + (s.verifier_separate ? ', separate' : '') + (s.verifier_network ? ' (' + esc(s.verifier_network) + ')' : '') : '',
     s.files ? esc(s.files) + ' files' : ''].filter(Boolean);
   return bits.length ? '<p class="muted">' + bits.join(', ') + '.</p>' : '';
@@ -2701,13 +2703,28 @@ function tiTrials(list, admin) {
     list.map((x) => '<tr><td class="code">' + esc(x.model) + '</td><td>' + esc(x.effort) + '</td><td>' + esc(x.budget_minutes) + '</td><td>' + esc(x.agent || '') + '</td><td>' + esc(x.outcome) + '</td><td>' + fmtDate(x.at) + '</td>' +
       (admin ? '<td class="num">' + money(x.cost_cents || 0) + '</td><td><button class="linkish" data-act="tiTrialRemove" data-id="' + esc(x.id) + '" data-confirm="Remove this trial? The task\'s status is worked out again.">Remove</button></td>' : '') + '</tr>').join('') + '</tbody></table>';
 }
-// 2.9.8: a submitted task's status bar: Submitted, In review, the decision, Paid. Each step is done, current, waiting, or not reached.
+// 2.9.8: a submitted task's status bar: Submitted, DeepSeek's check (2.9.9), In review, the decision, Paid. Each step is done, current,
+// waiting, a warning, refused, or not reached.
+function tiAiStep(t) {
+  const a = t.ai || {}; const s = t.status;
+  if (a.status === 'queued' || a.status === 'running') return s === 'submitted' ? ['now', 'DeepSeek check', 'Checking now'] : ['skip', 'DeepSeek check', 'Not needed'];
+  if (a.status === 'done') {
+    if (a.applied === 'returned') return ['warn', 'DeepSeek check', 'Changes needed'];
+    if (a.applied === 'rejected') return ['bad', 'DeepSeek check', 'Refused'];
+    return a.verdict === 'ready' ? ['done', 'DeepSeek check', 'Passed'] : ['off', 'DeepSeek check', 'Overruled by Cupel'];
+  }
+  if (a.status === 'failed') return ['skip', 'DeepSeek check', 'Did not run'];
+  return ['skip', 'DeepSeek check', 'Off'];
+}
 function tiTrack(t) {
-  const s = t.status; const pay = money(t.pay_cents || t.offer_cents || 0); const pd = t.paid || {};
-  const st = [['done', 'Submitted', fmtDate(t.submitted_at)]];
+  const s = t.status; const pay = money(t.pay_cents || t.offer_cents || 0); const pd = t.paid || {}; const a = t.ai || {};
+  const st = [['done', 'Submitted', fmtDate(t.submitted_at)], tiAiStep(t)];
+  const aiPending = (a.status === 'queued' || a.status === 'running') && s === 'submitted';
+  const aiStopped = a.status === 'done' && (a.applied === 'returned' || a.applied === 'rejected');
   if (s === 'withdrawn') st.push(['off', 'Withdrawn', fmtDate(t.updated_at)], ['skip', 'Decision', ''], ['skip', 'Paid', '']);
   else {
-    st.push(s === 'submitted' ? ['now', 'In review', 'Waiting for Cupel'] : s === 'in_review' ? ['now', 'In review', 'Cupel is reviewing it'] :
+    st.push(aiPending ? ['todo', 'In review', 'After the check'] : aiStopped ? ['skip', 'In review', 'Not reached'] :
+      s === 'submitted' ? ['now', 'In review', 'Waiting for Cupel'] : s === 'in_review' ? ['now', 'In review', 'Cupel is reviewing it'] :
       s === 'verified' ? ['now', 'In review', 'Verified by Cupel\'s probe'] : ['done', 'In review', 'Reviewed']);
     st.push(s === 'accepted' ? ['done', 'Accepted', fmtDate(t.accepted_at || t.decided_at)] : s === 'rejected' ? ['bad', 'Rejected', fmtDate(t.decided_at)] :
       s === 'returned' ? ['warn', 'Returned', 'Changes needed'] : s === 'too_easy' ? ['warn', 'Too easy', 'In Cupel\'s probe'] : ['todo', 'Decision', 'Accept or reject']);
@@ -2715,9 +2732,30 @@ function tiTrack(t) {
       pd.status === 'cancelled' ? ['bad', 'Paid', 'Earning cancelled'] : pd.payout_status === 'paid' ? ['done', 'Paid', pay + ', ' + fmtDate(pd.paid_at)] :
       pd.payout_status === 'requested' ? ['now', 'Paid', 'Payout requested'] : ['now', 'Paid', pay + ' in your earnings']);
   }
-  const cur = st.reduce((a, x, i) => (['now', 'warn', 'bad', 'off'].includes(x[0]) ? i : a), -1);
+  const cur = st.reduce((acc, x, i) => (['now', 'warn', 'bad'].includes(x[0]) ? i : acc), -1);
   return '<ol class="ti-track" aria-label="Status of ' + esc(t.code) + '">' + st.map(([k, l, d], i) => '<li class="' + k + '"' + (i === cur ? ' aria-current="step"' : '') + '><b>' + esc(l) + '</b>' +
     (d ? '<span>' + esc(d) + '</span>' : '') + '</li>').join('') + '</ol>';
+}
+// 2.9.9: DeepSeek's review of the current version: the contributor sees the verdict, the notes for them and what it did; Cupel sees the whole review
+const TI_AI_CHECKS = [['domain_fit', 'In a domain Cupel takes', true], ['instruction_ok', 'Instruction names every output, asks for METHODS.md, states no tolerance', true],
+  ['spec_complete', 'Contract complete', true], ['judgment', 'Needs scientific judgment', true], ['metadata_ok', 'task.toml [metadata] and README filled in', true],
+  ['answers_exposed', 'No answer exposed to the agent', false], ['author_details', 'No author details visible', false], ['originality_concern', 'Original, not copied', false]];
+function tiAiBox(t, admin) {
+  const a = t.ai || {};
+  if (a.status === 'queued' || a.status === 'running') return t.status === 'submitted' ? '<div class="ti-ai pending"><b>DeepSeek is checking this task.</b> It reads what the agent sees (instruction.md, task.toml, README.md and environment/); the result appears here in a few minutes.</div>' : '';
+  if (a.status === 'failed') return admin ? '<div class="ti-ai"><b>DeepSeek\'s check did not run</b>' + (a.error ? ': ' + esc(a.error) : '') + '. The task waits for your review. <button class="linkish" data-act="tiAiRerun" data-id="' + esc(t.id) + '">Run DeepSeek again</button></div>' : '';
+  if (a.status !== 'done' || !a.verdict) return admin && a.status === 'off' && t.status === 'submitted' ? '<div class="ti-ai"><b>DeepSeek\'s check was off</b> when this version arrived. <button class="linkish" data-act="tiAiRerun" data-id="' + esc(t.id) + '">Run it now</button></div>' : '';
+  const c = a.checks || {}; const rv = a.review || {};
+  const verdict = a.verdict === 'ready' ? '<span class="stamp ok">Passed</span>' : a.verdict === 'reject' ? '<span class="stamp act">Refused</span>' : '<span class="stamp wait">Changes needed</span>';
+  const grid = admin ? '<ul class="ti-ai-checks">' + TI_AI_CHECKS.map(([k, label, good]) => '<li class="' + ((c[k] === good) ? 'ok' : 'no') + '">' + esc(label) + '</li>').join('') +
+    '<li class="' + (c.safety === 'ok' ? 'ok' : 'no') + '">Safe</li><li>Expert level ' + esc(c.expert_level || '?') + ' of 5, real-world ' + esc(c.real_world || '?') + ' of 5</li></ul>' : '';
+  const notes = admin ? ['domain_note', 'instruction_note', 'spec_note', 'judgment_note', 'metadata_note', 'exposure_note', 'author_note', 'originality_note', 'safety_note', 'notes']
+    .filter((k) => rv[k]).map((k) => '<p class="muted"><b>' + esc(k.replace('_note', '').replace('notes', 'for Cupel')) + ':</b> ' + esc(rv[k]) + '</p>').join('') : '';
+  const acts = admin ? '<div class="actions">' + ((a.applied === 'returned' || a.applied === 'rejected') && t.status === a.applied ? '<button class="btn sm" data-act="tiReopen" data-id="' + esc(t.id) + '" data-confirm="Overrule DeepSeek and put ' + esc(t.code) + ' in your review?">Put back in review</button>' : '') +
+    (['accepted', 'withdrawn'].includes(t.status) ? '' : '<button class="btn sm quiet" data-act="tiAiRerun" data-id="' + esc(t.id) + '" data-confirm="Run DeepSeek\'s check again on ' + esc(t.code) + ' version ' + esc(t.version) + '?">Run DeepSeek again</button>') + '</div>' : '';
+  return '<details class="ti-ai"' + (a.verdict !== 'ready' || admin ? ' open' : '') + '><summary><b>DeepSeek\'s check</b> ' + verdict + ' <span class="muted">' + esc(a.model || '') + (a.at ? ', ' + fmtDate(a.at) : '') +
+    (admin && a.cost_cents ? ', ' + money(a.cost_cents) : '') + '</span></summary>' +
+    (a.feedback ? '<p class="ti-ai-fb">' + esc(a.feedback) + '</p>' : '') + ((a.issues || []).length ? '<ul>' + a.issues.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + grid + notes + acts + '</details>';
 }
 // 2.9.8: the status bar over a contributor's submitted tasks: how many wait, are in review, need changes, were accepted or rejected, and what they earned
 function tiStatusBar(tasks, earned) {
@@ -2729,8 +2767,9 @@ function tiStatusBar(tasks, earned) {
 function tiUploadForm(rule, taskId, curDomain) {
   return '<form class="slip" data-form="intakeUpload"' + (taskId ? ' data-task="' + esc(taskId) + '"' : '') + '>' +
     '<h3 style="margin-top:0">' + (taskId ? 'Submit a new version' : 'Upload your task') + '</h3>' +
-    '<p class="muted">One .zip (up to 4 MB) in the agent-task layout: instruction.md, task.toml, environment/, tests/ (a separate verifier that writes /logs/verifier/reward.txt), solution/, ' +
-    'and authoring/ with the probe report (authoring/difficulty_probe.json) and its logs. Start from the <a href="/intake-bundle-template.zip">intake template</a>.</p>' +
+    '<p class="muted">One .zip (up to 4 MB) of the task folder: instruction.md, task.toml, README.md, environment/, solution/ with its controls in solution/controls/, ' +
+    'tests/ (a separate verifier that writes /logs/verifier/reward.txt), and authoring/ with the probe report (authoring/evidence/difficulty_probe.json) and its logs. ' +
+    'Start from the <a href="/intake-bundle-template.zip">intake template</a>; the <a href="/intake-sample-task.zip">sample task</a> shows the quality Cupel looks for. DeepSeek checks it as soon as you submit.</p>' +
     '<label class="fld">Domain<select name="domain" required><option value="">Choose the task\'s domain</option>' + (rule.domains || []).map((d) => '<option' + (d === curDomain ? ' selected' : '') + '>' + esc(d) + '</option>').join('') +
     '</select><small>Cupel takes tasks in these domains for now.</small></label>' +
     '<label class="fld">Task (.zip)<input type="file" name="zip" accept=".zip,application/zip" required></label>' +
@@ -2752,8 +2791,36 @@ FORMS.intakeUpload = async (f, v) => {
     if (e.checks) { const err = f.querySelector('.err'); err.innerHTML = esc(e.message.split(':')[0]) + ':<ul>' + e.checks.hard.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' + ((e.checks.flags || []).length ? '<p>Also worth fixing:</p><ul>' + e.checks.flags.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : ''); return; }
     throw e;
   }
-  await after(r.code + ' submitted. Cupel reviews it next; its status bar shows where it is.' + ((r.flags || []).length ? ' The check left ' + r.flags.length + ' note(s) to read.' : ''));
+  kickIntakeQueue();
+  await after(r.code + ' submitted. DeepSeek checks it now; its status bar shows where it is.' + ((r.flags || []).length ? ' The check left ' + r.flags.length + ' note(s) to read.' : ''));
 };
+// 2.9.9: start DeepSeek's check at once (the 5-minute sweep starts it too, if this call is lost); refresh the tab while a check runs
+async function kickIntakeQueue() { try { const t = await token(); await fetch('/api-bg/intake-queue', { method: 'POST', headers: t ? { Authorization: 'Bearer ' + t } : {} }); } catch (e) { /* the sweep runs it within 5 minutes */ } }
+let TI_POLL = null;
+function tiPollStop() { if (TI_POLL) { clearTimeout(TI_POLL); TI_POLL = null; } }
+const tiPending = (tasks) => tasks.filter((t) => t.status === 'submitted' && t.ai && (t.ai.status === 'queued' || t.ai.status === 'running')).map((t) => t.id + ':' + t.ai.status).join(',');
+function tiPollWhilePending(tasks, hash) {
+  tiPollStop();
+  const was = tiPending(tasks);
+  if (!was) return;
+  // every 15 s: ask for the tasks; draw the page again only when a check has finished, and never while the contributor fills in a form
+  const tick = async () => {
+    TI_POLL = null;
+    if (location.hash !== hash) return;
+    const busy = document.hidden || (document.activeElement && document.activeElement.closest && document.activeElement.closest('form')) ||
+      [...document.querySelectorAll('#main input[type=file]')].some((i) => i.files && i.files.length);
+    if (!busy) {
+      try {
+        const x = await api('GET', '/intake/mine');
+        const now = (x.tasks || []).map((t) => t.id + ':' + t.status + ':' + (t.ai ? t.ai.status : '')).join(',');
+        const before = tasks.map((t) => t.id + ':' + t.status + ':' + (t.ai ? t.ai.status : '')).join(',');
+        if (now !== before && location.hash === hash) return render();
+      } catch (e) { /* the next tick tries again */ }
+    }
+    TI_POLL = setTimeout(tick, 15000);
+  };
+  TI_POLL = setTimeout(tick, 15000);
+}
 ACTS.tiDownload = async (d) => {
   const f = await api('GET', '/intake/tasks/' + d.id + '/bundle');
   const bin = atob(f.data_b64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -2773,21 +2840,22 @@ VIEWS.intake = async () => {
   const rule = x.rule || {}; const tasks = x.tasks || [];
   const taskHtml = tasks.map((t) => '<div class="slip"><div class="slip-h"><div><h3>' + esc(t.code) + (t.summary && t.summary.name ? ': ' + esc(t.summary.name) : '') + '</h3><p>Version ' + esc(t.version) +
       (t.bundle ? ', ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files' : '') + ', submitted ' + fmtDate(t.submitted_at) + '. ' + (t.domain ? esc(t.domain) + '. ' : '') + 'Offer: ' + money(t.offer_cents || 0) + '.</p></div>' + tiStamp(t.status) + '</div>' + tiTrack(t) +
-    (t.admin_note ? '<p><b>From Cupel:</b> ' + esc(t.admin_note) + '</p>' : '') +
+    (t.admin_note && !(t.ai && t.ai.applied && /^DeepSeek/.test(t.admin_note)) ? '<p><b>From Cupel:</b> ' + esc(t.admin_note) + '</p>' : '') + tiAiBox(t, false) +
     (t.status === 'accepted' ? '<p><b>Accepted.</b> ' + money(t.pay_cents || 0) + ' was added to your earnings' + (t.paid && t.paid.in_payout ? ' and is in a payout.' : ': request it under Expert work.') + '</p>' : '') +
     tiVerdict(t) + tiInstruction(t, false) + tiEvidence(t, false) + ((t.checks || []).length ? '<p class="muted">Check notes: ' + t.checks.map(esc).join(' ') + '</p>' : '') + tiTrials(t.trials, false) +
     '<div class="actions"><button class="btn sm quiet" data-act="tiDownload" data-id="' + esc(t.id) + '">Download what you sent</button>' +
     (['returned', 'too_easy'].includes(t.status) ? '<button class="btn sm" data-act="tiShowUpload" data-id="' + esc(t.id) + '">Submit a new version</button>' : '') +
     ([...TI_OPEN, 'returned'].includes(t.status) ? '<button class="linkish" data-act="tiWithdraw" data-id="' + esc(t.id) + '" data-confirm="Withdraw ' + esc(t.code) + '? Cupel stops looking at it and does not pay for it.">Withdraw</button>' : '') + '</div>' +
     (['returned', 'too_easy'].includes(t.status) ? '<div id="tiv-' + esc(t.id) + '" hidden>' + tiUploadForm(rule, t.id, t.domain) + '</div>' : '') + '</div>').join('');
-  return main('<div class="wrap"><div class="ti-hero"><p class="ti-kicker">Task intake</p><h1>Submit a task frontier agents cannot solve</h1>' +
+  main('<div class="wrap"><div class="ti-hero"><p class="ti-kicker">Task intake</p><h1>Submit a task frontier agents cannot solve</h1>' +
     '<p class="lede">Cupel buys finished, verifiable agent tasks built from real professional work. Show that ' + esc(rule.model) + ' fails your task, submit the task only, and Cupel pays <b>' + money(rule.pay_cents || 0) +
     '</b> for every task it verifies and accepts, as an earning you request like any Cupel pay.</p>' +
-    '<div class="actions"><a class="btn seal" href="/intake" target="_blank" rel="noopener">Read the guide</a><a class="btn" href="/intake-bundle-template.zip">Download the template</a></div></div>' +
+    '<div class="actions"><a class="btn seal" href="/intake" target="_blank" rel="noopener">Read the guide</a><a class="btn" href="/intake-sample-task.zip">Download the sample task</a><a class="btn" href="/intake-bundle-template.zip">Download the template</a></div></div>' +
     tiTiles(rule) + tiDomains(rule) +
     (rule.on === false ? '<div class="notice">Task intake is closed for now. Tasks you already submitted keep their place.</div>' : '') +
     (tasks.length ? '<h2>Your submitted tasks</h2>' + tiStatusBar(tasks, x.earned_cents) + taskHtml : '') +
     (rule.on === false ? '' : '<h2>' + (tasks.length ? 'Submit another task' : 'Submit a task') + '</h2><div class="two">' + tiUploadForm(rule, null) + tiChecklist(rule) + '</div>') + '</div>');
+  tiPollWhilePending(tasks, location.hash || '#intake');
 };
 
 // Admin: the inbox. The contributor's name shows here for payment only; it is never in the task.
@@ -2798,12 +2866,16 @@ ADMIN.intake = async () => {
   const shown = ['submitted', 'in_review', 'verified', 'too_easy', 'returned', 'accepted', 'rejected'];
   const total = shown.reduce((a, k) => a + (c[k] || 0), 0);
   const stat = (k, label) => '<button type="button" class="ti-stat" data-act="tiFilter" data-s="' + k + '" aria-pressed="' + (k === 'all') + '"><b>' + esc(k === 'all' ? total : (c[k] || 0)) + '</b><span>' + esc(label) + '</span></button>';
-  const head = '<div class="head"><div><h1>Task intake</h1><p>Contributors submit finished tasks here, the task only: no author details and no metadata. Each one passed the automatic check, and its probe shows that ' + tiRule(r) +
-    ', in ' + esc((r.domains || []).join(', ')) + '. Read the instructions and the evidence of the Astra attempts, mark the task <b>In review</b>, then <b>Accept</b> it (' + money(r.pay_cents || 0) + ' becomes the contributor\'s earning at once, paid through the normal payout requests) or <b>Reject</b> it. ' +
+  const head = '<div class="head"><div><h1>Task intake</h1><p>Contributors submit finished tasks here, the task only: the task\'s own [metadata] filled in, no author details. Each one passed the automatic layout check, and its probe shows that ' + tiRule(r) +
+    ', in ' + esc((r.domains || []).join(', ')) + '. DeepSeek then checks what the agent sees: a task it passes arrives <b>In review</b>, one with problems goes back to the contributor with its notes. Read the instructions and the evidence of the Astra attempts, then <b>Accept</b> it (' + money(r.pay_cents || 0) + ' becomes the contributor\'s earning at once, paid through the normal payout requests) or <b>Reject</b> it. ' +
     'You can also record Cupel\'s own probe trials: more than ' + esc(r.max_passes) + ' passes mark a task too easy. Download an accepted task to add the metadata and submit it.</p></div><div class="actions"><a class="btn sm" href="/intake" target="_blank" rel="noopener">The contributors\' guide</a></div></div>' +
     '<div class="ti-stats">' + stat('all', 'All') + stat('submitted', 'New') + stat('in_review', 'In review') + stat('verified', 'Verified') + stat('too_easy', 'Too easy') +
     stat('returned', 'Returned') + stat('accepted', 'Accepted') + stat('rejected', 'Rejected') + '</div>' +
-    '<p class="muted">Paid this month: ' + money(x.paid_month_cents || 0) + '; in all: ' + money(x.paid_total_cents || 0) + '.</p>';
+    '<p class="muted">Paid this month: ' + money(x.paid_month_cents || 0) + '; in all: ' + money(x.paid_total_cents || 0) + '.</p>' +
+    '<p class="ti-ai-line">' + (!(x.ai && x.ai.configured) ? '<span class="stamp wait">DeepSeek not connected</span> Set DEEPSEEK_API_KEY to review submissions automatically.'
+      : x.ai.on ? '<span class="stamp ok">DeepSeek checks every submission</span> ' + esc(x.ai.model || '') + '. This month ' + money(x.ai.spent_month_cents || 0) + ' of a ' + money(x.ai.cap_cents || 0) + ' cap' +
+        (x.ai.waiting ? '; ' + esc(x.ai.waiting) + ' waiting for the check' : '') + '. It reads what the agent sees only; tests/, solution/ and authoring/ never leave Cupel.'
+      : '<span class="stamp off">DeepSeek\'s check is off</span> Submissions wait for your review. Turn it on in Settings.') + '</p>';
   const settings = '<details class="slip"><summary><b>Settings</b> <span class="muted">(the probe rule and the pay)</span></summary><form data-form="tiSettings"><div class="grid">' +
     '<label class="fld">Intake<select name="on"><option value="1"' + (r.on ? ' selected' : '') + '>Open</option><option value="0"' + (r.on ? '' : ' selected') + '>Closed</option></select></label>' +
     '<label class="fld">Pay per accepted task (USD)<input type="number" name="pay" min="0" step="0.01" value="' + esc(((r.pay_cents || 0) / 100).toFixed(2)) + '"></label>' +
@@ -2812,7 +2884,9 @@ ADMIN.intake = async () => {
     '<label class="fld">Trials in a probe<input type="number" name="trials" min="1" max="20" value="' + esc(r.trials) + '"></label>' +
     '<label class="fld">Most passes allowed<input type="number" name="max_passes" min="0" max="19" value="' + esc(r.max_passes) + '"></label>' +
     '<label class="fld">Minutes per trial, at least<input type="number" name="budget" min="10" max="1440" value="' + esc(r.budget_minutes) + '"></label>' +
-    '<label class="fld">Tasks waiting per contributor<input type="number" name="waiting" min="1" max="20" value="' + esc(r.waiting_max) + '"></label></div>' +
+    '<label class="fld">Tasks waiting per contributor<input type="number" name="waiting" min="1" max="20" value="' + esc(r.waiting_max) + '"></label>' +
+    '<label class="fld">DeepSeek checks each submission<select name="ai_on"><option value="1"' + (x.ai && x.ai.on ? ' selected' : '') + '>On</option><option value="0"' + (x.ai && x.ai.on ? '' : ' selected') + '>Off</option></select></label>' +
+    '<label class="fld">Monthly cap of the checks (USD)<input type="number" name="ai_cap" min="0" step="1" value="' + esc(((x.ai && x.ai.cap_cents) || 0) / 100) + '"></label></div>' +
     '<label class="fld">Domains Cupel takes, one per line<textarea name="domains" rows="4">' + esc((r.domains || []).join('\n')) + '</textarea><small>Contributors pick one of these when they submit a task; anything else is refused.</small></label>' +
     '<p class="muted">A new pay applies to tasks submitted after the change; a task already submitted is paid what was offered when it was submitted.</p>' +
     '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">Save</button></div></form></details>';
@@ -2828,7 +2902,7 @@ ADMIN.intake = async () => {
     ([...TI_OPEN, 'returned'].includes(t.status) ? '<form class="inline-form" data-form="tiDecideNote" data-id="' + esc(t.id) + '"><label class="fld">Reason for the contributor (to reject or return)<input type="text" name="note" maxlength="2000" placeholder="what is wrong, or what to change"></label>' +
       '<p class="err" role="alert"></p><div class="actions"><button class="btn sm quiet" name="d" value="reject" data-confirm="Reject ' + esc(t.code) + '? The contributor sees your reason.">Reject</button>' +
       (t.status !== 'returned' ? '<button class="btn sm quiet" name="d" value="return">Return for changes</button>' : '') + '</div></form>' : '') +
-    (t.admin_note ? '<p><b>Note sent:</b> ' + esc(t.admin_note) + '</p>' : '') +
+    tiAiBox(t, true) + (t.admin_note && !(t.ai && t.ai.applied && /^DeepSeek/.test(t.admin_note)) ? '<p><b>Note sent:</b> ' + esc(t.admin_note) + '</p>' : '') +
     (t.status === 'accepted' ? '<p><b>Accepted ' + fmtDate(t.accepted_at) + '.</b> ' + money(t.pay_cents || 0) + ' earned' + (t.paid ? (t.paid.in_payout ? ', in a payout.' : ', not yet requested.') : '.') + '</p>' : '') +
     tiVerdict(t) + tiSummary(t.summary) + tiInstruction(t, true) + tiEvidence(t, true) +
     ((t.checks || []).length ? '<p class="muted">Check notes: ' + t.checks.map(esc).join(' ') + '</p>' : '') +
@@ -2854,7 +2928,8 @@ ACTS.tiFilter = async (d) => {
 };
 FORMS.tiSettings = async (f, v) => {
   await api('PATCH', '/admin/intake/settings', { on: v.on === '1', pay_cents: Math.round(Number(v.pay || 0) * 100), model: v.model.trim(), effort: v.effort, trials: Number(v.trials), max_passes: Number(v.max_passes),
-    budget_minutes: Number(v.budget), waiting_max: Number(v.waiting), domains: String(v.domains || '').split('\n').map((x) => x.trim()).filter(Boolean) });
+    budget_minutes: Number(v.budget), waiting_max: Number(v.waiting), domains: String(v.domains || '').split('\n').map((x) => x.trim()).filter(Boolean),
+    ai_on: v.ai_on === '1', ai_cap_cents: Math.round(Number(v.ai_cap || 0) * 100) });
   await after('Settings saved.');
 };
 FORMS.tiTrials = async (f, v) => {
@@ -2864,6 +2939,8 @@ FORMS.tiTrials = async (f, v) => {
 };
 FORMS.tiDecideNote = async (f, v, intent) => { await api('POST', '/admin/intake/' + f.dataset.id + '/decide', { decision: intent, note: v.note }); await after(intent === 'return' ? 'Returned to the contributor.' : 'Rejected.'); };
 ACTS.tiReview = async (d) => { const r = await api('POST', '/admin/intake/' + d.id + '/review'); await after(r.code + ' is in review.'); };
+ACTS.tiAiRerun = async (d) => { const r = await api('POST', '/admin/intake/' + d.id + '/ai-rerun'); kickIntakeQueue(); await after(r.code + ' goes back to DeepSeek\'s check.'); };
+ACTS.tiReopen = async (d) => { const r = await api('POST', '/admin/intake/' + d.id + '/reopen'); await after(r.code + ' is in your review.'); };
 ACTS.tiAccept = async (d) => { const r = await api('POST', '/admin/intake/' + d.id + '/decide', { decision: 'accept' }); await after(r.code + ' accepted: ' + money(r.pay_cents || 0) + ' added to the contributor\'s earnings.'); };
 ACTS.tiTrialRemove = async (d) => { await api('POST', '/admin/intake/trials/' + d.id + '/remove'); await after('Trial removed.'); };
 

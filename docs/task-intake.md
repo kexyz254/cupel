@@ -1,4 +1,4 @@
-# Task intake (Cupel 2.9.6, domains in 2.9.7): how it works
+# Task intake (Cupel 2.9.6; domains 2.9.7; status bars 2.9.8; catalogue layout and DeepSeek's check 2.9.9): how it works
 
 A panel of its own, apart from Frontier tasks. Cupel's contributors send finished agent tasks; Cupel reviews each one, accepts or rejects
 it, and pays a flat fee for an accepted task ($75 by default). Cupel owns an accepted task, adds the metadata and submits it under its
@@ -38,6 +38,42 @@ Cupel's probe), the **decision** (Accepted, Returned with changes needed, Too ea
 accepted, in the contributor's earnings, then "Payout requested", then paid with the date, from the payout it is in). Over the contributor's
 tasks, a bar counts them: waiting for review, in review, needs changes, accepted, rejected, and what they earned. The admin inbox shows
 the same bar on each task. The upload button reads **Submit task**.
+
+## The catalogue layout (2.9.9)
+Contributors build to the rules of the task catalogues Cupel submits to, and the upload check (`server/intake.mjs`) enforces them:
+- Files: instruction.md, task.toml, README.md (sections ## Difficulty, ## Reference solution, ## Verification), environment/Dockerfile,
+  solution/solve.sh with executable controls in solution/controls/ (shortcut, near-copy, perturbed; published-answer when
+  published_answer = true; controls/ at the root is still read), tests/test.sh and tests/Dockerfile (pinning pytest==8.4.1 and
+  pytest-json-ctrf==0.3.5, with tests/requirements.txt), and authoring/ (provenance/, evidence/, an optional hint.md).
+- task.toml: the task's own [metadata] (domain from the catalogue's eight, field, subfield, category "Science", subcategory, tags,
+  expert_time_estimate_hours, the difficulty, solution and verification explanations, allowed_hosts, published_answer, tier T1 or T2,
+  data_source, research_question, expert_result), and no author field anywhere (authors, author_*, research_advisor, referred_by,
+  relevant_experience, conflicts_of_interest: Cupel adds them). artifacts includes /app/METHODS.md; [task] name is cupel/<slug> (at most
+  three words); agent.timeout_sec is exactly 28800; the verifier is separate with no network and 600 to 28800 s; cpus 1/2/4/8/16;
+  memory 1024 to 16384 MB in the standard sizes; storage at most 40960 MB; gpus 0 or 1; never allow_internet.
+- The probe report is authoring/evidence/difficulty_probe.json, its logs in authoring/evidence/probe/ (the 2.9.6 place is still read,
+  with a note to move it).
+- Notes (not refusals): an instruction that never names METHODS.md or seems to state a tolerance, missing pins, files in environment/
+  that mention /solution/ or /tests/, loose files directly in authoring/, a solve.sh over 20 lines, a T1 data source that is not synthetic.
+
+The template (`/intake-bundle-template.zip`, from `samples/intake-template/`) is a tiny complete task in this layout that validates
+(oracle 1, nop and controls 0). The sample task (`/intake-sample-task.zip`, from `samples/lens-time-delay/`) shows the quality Cupel looks
+for: time-delay cosmography with a quadruply imaged quasar, two independent implementations, allowances from the likelihood's curvature,
+three controls and a verifier audit. Both carry an example probe, so both are refused as they are.
+
+## DeepSeek's check (2.9.9)
+Every new task, and every new version, is queued for DeepSeek's check (when it is on: Admin -> Task intake -> Settings). The workspace
+starts the background worker (`/api-bg/intake-queue`) right after Submit task, and the 5-minute sweep starts it too. DeepSeek reads what
+the agent sees, plus README.md and task.toml; tests/, solution/ and authoring/ never leave Cupel. It checks the domain, visible author
+details, the instruction (every output named and scored, METHODS.md asked for, no tolerance, no method), the contract, exposed answers,
+room for scientific judgment, the [metadata], originality and safety (`server/intake-review.mjs`); fixed rules turn its answers into
+the verdict.
+- ready: the task goes to Cupel's review (In review), as if Cupel had marked it.
+- changes: returned to the contributor with DeepSeek's notes; a new version is checked again.
+- unsafe: rejected with the reason.
+A failed call is kept with its cost and tried by the next sweep, three times in all; then the task waits for Cupel. The checks have their
+own monthly cap (default $50). Cupel can run the check again or put a task DeepSeek returned or rejected back in its review. Accepting
+and paying stay Cupel's decision. The status bar shows the check as its second step.
 
 ## What Cupel sees
 Admin -> Task intake lists each task with the contributor (for payment only; never in the task), the instructions, and the evidence:

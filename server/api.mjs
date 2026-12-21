@@ -59,7 +59,7 @@ export const v = {
 };
 
 // ---------- the API ----------
-export function createApi({ db, paypal, ai = null, mailer = null, frontier = null, difficulty = null, config = {}, log = console }) {
+export function createApi({ db, paypal, ai = null, mailer = null, frontier = null, difficulty = null, intakeReviewer = null, config = {}, log = console }) {
   const adminEmails = new Set((config.adminEmails || []).map((e) => e.trim().toLowerCase()).filter(Boolean));
   // 2.6.1: the Lead of Cupel is locked on the first sign-in from this address; it never reaches the browser
   const leadEmail = String(config.leadEmail || [...adminEmails][0] || '').trim().toLowerCase();
@@ -547,10 +547,15 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     return { review, solver, second };
   });
 
-  // ---------- 2.9.6: Task intake, a panel of its own: contributors send finished tasks (the task only: no author details, no metadata) with
+  // ---------- 2.9.6: Task intake, a panel of its own: contributors send finished tasks (the task only: no author details) with
   // their difficulty probe; Cupel verifies the difficulty, accepts and pays a flat fee. The rule is public: it is the offer.
   route('GET', '/intake/rule', 'public', async () => db.asAnon((tx) => tx.value('select app.intake_rule()')));
-  route('GET', '/intake/mine', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.my_intake()')));
+  // 2.9.9: where DeepSeek is not connected, a check that cannot run is shown as off (the task waits for Cupel, as before)
+  const aiShown = (t) => { if (t && t.ai && !(intakeReviewer && intakeReviewer.configured) && (t.ai.status === 'queued' || t.ai.status === 'running')) t.ai.status = 'off'; return t; };
+  route('GET', '/intake/mine', 'user', async (ctx) => {
+    const x = await asUser(ctx, (tx) => tx.value('select app.my_intake()'));
+    (x.tasks || []).forEach(aiShown); return x;
+  });
   // send a task (a new one, or a new version with task_id): the zip and its probe are checked here, before anything is stored
   route('POST', '/intake/tasks', 'user', async (ctx) => {
     const b = ctx.body;
@@ -570,7 +575,7 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     const sha = createHash('sha256').update(buf).digest('hex');
     const out = await asUser(ctx, (tx) => tx.value('select app.submit_intake_task($1::uuid, $2::text, $3::text, $4::text, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb)',
       [id, domain, buf.toString('base64'), sha, J(checks.manifest.slice(0, 2000)), J(checks.summary || {}), J(checks.probe || {}), J(checks.flags), J(decl)]));
-    return { ...out, flags: checks.flags };
+    return { ...aiShown(out), flags: checks.flags };
   }, { maxBody: Math.ceil(MAX_INTAKE_BYTES * 1.4) + 20_000 });
   route('GET', '/intake/tasks/:id/bundle', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'task'); const ver = ctx.query && ctx.query.version ? v.int(ctx.query.version, 'version', 1, 10000) : null;
@@ -591,7 +596,12 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     const id = v.uuid(ctx.params.id, 'task');
     await asUser(ctx, (tx) => tx.value('select app.withdraw_intake_task($1::uuid)', [id])); return { ok: true };
   });
-  route('GET', '/admin/intake', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.admin_intake()')));
+  route('GET', '/admin/intake', 'user', async (ctx) => {
+    const x = await asUser(ctx, (tx) => tx.value('select app.admin_intake()'));
+    x.ai = { ...(x.ai || {}), configured: Boolean(intakeReviewer && intakeReviewer.configured), model: intakeReviewer ? intakeReviewer.model : null };   // 2.9.9
+    (x.tasks || []).forEach(aiShown);
+    return x;
+  });
   route('PATCH', '/admin/intake/settings', 'user', async (ctx) => {
     const b = ctx.body; const p = {};
     if (b.on !== undefined) p.on = v.bool(b.on, 'on');
@@ -605,6 +615,8 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     if (b.max_passes !== undefined) p.max_passes = v.int(b.max_passes, 'the most passes allowed', 0, 19);
     if (b.budget_minutes !== undefined) p.budget_minutes = v.int(b.budget_minutes, 'the minutes per trial', 10, 1440);
     if (b.waiting_max !== undefined) p.waiting_max = v.int(b.waiting_max, 'tasks waiting per contributor', 1, 20);
+    if (b.ai_on !== undefined) p.ai_on = v.bool(b.ai_on, 'ai_on');   // 2.9.9: DeepSeek's review on submit
+    if (b.ai_cap_cents !== undefined) p.ai_cap_cents = v.int(b.ai_cap_cents, 'the monthly cap of the reviews', 0, 1000000);
     if (b.domains !== undefined) {
       if (!Array.isArray(b.domains) || b.domains.length > 20 || b.domains.some((x) => typeof x !== 'string' || x.trim().length < 2 || x.trim().length > 60)) throw bad('name 1 to 20 domains, each 2 to 60 characters');
       p.domains = [...new Set(b.domains.map((x) => x.trim()))];
@@ -628,6 +640,15 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
   route('POST', '/admin/intake/trials/:id/remove', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'trial');
     return asUser(ctx, (tx) => tx.value('select app.remove_intake_trial($1::uuid)', [id]));
+  });
+  // 2.9.9: DeepSeek's review again on the current version, or Cupel overrules a task DeepSeek returned or rejected
+  route('POST', '/admin/intake/:id/ai-rerun', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    return asUser(ctx, (tx) => tx.value('select app.rerun_intake_ai($1::uuid)', [id]));
+  });
+  route('POST', '/admin/intake/:id/reopen', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    return asUser(ctx, (tx) => tx.value('select app.reopen_intake_task($1::uuid)', [id]));
   });
   route('POST', '/admin/intake/:id/review', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'task');
@@ -1433,6 +1454,33 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     return { ok: true, done };
   }
 
+  // 2.9.9: the Task intake queue: DeepSeek reviews each new submission (what the agent sees only). A review starts only in the first minutes
+  // of a run, so the background function ends inside its 15 minutes. A failed call is kept with its cost and tried again by the sweep.
+  async function runIntakeQueue({ max = 8, windowMs = 6 * 60_000 } = {}) {
+    const started = Date.now(); const done = [];
+    if (!intakeReviewer || !intakeReviewer.configured) return { ok: false, reason: 'DeepSeek is not connected (DEEPSEEK_API_KEY)', done };
+    while (done.length < max && Date.now() - started < windowMs) {
+      let job;
+      try { job = await svc('select app.next_intake_ai_job()'); } catch (e) { log.error && log.error('intake queue:', e && e.message); break; }
+      if (!job) break;
+      if (job.wait) { done.push({ wait: job.wait }); break; }
+      const t = job.task;
+      try {
+        const { review, run } = await intakeReviewer.review(t, Buffer.from(job.bundle_b64, 'base64'));
+        const applied = await svc('select app.record_intake_ai_review($1::uuid, $2::int, $3::jsonb, $4::jsonb)', [t.id, t.version, J(review), J(run)]);
+        done.push({ task: t.code, verdict: review.verdict, applied });
+      } catch (e) {
+        const why = String((e && e.message) || 'failed').slice(0, 380);
+        log.error && log.error('intake ' + t.code + ' review failed: ' + why);   // never the bundle's content
+        try { await svc('select app.intake_ai_job_failed($1::uuid, $2::int, $3::jsonb)', [t.id, t.version, J({ ...(e && e.run ? e.run : {}), model: (e && e.run && e.run.model) || intakeReviewer.model, error: why })]); }
+        catch (e2) { log.error && log.error('intake failure not recorded:', e2 && e2.message); }
+        done.push({ task: t.code, error: why });
+        if (/ 40[13]/.test(why)) break;   // the key is wrong or lacks access: stop; Cupel sees it in Admin
+      }
+    }
+    return { ok: true, done };
+  }
+
   async function runReviewQueue({ max = 25, budgetMs = 12 * 60_000 } = {}) {
     const started = Date.now(); const done = [];
     if (!ai || !ai.configured) return { ok: false, reason: 'the automatic reading is not switched on', done };
@@ -2091,6 +2139,7 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     runDifficulty,
     runReviewQueue,
     runFrontierQueue,
+    runIntakeQueue,
     runNudges,
     runTaskChecks,
     checkKick,

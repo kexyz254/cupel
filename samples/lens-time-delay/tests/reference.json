@@ -1,0 +1,83 @@
+{
+  "parameters": {
+    "theta_e_arcsec": 1.1621529212775839,
+    "q": 0.7884727140891019,
+    "pa_deg": 50.41054453005182,
+    "center_dra_arcsec": 0.019578785157502134,
+    "center_ddec_arcsec": -0.01896669928585088,
+    "shear": 0.11377909155330558,
+    "shear_pa_deg": 120.50713924265516,
+    "theta_sat_arcsec": 0.21011337768306657,
+    "source_dra_arcsec": -0.005702004564567653,
+    "source_ddec_arcsec": 0.09031733289122007,
+    "h0_km_s_mpc": 65.07119836745949
+  },
+  "objective": {
+    "astrometry": 0.16468919484483607,
+    "centroid": 0.6197392429669095,
+    "flux_ratios": 2.990867933246537,
+    "light_curves": 544.5759013405611,
+    "total": 548.3511977116194
+  },
+  "h0_interval_68": {
+    "lower": 60.96135183511467,
+    "upper": 69.135119163377
+  },
+  "time_delay_distance_mpc": 3263.1539014497744,
+  "light_curve_nuisance": {
+    "offset_mag": {
+      "B": 0.9134301380991527,
+      "C": 1.090016129671611,
+      "D": -0.16772498949833775
+    },
+    "slope_mag_per_1000d": {
+      "B": 0.022251378860914637,
+      "C": -0.019441294788765846,
+      "D": 0.030278989963459672
+    }
+  },
+  "images": {
+    "A": {
+      "dra_arcsec": 0.32676234171086277,
+      "ddec_arcsec": 1.0986515709017448,
+      "magnification": -7.303773080956302,
+      "kappa": 0.5612397929737931,
+      "fermat_arcsec2": 0.0,
+      "delay_days": 0.0,
+      "parity": "saddle"
+    },
+    "B": {
+      "dra_arcsec": 1.3294187826353727,
+      "ddec_arcsec": -0.741776803582018,
+      "magnification": 3.2072524999519736,
+      "kappa": 0.38099689200333997,
+      "fermat_arcsec2": -0.31487081073798806,
+      "delay_days": -27.59017150272223,
+      "parity": "minimum"
+    },
+    "C": {
+      "dra_arcsec": -0.8148896624093283,
+      "ddec_arcsec": -0.5949578157601748,
+      "magnification": -2.7456609679596524,
+      "kappa": 0.6902772054433328,
+      "fermat_arcsec2": 0.1715462428419492,
+      "delay_days": 15.031530707987583,
+      "parity": "saddle"
+    },
+    "D": {
+      "dra_arcsec": -0.35668537097349473,
+      "ddec_arcsec": 1.1498195286959498,
+      "magnification": 9.38975471163794,
+      "kappa": 0.4972081816487748,
+      "fermat_arcsec2": -0.010618150606458654,
+      "delay_days": -0.930402521552577,
+      "parity": "minimum"
+    }
+  },
+  "free_delays_days": {
+    "B": -27.579003542360592,
+    "C": 15.07514769519835,
+    "D": -1.1602005201079062
+  },
+  "built_by": "authoring/provenance/build_reference.py (second implementation)"
+}

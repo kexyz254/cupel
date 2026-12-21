@@ -1,0 +1,356 @@
+{
+  "note": "solution/ (implementation 1) against tests/reference.json (implementation 2, authoring/provenance/build_reference.py). Each allowance is one tenth of the quantity's standard error at the maximum (Gauss-Newton covariance of the eleven parameters, propagated), except J (0.01) and the interval ends (0.04).",
+  "standard_errors": {
+    "theta_e_arcsec": 0.005985292272050343,
+    "q": 0.04168526804657028,
+    "pa_deg": 3.1024915378845384,
+    "center_dra_arcsec": 0.008095796448087977,
+    "center_ddec_arcsec": 0.0025869751823388775,
+    "shear": 0.010994477690186117,
+    "shear_pa_deg": 0.9937832798205758,
+    "theta_sat_arcsec": 0.016158474363224207,
+    "source_dra_arcsec": 0.015134205227964702,
+    "source_ddec_arcsec": 0.01042004787277567,
+    "h0_km_s_mpc": 3.9962388913350186,
+    "ddt": 200.40114304890483,
+    "astrometry": 0.7894872348371019,
+    "centroid": 0.3610519726321545,
+    "flux_ratios": 1.0091254789566562,
+    "light_curves": 0.45766744013575494,
+    "off_B": 0.0011249707599302234,
+    "off_C": 0.0014467577843805149,
+    "off_D": 0.0019019144120314023,
+    "slope_B": 0.003771508879390084,
+    "slope_C": 0.004736323925586184,
+    "slope_D": 0.00626259799358048,
+    "A_dra": 0.003086989022070904,
+    "A_ddec": 0.0025889809856838317,
+    "A_mu": 0.4563473971876507,
+    "A_kappa": 0.008801401048945187,
+    "A_fermat": 0.0,
+    "A_delay": 0.0,
+    "B_dra": 0.0033956063580066623,
+    "B_ddec": 0.0029892735247860807,
+    "B_mu": 0.13836686561522224,
+    "B_kappa": 0.0103537720540757,
+    "B_fermat": 0.019574411091028015,
+    "B_delay": 0.27016972091779473,
+    "C_dra": 0.004571199504599928,
+    "C_ddec": 0.0038723119437426437,
+    "C_mu": 0.22927345178772596,
+    "C_kappa": 0.0211094151543559,
+    "C_fermat": 0.010482201846485581,
+    "C_delay": 0.32210138100395097,
+    "D_dra": 0.00614679616827887,
+    "D_ddec": 0.005250603236381732,
+    "D_mu": 0.45412795870350475,
+    "D_kappa": 0.005178557439063043,
+    "D_fermat": 0.0006918696694406819,
+    "D_delay": 0.03240296242658805
+  },
+  "smallest_allowance_over_difference": 35.591054596852956,
+  "smallest_ratio_belongs_to": "images.C.kappa",
+  "comparison": {
+    "parameters.theta_e_arcsec": {
+      "solution": 1.162151875958353,
+      "reference": 1.1621529212775839,
+      "difference": 1.0453192309523018e-06,
+      "allowance": 0.00059,
+      "allowance_over_difference": 564.4208797943007
+    },
+    "parameters.q": {
+      "solution": 0.7884988920776783,
+      "reference": 0.7884727140891019,
+      "difference": 2.617798857640352e-05,
+      "allowance": 0.0041,
+      "allowance_over_difference": 156.62013099416217
+    },
+    "parameters.pa_deg": {
+      "solution": 50.41211887991244,
+      "reference": 50.41054453005182,
+      "difference": 0.0015743498606184403,
+      "allowance": 0.31,
+      "allowance_over_difference": 196.90667732407647
+    },
+    "parameters.center_dra_arcsec": {
+      "solution": 0.019585750848540317,
+      "reference": 0.019578785157502134,
+      "difference": 6.965691038182675e-06,
+      "allowance": 0.0008,
+      "allowance_over_difference": 114.8486195575963
+    },
+    "parameters.center_ddec_arcsec": {
+      "solution": -0.018966312143354747,
+      "reference": -0.01896669928585088,
+      "difference": 3.8714249613394647e-07,
+      "allowance": 0.00025,
+      "allowance_over_difference": 645.7570597300254
+    },
+    "parameters.shear": {
+      "solution": 0.11378363179105637,
+      "reference": 0.11377909155330558,
+      "difference": 4.5402377507886005e-06,
+      "allowance": 0.001,
+      "allowance_over_difference": 220.2527829795496
+    },
+    "parameters.shear_pa_deg": {
+      "solution": 120.5075250438437,
+      "reference": 120.50713924265516,
+      "difference": 0.0003858011885427004,
+      "allowance": 0.099,
+      "allowance_over_difference": 256.6088517610741
+    },
+    "parameters.theta_sat_arcsec": {
+      "solution": 0.2101095705726316,
+      "reference": 0.21011337768306657,
+      "difference": 3.8071104349612916e-06,
+      "allowance": 0.0016,
+      "allowance_over_difference": 420.2662432134748
+    },
+    "parameters.source_dra_arcsec": {
+      "solution": -0.0056980811218241695,
+      "reference": -0.005702004564567653,
+      "difference": 3.923442743483663e-06,
+      "allowance": 0.0015,
+      "allowance_over_difference": 382.31729072415
+    },
+    "parameters.source_ddec_arcsec": {
+      "solution": 0.09031556653264051,
+      "reference": 0.09031733289122007,
+      "difference": 1.766358579555205e-06,
+      "allowance": 0.001,
+      "allowance_over_difference": 566.1364637817848
+    },
+    "parameters.h0_km_s_mpc": {
+      "solution": 65.06850951177006,
+      "reference": 65.07119836745949,
+      "difference": 0.0026888556894277826,
+      "allowance": 0.39,
+      "allowance_over_difference": 145.04311314788194
+    },
+    "objective.total": {
+      "solution": 548.3511985239974,
+      "reference": 548.3511977116194,
+      "difference": 8.123779480229132e-07,
+      "allowance": 0.01,
+      "allowance_over_difference": 12309.541420144444
+    },
+    "objective.astrometry": {
+      "solution": 0.16461605059930118,
+      "reference": 0.16468919484483607,
+      "difference": 7.314424553489518e-05,
+      "allowance": 0.078,
+      "allowance_over_difference": 1066.386007943554
+    },
+    "objective.centroid": {
+      "solution": 0.619678676120488,
+      "reference": 0.6197392429669095,
+      "difference": 6.05668464215281e-05,
+      "allowance": 0.036,
+      "allowance_over_difference": 594.3845870635264
+    },
+    "objective.flux_ratios": {
+      "solution": 2.990951983704891,
+      "reference": 2.990867933246537,
+      "difference": 8.405045835369052e-05,
+      "allowance": 0.1,
+      "allowance_over_difference": 1189.76150706035
+    },
+    "objective.light_curves": {
+      "solution": 544.5759518135727,
+      "reference": 544.5759013405611,
+      "difference": 5.0473011583562766e-05,
+      "allowance": 0.045,
+      "allowance_over_difference": 891.5655830343769
+    },
+    "h0_interval_68.lower": {
+      "solution": 60.96136245034428,
+      "reference": 60.96135183511467,
+      "difference": 1.061522961265382e-05,
+      "allowance": 0.04,
+      "allowance_over_difference": 3768.1709637555314
+    },
+    "h0_interval_68.upper": {
+      "solution": 69.13512014826465,
+      "reference": 69.135119163377,
+      "difference": 9.848876487694724e-07,
+      "allowance": 0.04,
+      "allowance_over_difference": 40613.76955023892
+    },
+    "time_delay_distance_mpc": {
+      "solution": 3263.2887462464214,
+      "reference": 3263.1539014497744,
+      "difference": 0.1348447966470303,
+      "allowance": 20.0,
+      "allowance_over_difference": 148.31866336193895
+    },
+    "offset_mag.B": {
+      "solution": 0.9134301296049046,
+      "reference": 0.9134301380991527,
+      "difference": 8.49424819371336e-09,
+      "allowance": 0.00011,
+      "allowance_over_difference": 12949.93947568092
+    },
+    "slope_mag_per_1000d.B": {
+      "solution": 0.02225144471996998,
+      "reference": 0.022251378860914637,
+      "difference": 6.585905534470249e-08,
+      "allowance": 0.00037,
+      "allowance_over_difference": 5618.058110057021
+    },
+    "offset_mag.C": {
+      "solution": 1.0900161098356165,
+      "reference": 1.090016129671611,
+      "difference": 1.9835994624628484e-08,
+      "allowance": 0.00011,
+      "allowance_over_difference": 5545.474380368271
+    },
+    "slope_mag_per_1000d.C": {
+      "solution": -0.019441209396452663,
+      "reference": -0.019441294788765846,
+      "difference": 8.539231318230311e-08,
+      "allowance": 0.00037,
+      "allowance_over_difference": 4332.942699538904
+    },
+    "offset_mag.D": {
+      "solution": -0.16772498803614866,
+      "reference": -0.16772498949833775,
+      "difference": 1.4621890920274438e-09,
+      "allowance": 0.00011,
+      "allowance_over_difference": 75229.66803662588
+    },
+    "slope_mag_per_1000d.D": {
+      "solution": 0.030278980748873252,
+      "reference": 0.030278989963459672,
+      "difference": 9.214586420280835e-09,
+      "allowance": 0.00037,
+      "allowance_over_difference": 40153.72835243575
+    },
+    "images.A.position_arcsec": {
+      "solution": 0.0,
+      "reference": 2.0953836152578958e-07,
+      "difference": 2.0953836152578958e-07,
+      "allowance": 0.0004,
+      "allowance_over_difference": 1908.958326710829
+    },
+    "images.A.magnification_rel": {
+      "solution": 1.0000434152376017,
+      "reference": 1.0,
+      "difference": 4.341523760165167e-05,
+      "allowance": 0.0043,
+      "allowance_over_difference": 99.04356713313054
+    },
+    "images.A.kappa": {
+      "solution": 0.56123432,
+      "reference": 0.5612397929737931,
+      "difference": 5.4729737931635825e-06,
+      "allowance": 0.00051,
+      "allowance_over_difference": 93.18517122027019
+    },
+    "images.B.position_arcsec": {
+      "solution": 0.0,
+      "reference": 3.9598009695790464e-07,
+      "difference": 3.9598009695790464e-07,
+      "allowance": 0.0004,
+      "allowance_over_difference": 1010.1517805389161
+    },
+    "images.B.magnification_rel": {
+      "solution": 1.0000295602070706,
+      "reference": 1.0,
+      "difference": 2.9560207070566946e-05,
+      "allowance": 0.0043,
+      "allowance_over_difference": 145.46582808892106
+    },
+    "images.B.kappa": {
+      "solution": 0.381003431,
+      "reference": 0.38099689200333997,
+      "difference": 6.538996660032659e-06,
+      "allowance": 0.00051,
+      "allowance_over_difference": 77.99361683684556
+    },
+    "images.B.fermat_rel": {
+      "solution": 0.9999593905260444,
+      "reference": 1.0,
+      "difference": 4.0609473955566244e-05,
+      "allowance": 0.0061,
+      "allowance_over_difference": 150.21125382403255
+    },
+    "images.B.delay_days": {
+      "solution": -27.590191132,
+      "reference": -27.59017150272223,
+      "difference": 1.9629277769439568e-05,
+      "allowance": 0.0032,
+      "allowance_over_difference": 163.02179008246634
+    },
+    "images.C.position_arcsec": {
+      "solution": 0.0,
+      "reference": 8.775406125657003e-07,
+      "difference": 8.775406125657003e-07,
+      "allowance": 0.0004,
+      "allowance_over_difference": 455.8193595513536
+    },
+    "images.C.magnification_rel": {
+      "solution": 1.0000568409727817,
+      "reference": 1.0,
+      "difference": 5.684097278169098e-05,
+      "allowance": 0.0043,
+      "allowance_over_difference": 75.6496553377966
+    },
+    "images.C.kappa": {
+      "solution": 0.690262876,
+      "reference": 0.6902772054433328,
+      "difference": 1.4329443332794511e-05,
+      "allowance": 0.00051,
+      "allowance_over_difference": 35.591054596852956
+    },
+    "images.C.fermat_rel": {
+      "solution": 0.9999568696939868,
+      "reference": 1.0,
+      "difference": 4.31303060132171e-05,
+      "allowance": 0.0061,
+      "allowance_over_difference": 141.4318738691694
+    },
+    "images.C.delay_days": {
+      "solution": 15.031503527,
+      "reference": 15.031530707987583,
+      "difference": 2.7180987583363958e-05,
+      "allowance": 0.0032,
+      "allowance_over_difference": 117.72934997985689
+    },
+    "images.D.position_arcsec": {
+      "solution": 0.0,
+      "reference": 1.116811284851594e-06,
+      "difference": 1.116811284851594e-06,
+      "allowance": 0.0004,
+      "allowance_over_difference": 358.1625700112383
+    },
+    "images.D.magnification_rel": {
+      "solution": 1.0000345992384292,
+      "reference": 1.0,
+      "difference": 3.459923842918933e-05,
+      "allowance": 0.0043,
+      "allowance_over_difference": 124.2801921435457
+    },
+    "images.D.kappa": {
+      "solution": 0.497210217,
+      "reference": 0.4972081816487748,
+      "difference": 2.0353512252269113e-06,
+      "allowance": 0.00051,
+      "allowance_over_difference": 250.57100400111173
+    },
+    "images.D.fermat_rel": {
+      "solution": 0.9999560557694134,
+      "reference": 1.0,
+      "difference": 4.3944230586623334e-05,
+      "allowance": 0.0061,
+      "allowance_over_difference": 138.81230638401132
+    },
+    "images.D.delay_days": {
+      "solution": -0.930400101,
+      "reference": -0.930402521552577,
+      "difference": 2.420552576931634e-06,
+      "allowance": 0.0032,
+      "allowance_over_difference": 1322.0121845303677
+    }
+  }
+}
