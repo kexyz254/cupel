@@ -138,6 +138,7 @@ const headersFor = (p) => blocks.filter((b) => b.path === p || (b.path.endsWith(
 
 // ---- imitation Identity ----
 const users = new Map(); const tokens = new Map(); const refresh = new Map(); const codes = new Map(); const emails = [];
+const idpStats = { refreshes: 0, refused: 0, failed: 0 }; const idpFail = { times: 0, status: 503 };   // 2.9.12: renewals, for the tests
 // access tokens are shaped like Netlify Identity's JWTs (header.claims.signature) so pages that read the display name work; the signature is not checked here
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const issue = (u) => { const at = b64u({ alg: 'HS256', typ: 'JWT' }) + '.' + b64u({ sub: u.id, email: u.email, user_metadata: { full_name: u.name }, exp: Math.floor(Date.now() / 1000) + 3600 }) + '.' + randomBytes(18).toString('hex'); const rt = randomBytes(18).toString('hex'); tokens.set(at, { id: u.id, exp: Date.now() + 3600e3 }); refresh.set(rt, u.id); return { access_token: at, token_type: 'bearer', expires_in: 3600, refresh_token: rt }; };
@@ -163,7 +164,14 @@ async function identity(req, res, path, body) {
       const u = byEmail(p.get('username')); if (!u || u.password !== p.get('password')) return send(400, { error: 'invalid_grant', error_description: 'No user found with that email, or password invalid.' });
       if (!u.confirmed) return send(400, { error: 'invalid_grant', error_description: 'Email not confirmed' }); return send(200, issue(u));
     }
-    if (p.get('grant_type') === 'refresh_token') { const id = refresh.get(p.get('refresh_token')); const u = [...users.values()].find((x) => x.id === id); return u ? send(200, issue(u)) : send(400, { error: 'invalid_grant', error_description: 'Invalid Refresh Token' }); }
+    if (p.get('grant_type') === 'refresh_token') {
+      // as Netlify Identity: a refresh token works once (the renewal returns a new one); 2.9.12's tests can make renewals fail or revoke them
+      idpStats.refreshes++;
+      if (idpFail.times > 0) { idpFail.times--; idpStats.failed++; return send(idpFail.status, { msg: 'stand-in sign-in service failure' }); }
+      const old = p.get('refresh_token'); const id = refresh.get(old); const u = id && [...users.values()].find((x) => x.id === id);
+      if (!u) { idpStats.refused++; return send(400, { error: 'invalid_grant', error_description: 'Invalid Refresh Token' }); }
+      refresh.delete(old); return send(200, issue(u));
+    }
     return send(400, { error: 'unsupported_grant_type' });
   }
   if (req.method === 'POST' && path === '/recover') { const u = byEmail(JSON.parse(body || '{}').email); if (u) mail(u, 'recovery'); return send(200, {}); }
@@ -179,6 +187,16 @@ http.createServer(async (req, res) => {
   try {
     if (path.startsWith('/.netlify/identity')) return identity(req, res, path.replace('/.netlify/identity', ''), body);
     if (path === '/__test/emails') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(emails)); }
+    // 2.9.12: sign-in renewals: their counts; ?fail=N makes the next N fail (?status=503 by default); ?revoke=1 revokes every refresh token;
+    // ?expire=1 makes every access token expire now (the server then answers 401)
+    if (path === '/__test/idp') {
+      const q = new URL(req.url, 'http://x').searchParams;
+      if (q.get('fail')) { idpFail.times = Number(q.get('fail')); idpFail.status = Number(q.get('status') || 503); }
+      if (q.get('revoke')) refresh.clear();
+      if (q.get('expire')) for (const t of tokens.values()) t.exp = Date.now() - 1;
+      if (q.get('reset')) Object.assign(idpStats, { refreshes: 0, refused: 0, failed: 0 });
+      res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ...idpStats, failing: idpFail.times }));
+    }
     if (path === '/__test/mail') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(sentMail)); }
     if (path === '/__test/nudges') { const r = await api.runNudges({ max: 25 }); res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(r)); }
     if (path === '/api-bg/review-queue' && req.method === 'POST') {   // the review queue (2.5.3): here it runs before answering, so tests see the result at once
