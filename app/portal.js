@@ -146,7 +146,8 @@ const isLead = (me) => !!(me && me.roles && me.roles.includes('lead'));
 function tabsFor(me) {
   const r = me.roles, admin = r.includes('admin'), rev = r.includes('reviewer');
   const t = [['overview', 'Overview'], ['expert', 'Assessments'], ['tasks', 'Expert work', me.tasks && me.tasks.live ? me.tasks.live : 0], ['frontier', 'Frontier tasks'], ['intake', 'Task intake']];
-  if (me.chat && me.chat.member) t.push(['chat', 'Chat', me.chat.unread || 0]);   // 2.9.7
+  if (me.chat && me.chat.member) t.push(['chat', 'Chat', me.chat.unread || 0, me.chat.mentions ? '@' : '']);   // 2.9.7; 2.9.11: @ when tagged
+  t.push(['support', 'Support', me.support ? (me.support.team ? me.support.waiting : me.support.unread) || 0 : 0]);   // 2.9.11
   if (me.pods > 0) t.push(['projects', 'Projects']);
   if (rev || admin) t.push(['review', 'Reviews', me.reviews_pending]);
   t.push(['client', 'Business', me.business_actions || 0]);
@@ -189,7 +190,7 @@ async function renderNow() {
   renderWho();
   const ts = tabsFor(S.me); const [tab0, sub] = parseHash(); const tab = tab0 === 'business' ? 'client' : tab0;
   const cur = tab === 'start' || tab === 'order' ? tab : ts.find((x) => x[0] === tab) ? tab : 'overview';
-  $('#tabrow').innerHTML = ts.map((x) => '<a href="#' + x[0] + '" role="tab" aria-selected="' + (x[0] === cur || (cur === 'start' && x[0] === 'expert') || (cur === 'order' && x[0] === 'client')) + '">' + esc(x[1]) + (x[2] ? '<span class="count">' + x[2] + '</span>' : '') + '</a>').join('');
+  $('#tabrow').innerHTML = ts.map((x) => '<a href="#' + x[0] + '" role="tab" aria-selected="' + (x[0] === cur || (cur === 'start' && x[0] === 'expert') || (cur === 'order' && x[0] === 'client')) + '">' + esc(x[1]) + (x[3] ? '<span class="count at" title="You were tagged">' + esc(x[3]) + '</span>' : '') + (x[2] ? '<span class="count">' + x[2] + '</span>' : '') + '</a>').join('');
   $('#tabs').classList.remove('hide');
   main('<div class="wrap loading">Loading</div>');
   try { await VIEWS[cur](sub); } catch (e) { main(errBox(e)); }
@@ -2971,10 +2972,26 @@ ACTS.tiAccept = async (d) => {
 };
 ACTS.tiTrialRemove = async (d) => { await api('POST', '/admin/intake/trials/' + d.id + '/remove'); await after('Trial removed.'); };
 
-// ---------- 2.9.7: Cupel chat: one group chat for Cupel's team and its experts and contributors (not business clients). The view polls for
-// changes every few seconds while it is open (every 20 seconds when the page is hidden); other views refresh the tab's unread count each minute ----------
-const CHAT = { active: false, timer: null, cursor: null, msgs: new Map(), more: false, data: null, readAt: 0, newFrom: 0 };
-function chatStop() { CHAT.active = false; if (CHAT.timer) { clearTimeout(CHAT.timer); CHAT.timer = null; } }
+// ---------- 2.9.7: Cupel chat; 2.9.11: replies, edits, likes and emoji, @tags, and a private support chat for every person ----------
+// One message view serves the group chat and each support conversation (a "room"). The open room is polled every few seconds (every 20
+// seconds when the page is hidden); other views refresh the Chat and Support counts each minute.
+const CHAT = { active: false, timer: null, cursor: null, msgs: new Map(), more: false, data: null, readAt: 0, readLater: null, newFrom: 0, room: null, reply: null, editing: null };
+const ROOM_GROUP = { kind: 'group', tab: 'chat', feed: '/chat', post: '/chat/messages', read: '/chat/read',
+  placeholder: 'Write a message. Type @ to tag someone. Enter sends; Shift+Enter adds a line.', empty: 'No messages yet. Say hello, or ask Cupel\'s team a question.' };
+const roomSupport = (id) => ({ kind: 'support', tab: 'support', id: id || null, feed: id ? '/admin/support/' + id : '/support', post: id ? '/admin/support/' + id + '/messages' : '/support/messages',
+  read: id ? '/admin/support/' + id + '/read' : '/support/read', placeholder: 'Write to Cupel\'s team. Enter sends; Shift+Enter adds a line.',
+  empty: 'No messages yet. Ask Cupel\'s team anything about your account, assessments, tasks, reviews or pay.' });
+const CHAT_EMOJI = ['👍', '❤️', '😂', '🎉', '🙏', '👀', '✅', '🔥', '😮', '😢'];
+const EMOJI_PICK = ['😀', '😄', '😁', '😂', '🙂', '😉', '😊', '😍', '🤩', '😎', '🤔', '😅', '😮', '😢', '😭', '😡', '👍', '👎', '👏', '🙌', '🙏', '💪', '👋', '🤝',
+  '👀', '❤️', '🔥', '✨', '🎉', '💯', '✅', '❌', '⚠️', '💡', '📌', '📎', '📊', '🧪', '🔭', '🌌', '🚀', '⏳', '💰', '📝'];
+let supTimer = null;
+function chatStop() {
+  // a read mark still waiting is sent now: the person saw those messages before leaving
+  if (CHAT.readLater) { clearTimeout(CHAT.readLater); CHAT.readLater = null; if (CHAT.room) api('POST', CHAT.room.read).catch(() => {}); }
+  CHAT.active = false; if (CHAT.timer) { clearTimeout(CHAT.timer); CHAT.timer = null; }
+  if (supTimer) { clearTimeout(supTimer); supTimer = null; }
+  chatPopClose(); chatTagsClose();
+}
 const chatMs = (iso) => Date.parse(iso) || 0;
 function chatDay(iso) {
   const d = new Date(iso); const now = new Date(); const y = new Date(Date.now() - 864e5);
@@ -2983,36 +3000,74 @@ function chatDay(iso) {
   return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
 }
 const chatClock = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-// plain text; https links become links (trailing punctuation stays outside)
-function chatText(s) {
-  return esc(s).replace(/https:\/\/[^\s<]+/g, (u) => { const m = u.match(/^(.*?)([.,;:!?)\]]*)$/); return '<a href="' + m[1] + '" target="_blank" rel="noopener noreferrer nofollow ugc">' + m[1] + '</a>' + m[2]; })
-    .replace(/\n/g, '<br>');
+const chatSnippet = (s) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > 110 ? t.slice(0, 107) + '…' : t; };
+const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// plain text; https links become links (trailing punctuation stays outside); the names a message tags are marked, the reader's own most
+function chatText(s, tags, myName) {
+  const re = tags && tags.length ? new RegExp('@(' + tags.map((n) => reEsc(esc(n))).join('|') + ')(?![\\p{L}\\p{N}_])', 'giu') : null;
+  const mine = String(myName || '').toLowerCase();
+  return String(s).split(/(https:\/\/[^\s<]+)/g).map((p, i) => {
+    if (i % 2) { const m = p.match(/^(.*?)([.,;:!?)\]]*)$/); return '<a href="' + esc(m[1]) + '" target="_blank" rel="noopener noreferrer nofollow ugc">' + esc(m[1]) + '</a>' + esc(m[2]); }
+    const h = esc(p);
+    return re ? h.replace(re, (all, n) => '<span class="mention' + (mine && n.toLowerCase() === esc(mine) ? ' me' : '') + '">' + all + '</span>') : h;
+  }).join('').replace(/\n/g, '<br>');
+}
+const chatGroup = () => !CHAT.room || CHAT.room.kind === 'group';
+// may the reader write in this room now? The group chat closes for members while it is paused or they are muted; support is always open
+function chatCanWrite() {
+  if (!chatGroup()) return true;
+  const d = CHAT.data || {}; const me = d.me || {};
+  return !!(me.team || (d.on && !me.muted));
 }
 function chatMsgHtml(m, me) {
-  const a = m.author || {}; const acts = [];
-  if (!m.deleted && (m.mine || me.team)) acts.push('<button class="linkish" data-act="chatDel" data-id="' + esc(m.id) + '" data-confirm="Remove this message for everyone?">Remove</button>');
-  if (!m.deleted && me.team) acts.push('<button class="linkish" data-act="chatPin" data-id="' + esc(m.id) + '" data-pin="' + (m.pinned ? '0' : '1') + '">' + (m.pinned ? 'Unpin' : 'Pin') + '</button>');
-  if (me.team && a.id && !a.team) acts.push('<button class="linkish" data-act="chatMute" data-user="' + esc(a.id) + '" data-mute="' + (a.muted ? '0' : '1') + '" data-name="' + esc(a.name) + '">' + (a.muted ? 'Unmute' : 'Mute') + ' ' + esc(a.name) + '</button>');
-  return '<div class="chat-msg' + (m.mine ? ' mine' : '') + (a.team ? ' team' : '') + (m.deleted ? ' gone' : '') + '" id="cm-' + esc(m.id) + '"><div class="chat-meta"><b>' + esc(a.name || 'Someone') + '</b>' +
-    (a.team ? '<span class="chat-badge">Cupel team</span>' : '') + (me.team && a.muted ? '<span class="chat-badge off">muted</span>' : '') + '<time datetime="' + esc(m.at) + '">' + esc(chatClock(m.at)) + '</time>' +
-    (m.pinned ? '<span class="chat-pin">pinned</span>' : '') + '</div><div class="chat-body">' + (m.deleted ? '<i>' + (m.removed_by_team ? 'Removed by Cupel\'s team' : 'Message removed') + '</i>' : chatText(m.body || '')) + '</div>' +
-    (acts.length ? '<div class="chat-acts">' + acts.join('') + '</div>' : '') + '</div>';
+  const a = m.author || {}; const live = !m.deleted; const group = chatGroup(); const can = chatCanWrite(); const acts = [];
+  if (live && can) {
+    const liked = (m.reactions || []).some((x) => x.emoji === '👍' && x.mine);
+    acts.push('<button class="linkish" data-act="chatReply" data-id="' + esc(m.id) + '">Reply</button>');
+    acts.push('<button class="linkish' + (liked ? ' on' : '') + '" data-act="chatReact" data-id="' + esc(m.id) + '" data-emoji="👍" data-on="' + (liked ? '0' : '1') + '" aria-pressed="' + liked + '">' + (liked ? 'Liked' : 'Like') + '</button>');
+    acts.push('<button class="linkish" data-act="chatEmojiOpen" data-id="' + esc(m.id) + '" aria-haspopup="true">React</button>');
+    if (m.mine) acts.push('<button class="linkish" data-act="chatEdit" data-id="' + esc(m.id) + '">Edit</button>');
+  }
+  if (live && (m.mine || me.team)) acts.push('<button class="linkish" data-act="chatDel" data-id="' + esc(m.id) + '" data-confirm="Remove this message for everyone?">Remove</button>');
+  if (group && live && me.team) acts.push('<button class="linkish" data-act="chatPin" data-id="' + esc(m.id) + '" data-pin="' + (m.pinned ? '0' : '1') + '">' + (m.pinned ? 'Unpin' : 'Pin') + '</button>');
+  if (group && me.team && a.id && !a.team) acts.push('<button class="linkish" data-act="chatMute" data-user="' + esc(a.id) + '" data-mute="' + (a.muted ? '0' : '1') + '" data-name="' + esc(a.name) + '">' + (a.muted ? 'Unmute' : 'Mute') + ' ' + esc(a.name) + '</button>');
+  const editing = live && m.mine && CHAT.editing === m.id;
+  const quote = live && m.reply ? '<button type="button" class="chat-quote" data-act="chatGoto" data-id="' + esc(m.reply.id) + '" title="Show the message it answers"><b>' + esc(m.reply.name || 'Someone') + '</b> ' +
+    (m.reply.deleted ? '<i>Message removed</i>' : esc(chatSnippet(m.reply.body))) + '</button>' : '';
+  const body = editing ? '<form class="chat-editform" data-form="chatEditSave" data-id="' + esc(m.id) + '"><textarea name="body" data-chat data-edit rows="3" maxlength="2000" aria-label="Edit your message">' + esc(m.body || '') + '</textarea>' +
+      '<div class="chat-editbar"><span class="muted">Enter saves · Esc cancels</span><button type="button" class="btn sm quiet" data-act="chatEditCancel">Cancel</button><button class="btn sm seal" type="submit">Save</button></div><p class="err" role="alert"></p></form>'
+    : '<div class="chat-body">' + (live ? chatText(m.body || '', m.mentions, me.name) : '<i>' + (m.removed_by_team ? 'Removed by Cupel\'s team' : 'Message removed') + '</i>') + '</div>';
+  const reacts = live && (m.reactions || []).length ? '<div class="chat-reacts">' + m.reactions.map((x) => {
+    const names = x.names || []; const who = names.join(', ') + (x.n > names.length ? ' and ' + (x.n - names.length) + ' more' : '');
+    return '<button type="button" class="chat-react' + (x.mine ? ' mine' : '') + '" data-act="chatReact" data-id="' + esc(m.id) + '" data-emoji="' + esc(x.emoji) + '" data-on="' + (x.mine ? '0' : '1') + '" title="' + esc(who) +
+      '" aria-label="' + esc(x.emoji + ' ' + x.n + ': ' + who) + '" aria-pressed="' + !!x.mine + '"' + (can ? '' : ' disabled') + '>' + esc(x.emoji) + '<span>' + esc(x.n) + '</span></button>';
+  }).join('') + '</div>' : '';
+  return '<div class="chat-msg' + (m.mine ? ' mine' : '') + (a.team ? ' team' : '') + (m.deleted ? ' gone' : '') + (m.mentions_me ? ' tagged' : '') + '" id="cm-' + esc(m.id) + '"><div class="chat-meta"><b>' + esc(a.name || 'Someone') + '</b>' +
+    (a.team ? '<span class="chat-badge">Cupel team</span>' : '') + (group && me.team && a.muted ? '<span class="chat-badge off">muted</span>' : '') + '<time datetime="' + esc(m.at) + '">' + esc(chatClock(m.at)) + '</time>' +
+    (live && m.edited ? '<span class="chat-edited" title="Edited ' + esc(chatDay(m.edited) + ' ' + chatClock(m.edited)) + '">edited</span>' : '') +
+    (m.pinned ? '<span class="chat-pin">pinned</span>' : '') + (m.mentions_me ? '<span class="chat-tagme">tagged you</span>' : '') + '</div>' + quote + body + reacts +
+    (acts.length && !editing ? '<div class="chat-acts">' + acts.join('') + '</div>' : '') + '</div>';
 }
 // mode: 'bottom' (scroll to the latest), 'keep' (stay; offer a jump if new messages arrive below), 'prepend' (earlier messages added above)
 function chatRenderList(mode) {
   const list = document.getElementById('chatList'); if (!list || !CHAT.data) return;
   const me = CHAT.data.me || {};
+  // an edit in progress keeps its text, caret and focus through a re-render
+  const edSel = CHAT.editing ? '#cm-' + CSS.escape(CHAT.editing) + ' textarea[data-edit]' : null;
+  const ed = edSel ? list.querySelector(edSel) : null;
+  const keep = ed ? { v: ed.value, s: ed.selectionStart, e: ed.selectionEnd, f: document.activeElement === ed } : null;
   const arr = [...CHAT.msgs.values()].sort((x, y) => chatMs(x.at) - chatMs(y.at) || (x.id < y.id ? -1 : 1));
   const fromBottom = list.scrollHeight - list.scrollTop; const nearBottom = fromBottom - list.clientHeight < 80;
   let day = ''; let newDone = false;
   let html = CHAT.more ? '<div class="chat-more"><button class="btn sm quiet" data-act="chatOlder">Show earlier messages</button></div>' : '';
-  if (!arr.length) html += '<p class="chat-empty muted">No messages yet. Say hello, or ask Cupel\'s team a question.</p>';
+  if (!arr.length) html += '<p class="chat-empty muted">' + esc((CHAT.room || ROOM_GROUP).empty) + '</p>';
   for (const m of arr) {
     const d = chatDay(m.at); if (d !== day) { day = d; html += '<div class="chat-day"><span>' + esc(d) + '</span></div>'; }
     if (!newDone && CHAT.newFrom && !m.mine && chatMs(m.at) > CHAT.newFrom) { html += '<div class="chat-new"><span>New</span></div>'; newDone = true; }
     html += chatMsgHtml(m, me);
   }
   list.innerHTML = html;
+  if (keep) { const t = list.querySelector(edSel); if (t) { t.value = keep.v; if (keep.f) { t.focus(); t.setSelectionRange(keep.s, keep.e); } } }
   const jump = document.getElementById('chatJump');
   if (mode === 'prepend') list.scrollTop = list.scrollHeight - fromBottom;
   else if (mode === 'bottom' || nearBottom) { list.scrollTop = list.scrollHeight; if (jump) jump.hidden = true; }
@@ -3020,22 +3075,22 @@ function chatRenderList(mode) {
 }
 function chatRenderPins() {
   const el = document.getElementById('chatPins'); if (!el || !CHAT.data) return;
-  const p = CHAT.data.pinned || []; const team = CHAT.data.me && CHAT.data.me.team;
-  el.innerHTML = p.length ? '<div class="chat-pins"><b>Pinned by Cupel\'s team</b>' + p.map((m) => '<div class="chat-pinned"><div class="chat-body">' + chatText(m.body || '') + '</div><div class="muted">' +
-    esc(m.author.name) + ', ' + esc(chatDay(m.at)) + ' ' + esc(chatClock(m.at)) + (team ? ' · <button class="linkish" data-act="chatPin" data-id="' + esc(m.id) + '" data-pin="0">Unpin</button>' : '') + '</div></div>').join('') + '</div>' : '';
+  const p = CHAT.data.pinned || []; const me = CHAT.data.me || {}; const team = me.team;
+  el.innerHTML = p.length ? '<div class="chat-pins"><b>Pinned by Cupel\'s team</b>' + p.map((m) => '<div class="chat-pinned"><div class="chat-body">' + chatText(m.body || '', m.mentions, me.name) + '</div><div class="muted">' +
+    esc(m.author.name) + ', ' + esc(chatDay(m.at)) + ' ' + esc(chatClock(m.at)) + (m.edited ? ', edited' : '') + (team ? ' · <button class="linkish" data-act="chatPin" data-id="' + esc(m.id) + '" data-pin="0">Unpin</button>' : '') +
+    (m.mine ? ' · <button class="linkish" data-act="chatEdit" data-id="' + esc(m.id) + '" data-pinned="1">Edit</button>' : '') + '</div></div>').join('') + '</div>' : '';
 }
 function chatRenderStatus() {
   const d = CHAT.data; const el = document.getElementById('chatStatus'); if (!el || !d) return;
-  const me = d.me || {}; const can = me.team || (d.on && !me.muted);
-  const msg = me.muted ? 'Cupel\'s team has muted you: you can read the chat but not post.' : !d.on ? (me.team ? 'The chat is paused: only Cupel\'s team can post.' : 'The chat is paused for now: you can read it but not post.') : '';
+  const me = d.me || {}; const can = chatCanWrite();
+  const msg = !chatGroup() ? '' : me.muted ? 'Cupel\'s team has muted you: you can read the chat but not post.' : !d.on ? (me.team ? 'The chat is paused: only Cupel\'s team can post.' : 'The chat is paused for now: you can read it but not post.') : '';
   el.hidden = !msg; el.textContent = msg;
-  const ta = document.getElementById('chatBody'); const btn = document.querySelector('#chatForm button');
-  if (ta) ta.disabled = !can;
-  if (btn) { btn.disabled = !can; if (can) btn.removeAttribute('data-locked'); else btn.setAttribute('data-locked', ''); }
+  const ta = document.getElementById('chatBody'); if (ta) ta.disabled = !can;
+  for (const btn of document.querySelectorAll('#chatForm button[type="submit"], #chatForm .chat-emoji-btn')) { btn.disabled = !can; if (can) btn.removeAttribute('data-locked'); else btn.setAttribute('data-locked', ''); }
 }
 function chatMerge(x) {
   let changed = false; let fresh = false;
-  CHAT.data = { ...(CHAT.data || {}), on: x.on, me: x.me, pinned: x.pinned, muted: x.muted, last_read_at: x.last_read_at };
+  CHAT.data = { ...(CHAT.data || {}), on: x.on, me: x.me, pinned: x.pinned, muted: x.muted, last_read_at: x.last_read_at, thread: x.thread };
   for (const m of x.messages || []) {
     const old = CHAT.msgs.get(m.id);
     if (!old || old.updated !== m.updated) { CHAT.msgs.set(m.id, m); changed = true; if (!old && !m.mine) fresh = true; }
@@ -3043,21 +3098,33 @@ function chatMerge(x) {
   if (x.cursor) CHAT.cursor = x.cursor;
   return { changed, fresh };
 }
+// the Chat and Support tabs' counts (and the Chat tab's @ when the reader was tagged)
+const supCount = (s) => (s ? (s.team ? s.waiting : s.unread) || 0 : 0);
+function tabCount(tab, n, at) {
+  const a = document.querySelector('#tabrow a[href="#' + tab + '"]'); if (!a) return;
+  let c = a.querySelector('.count:not(.at)'); let t = a.querySelector('.count.at');
+  if (at) { if (!t) { t = document.createElement('span'); t.className = 'count at'; t.title = 'You were tagged'; t.textContent = '@'; a.insertBefore(t, c); } } else if (t) t.remove();
+  if (n) { if (!c) { c = document.createElement('span'); c.className = 'count'; a.appendChild(c); } c.textContent = n; } else if (c) c.remove();
+}
 async function chatMarkRead(force) {
-  if (document.hidden) return;
-  const now = Date.now(); if (!force && now - CHAT.readAt < 8000) return; CHAT.readAt = now;
-  try { await api('POST', '/chat/read'); } catch (e) { return; }
-  if (S.me && S.me.chat) S.me.chat.unread = 0;
-  const c = document.querySelector('#tabrow a[href="#chat"] .count'); if (c) c.remove();
+  if (document.hidden || !CHAT.room) return;
+  // at most one mark every 8 seconds; one asked for sooner waits for its turn rather than being dropped
+  const now = Date.now(); const wait = 8000 - (now - CHAT.readAt);
+  if (!force && wait > 0) { if (!CHAT.readLater) CHAT.readLater = setTimeout(() => { CHAT.readLater = null; if (CHAT.active) chatMarkRead(true); }, wait); return; }
+  if (CHAT.readLater) { clearTimeout(CHAT.readLater); CHAT.readLater = null; }
+  CHAT.readAt = now;
+  try { await api('POST', CHAT.room.read); } catch (e) { return; }
+  if (CHAT.room.kind === 'group') { if (S.me && S.me.chat) { S.me.chat.unread = 0; S.me.chat.mentions = 0; } tabCount('chat', 0, 0); }
+  else if (!CHAT.room.id) { if (S.me && S.me.support) S.me.support.unread = 0; tabCount('support', 0); }
 }
 async function chatPoll() {
-  CHAT.timer = null; if (!CHAT.active) return;
+  CHAT.timer = null; if (!CHAT.active || !CHAT.room) return;
   try {
-    const x = await api('GET', '/chat?since=' + encodeURIComponent(CHAT.cursor));
+    const x = await api('GET', CHAT.room.feed + '?since=' + encodeURIComponent(CHAT.cursor));
     if (!CHAT.active) return;
-    const sig = () => JSON.stringify([CHAT.data.on, CHAT.data.me && CHAT.data.me.muted, (CHAT.data.pinned || []).map((m) => m.id + m.updated)]);
+    const sig = () => JSON.stringify([CHAT.data.on, CHAT.data.me && CHAT.data.me.muted, (CHAT.data.pinned || []).map((m) => m.id + m.updated), CHAT.data.thread && [CHAT.data.thread.waiting, CHAT.data.thread.done]]);
     const before = sig(); const r = chatMerge(x);
-    if (sig() !== before) { chatRenderPins(); chatRenderStatus(); }
+    if (sig() !== before) { chatRenderPins(); chatRenderStatus(); supRenderHead(); if (r.changed === false) chatRenderList('keep'); }
     if (r.changed) { chatRenderList('keep'); if (r.fresh) chatMarkRead(false); }
   } catch (e) { /* a missed poll is tried again */ }
   if (CHAT.active) CHAT.timer = setTimeout(chatPoll, document.hidden ? 20000 : 4000);
@@ -3066,70 +3133,190 @@ let chatBadgeTimer = null;
 function chatBadgeLoop() {
   if (chatBadgeTimer) return;
   chatBadgeTimer = setInterval(async () => {
-    if (!S.session || !S.me || !S.me.chat || !S.me.chat.member || CHAT.active || document.hidden) return;
+    if (!S.session || !S.me || document.hidden) return;
     try {
-      const c = await api('GET', '/chat/unread'); S.me.chat.unread = c.unread;
-      const a = document.querySelector('#tabrow a[href="#chat"]'); if (!a) return;
-      let n = a.querySelector('.count');
-      if (c.unread) { if (!n) { n = document.createElement('span'); n.className = 'count'; a.appendChild(n); } n.textContent = c.unread; } else if (n) n.remove();
+      const c = await api('GET', '/me/counts');
+      if (c.chat) { S.me.chat = c.chat; if (!(CHAT.active && CHAT.room && CHAT.room.kind === 'group') && c.chat.member) tabCount('chat', c.chat.unread, c.chat.mentions); }
+      if (c.support) { S.me.support = c.support; if (!(CHAT.active && CHAT.room && CHAT.room.kind === 'support' && !c.support.team)) tabCount('support', supCount(c.support)); }
     } catch (e) { /* tried again in a minute */ }
   }, 60000);
 }
-// Enter sends; Shift+Enter starts a new line
+// Enter sends (or saves an edit); Shift+Enter starts a new line; Esc leaves an edit or a reply
 document.addEventListener('keydown', (e) => {
   const t = e.target;
-  if (t && t.matches && t.matches('textarea[data-chat]') && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (t.value.trim() && t.form) t.form.requestSubmit(); }
+  const pop = document.getElementById('chatEmoji');
+  if (e.key === 'Escape' && pop && !pop.hidden) { chatPopClose(); return; }
+  if (!t || !t.matches || !t.matches('textarea[data-chat]')) return;
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (t.value.trim() && t.form) t.form.requestSubmit(); }
+  else if (e.key === 'Escape') {
+    if (t.hasAttribute('data-edit')) { CHAT.editing = null; chatRenderList('keep'); } else if (CHAT.reply) { CHAT.reply = null; chatRenderReply(); }
+  }
 });
+
+// ---------- 2.9.11: tags: "@" in the group chat's box offers the people who can be tagged ----------
+const TAGS = { q: null, items: [], active: 0, timer: null, cache: new Map() };
+function chatTagsClose() { const el = document.getElementById('chatTags'); if (el) { el.hidden = true; el.innerHTML = ''; } TAGS.q = null; TAGS.items = []; }
+function chatTagQuery(ta) { const m = ta.value.slice(0, ta.selectionStart).match(/(?:^|[\s(])@([^\s@]{0,30}(?: [^\s@]{0,30})?)$/); return m ? m[1] : null; }
+function chatTagsRender() {
+  const el = document.getElementById('chatTags'); if (!el) return;
+  if (!TAGS.items.length) { el.hidden = true; el.innerHTML = ''; return; }
+  el.innerHTML = TAGS.items.map((p, i) => '<button type="button" role="option" aria-selected="' + (i === TAGS.active) + '" data-act="chatTagPick" data-i="' + i + '">@' + esc(p.name) +
+    (p.team ? '<span class="chat-badge">Cupel team</span>' : '') + '</button>').join('');
+  el.hidden = false;
+}
+async function chatTagsFetch(q) {
+  const key = q.toLowerCase(); let items = TAGS.cache.get(key);
+  if (!items) { try { items = await api('GET', '/chat/people?q=' + encodeURIComponent(q)); } catch (e) { return; } TAGS.cache.set(key, items); }
+  const ta = document.getElementById('chatBody'); if (!ta || chatTagQuery(ta) !== q) return;   // the text moved on
+  TAGS.q = q; TAGS.items = items; TAGS.active = 0; chatTagsRender();
+}
+function chatTagInsert(i) {
+  const ta = document.getElementById('chatBody'); const p = TAGS.items[i]; if (!ta || !p) return;
+  const pos = ta.selectionStart; const start = ta.value.slice(0, pos).lastIndexOf('@' + (TAGS.q || ''));
+  const from = start >= 0 ? start : pos; const ins = '@' + p.name + ' ';
+  ta.value = ta.value.slice(0, from) + ins + ta.value.slice(pos);
+  const c = from + ins.length; chatTagsClose(); ta.focus(); ta.setSelectionRange(c, c);
+}
+document.addEventListener('input', (e) => {
+  const ta = e.target; if (!ta || ta.id !== 'chatBody' || !ta.hasAttribute('data-tags')) return;
+  const q = chatTagQuery(ta);
+  if (TAGS.timer) clearTimeout(TAGS.timer);
+  if (q === null) { chatTagsClose(); return; }
+  TAGS.timer = setTimeout(() => chatTagsFetch(q), 150);
+});
+// arrows choose, Enter or Tab tags, Esc closes: before the box's own Enter (this listens first)
+document.addEventListener('keydown', (e) => {
+  const el = document.getElementById('chatTags');
+  if (!el || el.hidden || !e.target || e.target.id !== 'chatBody' || !TAGS.items.length) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); TAGS.active = (TAGS.active + (e.key === 'ArrowDown' ? 1 : -1) + TAGS.items.length) % TAGS.items.length; chatTagsRender(); }
+  else if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); chatTagInsert(TAGS.active); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); chatTagsClose(); }
+}, true);
+ACTS.chatTagPick = async (d) => chatTagInsert(Number(d.i));
+
+// ---------- 2.9.11: emoji: a message's reactions, and emoji for the box ----------
+function chatPopClose() { const p = document.getElementById('chatEmoji'); if (p && !p.hidden) { p.hidden = true; p.innerHTML = ''; p.dataset.for = ''; } }
+ACTS.chatEmojiOpen = async (d, b) => {
+  const pop = document.getElementById('chatEmoji'); const panel = pop && pop.closest('.chat-panel'); if (!pop || !panel) return;
+  const key = d.insert ? 'insert' : d.id;
+  if (!pop.hidden && pop.dataset.for === key) { chatPopClose(); return; }   // a second click closes it
+  const m = d.insert ? null : CHAT.msgs.get(d.id);
+  pop.dataset.for = key;
+  pop.innerHTML = '<div class="chat-emoji-grid' + (d.insert ? ' wide' : '') + '" role="group" aria-label="' + (d.insert ? 'Add an emoji' : 'React') + '">' + (d.insert ? EMOJI_PICK : CHAT_EMOJI).map((e) => {
+    if (d.insert) return '<button type="button" data-act="chatEmojiInsert" data-emoji="' + e + '" aria-label="' + e + '">' + e + '</button>';
+    const mine = !!(m && (m.reactions || []).some((x) => x.emoji === e && x.mine));
+    return '<button type="button"' + (mine ? ' class="mine"' : '') + ' data-act="chatReact" data-id="' + esc(d.id) + '" data-emoji="' + e + '" data-on="' + (mine ? '0' : '1') + '" aria-pressed="' + mine + '" aria-label="' + e + '">' + e + '</button>';
+  }).join('') + '</div>';
+  pop.hidden = false;
+  const pr = panel.getBoundingClientRect(); const br = b.getBoundingClientRect(); const w = pop.offsetWidth; const h = pop.offsetHeight;
+  const left = Math.max(8, Math.min(br.left - pr.left, pr.width - w - 8));
+  let top = br.top - pr.top - h - 6; if (top < 8) top = br.bottom - pr.top + 6;
+  pop.style.left = left + 'px'; pop.style.top = Math.max(8, Math.min(top, pr.height - h - 8)) + 'px';
+};
+ACTS.chatEmojiInsert = async (d) => {
+  const ta = document.getElementById('chatBody'); if (!ta || ta.disabled) return;
+  const s = ta.selectionStart; const e = ta.selectionEnd;
+  ta.value = ta.value.slice(0, s) + d.emoji + ta.value.slice(e); const at = s + d.emoji.length;
+  chatPopClose(); ta.focus(); ta.setSelectionRange(at, at);
+};
+// a click anywhere else closes the emoji box
+document.addEventListener('click', (e) => {
+  const p = document.getElementById('chatEmoji');
+  if (p && !p.hidden && !e.target.closest('#chatEmoji') && !e.target.closest('[data-act="chatEmojiOpen"]')) chatPopClose();
+}, true);
+
+// ---------- the room's page ----------
+function chatComposeHtml(room) {
+  return '<form class="chat-compose" id="chatForm" data-form="chatSend"><div class="chat-replybar" id="chatReplyBar" hidden></div><div class="chat-tags" id="chatTags" role="listbox" aria-label="People to tag" hidden></div>' +
+    '<textarea id="chatBody" name="body" data-chat rows="2" maxlength="2000" aria-label="Message" placeholder="' + esc(room.placeholder) + '"' + (room.kind === 'group' ? ' data-tags' : '') + '></textarea>' +
+    '<button type="button" class="chat-emoji-btn" data-act="chatEmojiOpen" data-insert="1" aria-haspopup="true" aria-label="Add an emoji" title="Add an emoji">😊</button>' +
+    '<button class="btn seal" type="submit">Send</button><p class="err" role="alert"></p></form>';
+}
+function chatRenderReply() {
+  const el = document.getElementById('chatReplyBar'); if (!el) return;
+  const r = CHAT.reply; el.hidden = !r;
+  el.innerHTML = r ? '<span class="chat-replyto">Replying to <b>' + esc(r.name) + '</b>: ' + esc(chatSnippet(r.body)) + '</span><button type="button" class="linkish" data-act="chatReplyCancel">Cancel</button>' : '';
+}
+function chatOpen(room, x, head, foot) {
+  CHAT.room = room; CHAT.msgs = new Map(); CHAT.cursor = null; CHAT.data = null; CHAT.reply = null; CHAT.editing = null;
+  CHAT.more = !!x.more; CHAT.newFrom = x.last_read_at ? chatMs(x.last_read_at) : 0;
+  chatMerge(x);
+  main('<div class="wrap chat-wrap">' + head + (room.kind === 'group' ? '<div id="chatPins"></div>' : '') + '<p class="notice" id="chatStatus" hidden></p>' +
+    '<div class="chat-panel"><div class="chat-list" id="chatList" aria-live="polite"></div>' +
+    '<button type="button" class="chat-jump" id="chatJump" data-act="chatJump" hidden>New messages</button>' + chatComposeHtml(room) +
+    '<div class="chat-emoji" id="chatEmoji" hidden></div></div>' + foot + '</div>');
+  chatRenderPins(); chatRenderStatus(); chatRenderList('bottom');
+  const list = document.getElementById('chatList');
+  if (list) list.addEventListener('scroll', () => { if (list.scrollHeight - list.scrollTop - list.clientHeight < 80) { const j = document.getElementById('chatJump'); if (j) j.hidden = true; } chatPopClose(); });
+  CHAT.active = true; chatMarkRead(true);
+  CHAT.timer = setTimeout(chatPoll, 4000);
+}
 function chatModHtml(x) {
   const mu = x.muted || [];
   return '<details class="slip chat-mod"><summary><b>Moderation</b> <span class="muted">(' + mu.length + ' muted)</span></summary>' +
     (mu.length ? '<table class="tbl"><thead><tr><th>Member</th><th>Reason</th><th>Since</th><th></th></tr></thead><tbody>' + mu.map((u) => '<tr><td>' + esc(u.name) + '</td><td>' + esc(u.reason || '') + '</td><td>' +
       fmtDate(u.at) + '</td><td><button class="linkish" data-act="chatMute" data-user="' + esc(u.id) + '" data-mute="0" data-name="' + esc(u.name) + '">Unmute</button></td></tr>').join('') + '</tbody></table>' : '<p class="muted">Nobody is muted.</p>') +
-    '<p class="muted">Removing a message hides its text from everyone; the audit log keeps it. Pinned messages show above the chat, at most five. A muted member can still read the chat.</p></details>';
+    '<p class="muted">Removing a message hides its text from everyone; the audit log keeps it, and the earlier text of every edit. Pinned messages show above the chat, at most five. A muted member can still read the chat and write to support.</p></details>';
 }
 VIEWS.chat = async () => {
-  chatStop(); CHAT.msgs = new Map(); CHAT.cursor = null; CHAT.data = null;
+  chatStop();
   const x = await api('GET', '/chat');
-  CHAT.more = !!x.more; CHAT.newFrom = x.last_read_at ? chatMs(x.last_read_at) : 0;
-  chatMerge(x);
   const team = x.me && x.me.team;
-  main('<div class="wrap chat-wrap"><div class="chat-head"><div><p class="ti-kicker">Cupel chat</p><h1>Talk with Cupel\'s team and other experts</h1>' +
-    '<p class="lede">Ask about tasks, reviews and pay, share what you are learning, and hear Cupel\'s news first.</p></div>' +
-    (team ? '<div class="actions"><button class="btn sm' + (x.on ? ' quiet' : ' seal') + '" data-act="chatToggle" data-on="' + (x.on ? '0' : '1') + '">' + (x.on ? 'Pause the chat' : 'Open the chat') + '</button></div>' : '') + '</div>' +
-    '<div id="chatPins"></div><p class="notice" id="chatStatus" hidden></p>' +
-    '<div class="chat-panel"><div class="chat-list" id="chatList" aria-live="polite"></div>' +
-    '<button type="button" class="chat-jump" id="chatJump" data-act="chatJump" hidden>New messages</button>' +
-    '<form class="chat-compose" id="chatForm" data-form="chatSend"><textarea id="chatBody" name="body" data-chat rows="2" maxlength="2000" aria-label="Message" placeholder="Write a message. Enter sends; Shift+Enter adds a line."></textarea>' +
-    '<button class="btn seal" type="submit">Send</button><p class="err" role="alert"></p></form></div>' +
+  chatOpen({ ...ROOM_GROUP }, x, '<div class="chat-head"><div><p class="ti-kicker">Cupel chat</p><h1>Talk with Cupel\'s team and other experts</h1>' +
+    '<p class="lede">Ask about tasks, reviews and pay, share what you are learning, and hear Cupel\'s news first. Reply to a message, react to it, or tag someone with @.</p></div>' +
+    (team ? '<div class="actions"><button class="btn sm' + (x.on ? ' quiet' : ' seal') + '" data-act="chatToggle" data-on="' + (x.on ? '0' : '1') + '">' + (x.on ? 'Pause the chat' : 'Open the chat') + '</button></div>' : '') + '</div>',
     '<p class="chat-note muted">Members see your name, never your email. Be respectful and keep to Cupel work. Do not share contact or payment details, client information, or the content of tasks you build or send to Cupel. ' +
-    'Cupel\'s team may remove messages and mute members who break these rules.</p>' + (team ? chatModHtml(x) : '') + '</div>');
-  chatRenderPins(); chatRenderStatus(); chatRenderList('bottom');
-  const list = document.getElementById('chatList');
-  if (list) list.addEventListener('scroll', () => { if (list.scrollHeight - list.scrollTop - list.clientHeight < 80) { const j = document.getElementById('chatJump'); if (j) j.hidden = true; } });
-  CHAT.active = true; chatMarkRead(true);
-  CHAT.timer = setTimeout(chatPoll, 4000);
+    'Cupel\'s team may remove messages and mute members who break these rules. For anything about your own account, use <a href="#support">Support</a>: only you and Cupel\'s team see it.</p>' + (team ? chatModHtml(x) : ''));
 };
 FORMS.chatSend = async (f, v) => {
-  const body = String(v.body || '').trim(); if (!body) return;
-  const m = await api('POST', '/chat/messages', { body });
-  f.reset(); CHAT.msgs.set(m.id, m); chatRenderList('bottom');
+  const body = String(v.body || '').trim(); if (!body || !CHAT.room) return;
+  const payload = { body }; if (CHAT.reply) payload.reply_to = CHAT.reply.id;
+  const m = await api('POST', CHAT.room.post, payload);
+  f.reset(); CHAT.reply = null; chatRenderReply(); chatTagsClose(); CHAT.msgs.set(m.id, m); chatRenderList('bottom');
   const ta = document.getElementById('chatBody'); if (ta) ta.focus();
 };
 ACTS.chatOlder = async () => {
-  const arr = [...CHAT.msgs.values()].sort((x, y) => chatMs(x.at) - chatMs(y.at)); if (!arr.length) return;
-  const x = await api('GET', '/chat?before=' + encodeURIComponent(arr[0].at));
+  const arr = [...CHAT.msgs.values()].sort((x, y) => chatMs(x.at) - chatMs(y.at)); if (!arr.length || !CHAT.room) return;
+  const x = await api('GET', CHAT.room.feed + '?before=' + encodeURIComponent(arr[0].at));
   for (const m of x.messages || []) CHAT.msgs.set(m.id, m);
   CHAT.more = !!x.more; chatRenderList('prepend');
 };
 ACTS.chatJump = async () => { const list = document.getElementById('chatList'); if (list) list.scrollTop = list.scrollHeight; const j = document.getElementById('chatJump'); if (j) j.hidden = true; };
-ACTS.chatDel = async (d) => {
-  const m = await api('POST', '/chat/messages/' + d.id + '/delete');
-  CHAT.msgs.set(m.id, m); CHAT.data.pinned = (CHAT.data.pinned || []).filter((x) => x.id !== m.id); chatRenderPins(); chatRenderList('keep');
-};
-ACTS.chatPin = async (d) => {
-  const m = await api('POST', '/admin/chat/messages/' + d.id + '/pin', { pin: d.pin === '1' });
-  CHAT.msgs.set(m.id, m); const p = (CHAT.data.pinned || []).filter((x) => x.id !== m.id); if (m.pinned) p.unshift(m); CHAT.data.pinned = p;
+// a message changed: the list, and the pinned box if it is there
+function chatPut(m) {
+  CHAT.msgs.set(m.id, m);
+  if (CHAT.data && CHAT.data.pinned) {   // an edited pin keeps its place; a new pin goes first, as the server orders them
+    const p = CHAT.data.pinned; const i = p.findIndex((x) => x.id === m.id);
+    if (i >= 0 && m.pinned) p[i] = m; else if (i >= 0) p.splice(i, 1); else if (m.pinned) p.unshift(m);
+  }
   chatRenderPins(); chatRenderList('keep');
+}
+ACTS.chatDel = async (d) => { chatPut(await api('POST', '/chat/messages/' + d.id + '/delete')); };
+ACTS.chatPin = async (d) => { chatPut(await api('POST', '/admin/chat/messages/' + d.id + '/pin', { pin: d.pin === '1' })); };
+ACTS.chatReact = async (d) => { const m = await api('POST', '/chat/messages/' + d.id + '/react', { emoji: d.emoji, on: d.on !== '0' }); chatPopClose(); chatPut(m); };
+ACTS.chatReply = async (d) => {
+  const m = CHAT.msgs.get(d.id); if (!m || m.deleted) return;
+  CHAT.reply = { id: m.id, name: (m.author || {}).name || 'Someone', body: m.body || '' };
+  chatRenderReply(); const ta = document.getElementById('chatBody'); if (ta) ta.focus();
+};
+ACTS.chatReplyCancel = async () => { CHAT.reply = null; chatRenderReply(); };
+ACTS.chatGoto = async (d) => {
+  const el = document.getElementById('cm-' + d.id);
+  if (!el) { toast('That message is further up: use Show earlier messages.'); return; }
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600);
+};
+ACTS.chatEdit = async (d) => {
+  const m = CHAT.msgs.get(d.id) || ((CHAT.data && CHAT.data.pinned) || []).find((x) => x.id === d.id);   // a pin older than the page is brought into it
+  if (!m) return; CHAT.msgs.set(m.id, m);
+  CHAT.editing = d.id; chatRenderList('keep');
+  const t = document.querySelector('#cm-' + CSS.escape(d.id) + ' textarea[data-edit]');
+  if (t) { t.scrollIntoView({ block: 'nearest' }); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+};
+ACTS.chatEditCancel = async () => { CHAT.editing = null; chatRenderList('keep'); };
+FORMS.chatEditSave = async (f, v) => {
+  const body = String(v.body || '').trim(); if (!body) throw new Error('A message cannot be empty: remove it instead.');
+  const m = await api('PATCH', '/chat/messages/' + f.dataset.id, { body });
+  CHAT.editing = null; chatPut(m);
 };
 ACTS.chatMute = async (d) => {
   let reason = '';
@@ -3138,6 +3325,64 @@ ACTS.chatMute = async (d) => {
   await after(d.mute === '1' ? d.name + ' is muted.' : d.name + ' can post again.');
 };
 ACTS.chatToggle = async (d) => { await api('PATCH', '/admin/chat/settings', { on: d.on === '1' }); await after(d.on === '1' ? 'The chat is open.' : 'The chat is paused: only Cupel\'s team can post.'); };
+
+// ---------- 2.9.11: Support: each person's private conversation with Cupel's team; the team's inbox ----------
+VIEWS.support = async (sub) => {
+  chatStop();
+  if (S.me && S.me.support && S.me.support.team) return sub ? supThreadView(sub) : supInboxView();
+  const x = await api('GET', '/support');
+  chatOpen(roomSupport(null), x, '<div class="chat-head"><div><p class="ti-kicker">Support</p><h1>Talk to Cupel\'s team</h1>' +
+    '<p class="lede">A private conversation between you and Cupel\'s team. Ask about your account, assessments, tasks, reviews or pay.</p></div></div>',
+    '<p class="chat-note muted">Only you and Cupel\'s team can read this conversation. Never share a password or a sign-in code. When the team answers, the Support tab shows a count.</p>');
+};
+function supRow(t) {
+  const u = t.user || {}; const l = t.last;
+  return '<a class="sup-row' + (t.waiting ? ' waiting' : '') + (t.unread ? ' unread' : '') + (t.done ? ' done' : '') + '" href="#support/' + esc(t.id) + '"><div class="sup-who"><b>' + esc(u.name || 'Someone') + '</b><span class="muted">' + esc(u.email || '') + '</span></div>' +
+    '<div class="sup-last">' + (l ? (l.team ? '<span class="muted">Cupel: </span>' : '') + (l.body == null ? '<i>Message removed</i>' : esc(chatSnippet(l.body))) : '') + '</div>' +
+    '<div class="sup-side"><time datetime="' + esc(t.last_message_at) + '">' + esc(chatDay(t.last_message_at) + ' ' + chatClock(t.last_message_at)) + '</time>' +
+    (t.waiting ? '<span class="stamp act">Waiting</span>' : t.done ? '<span class="stamp off">Done</span>' : '<span class="stamp ok">Answered</span>') + (t.unread ? '<span class="stamp info">New</span>' : '') + '</div></a>';
+}
+async function supInboxView() {
+  const x = await api('GET', '/admin/support');
+  const th = x.threads || [];
+  main('<div class="wrap chat-wrap"><div class="chat-head"><div><p class="ti-kicker">Support</p><h1>Support inbox</h1>' +
+    '<p class="lede">Private conversations between each person and Cupel\'s team. The ones waiting for an answer come first, the longest wait at the top.</p></div></div>' +
+    '<div class="sup-counts"><div' + (x.waiting ? ' class="hot"' : '') + '><b>' + esc(x.waiting) + '</b><span>waiting for an answer</span></div><div><b>' + esc(x.unread) + '</b><span>with messages not read yet</span></div>' +
+    '<div><b>' + esc(th.length) + '</b><span>conversation' + (th.length === 1 ? '' : 's') + '</span></div></div>' +
+    (th.length ? '<div class="sup-list">' + th.map(supRow).join('') + '</div>' : '<p class="muted chat-empty">No conversations yet. When someone writes to support, it shows here.</p>') + '</div>');
+  if (S.me) S.me.support = { ...(S.me.support || {}), team: true, waiting: x.waiting, unread: x.unread };
+  tabCount('support', x.waiting);
+  // the inbox refreshes itself every 15 seconds while it is open
+  const sigOf = (list) => JSON.stringify((list || []).map((t) => [t.id, t.last_message_at, t.waiting, t.unread, t.done]));
+  const sig = sigOf(th);
+  const refresh = async () => {
+    supTimer = null; if (location.hash !== '#support') return;
+    try {
+      const y = await api('GET', '/admin/support');
+      if (location.hash !== '#support') return;
+      if (sigOf(y.threads) !== sig) { await supInboxView(); return; }
+    } catch (e) { /* tried again below */ }
+    supTimer = setTimeout(refresh, 15000);
+  };
+  supTimer = setTimeout(refresh, 15000);
+}
+async function supThreadView(id) {
+  const x = await api('GET', '/admin/support/' + encodeURIComponent(id));
+  const u = (x.thread && x.thread.user) || {};
+  const room = roomSupport(x.thread.id); room.placeholder = 'Answer ' + (u.name || 'them') + '. Enter sends; Shift+Enter adds a line.'; room.empty = 'No messages.';
+  chatOpen(room, x, '<div class="chat-head"><div><p class="ti-kicker"><a href="#support">Support inbox</a></p><h1>' + esc(u.name || 'Someone') + '</h1><p class="lede">' + esc(u.email || '') + '</p></div>' +
+    '<div class="actions" id="supHeadActs"></div></div>', '<p class="chat-note muted">Only this person and Cupel\'s team can read this conversation.</p>');
+  supRenderHead();
+}
+function supRenderHead() {
+  const el = document.getElementById('supHeadActs'); const t = CHAT.data && CHAT.data.thread; if (!el || !t) return;
+  el.innerHTML = (t.waiting ? '<span class="stamp act">Waiting for an answer</span>' : t.done ? '<span class="stamp off">Done</span>' : '<span class="stamp ok">Answered</span>') +
+    '<button class="btn sm' + (t.done ? ' seal' : ' quiet') + '" data-act="supDone" data-id="' + esc(t.id) + '" data-done="' + (t.done ? '0' : '1') + '">' + (t.done ? 'Open it again' : 'Mark done') + '</button>';
+}
+ACTS.supDone = async (d) => {
+  const t = await api('POST', '/admin/support/' + d.id + '/done', { done: d.done === '1' });
+  if (CHAT.data) CHAT.data.thread = t; supRenderHead(); toast(t.done ? 'Marked done. It opens again if they write.' : 'Open again.');
+};
 
 async function boot() {
   $('#logoMark').innerHTML = CupelKit.hallmarks([{ shape: 'shield', text: 'C', label: 'Cupel' }], 30);

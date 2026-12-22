@@ -165,6 +165,7 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     'pods', (select count(*)::int from app.project_members where expert_id = app.uid()),
     'project_lead', app.is_project_lead(),
     'chat', app.chat_me(),
+    'support', app.support_me(),
     'tasks', app.my_task_summary(),
     'business_actions', app.my_business_actions(),
     'business_due', app.my_business_due()
@@ -685,11 +686,65 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     return asUser(ctx, (tx) => tx.value('select app.chat_feed($1::timestamptz, $2::timestamptz)', [isoTime(q.since, 'since'), isoTime(q.before, 'before')]));
   });
   route('GET', '/chat/unread', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.chat_me()')));
-  route('POST', '/chat/messages', 'user', async (ctx) => {
-    const body = typeof ctx.body.body === 'string' ? ctx.body.body : '';
+  // 2.9.11: a message's text, the message it answers, and the ten emoji a message can take
+  const chatText = (x) => {
+    const body = typeof x === 'string' ? x : '';
     if (!body.trim()) throw bad('write a message first');
     if (body.length > 4000) throw bad('a message is at most 2,000 characters');
-    return asUser(ctx, (tx) => tx.value('select app.chat_post($1::text)', [body]));
+    return body;
+  };
+  const replyTo = (x) => (x === undefined || x === null || x === '' ? null : v.uuid(x, 'the message you answer'));
+  const CHAT_EMOJI = ['👍', '❤️', '😂', '🎉', '🙏', '👀', '✅', '🔥', '😮', '😢'];
+  const emojiOf = (x) => {
+    const e = typeof x === 'string' ? (x === '❤' ? '❤️' : x) : '';
+    if (!CHAT_EMOJI.includes(e)) throw bad('react with one of ' + CHAT_EMOJI.join(' '));
+    return e;
+  };
+  route('POST', '/chat/messages', 'user', async (ctx) => {
+    const body = chatText(ctx.body.body); const rt = replyTo(ctx.body.reply_to);
+    return asUser(ctx, (tx) => tx.value('select app.chat_post($1::text, $2::uuid)', [body, rt]));
+  });
+  // edit and react work on a message of the group chat or of a support conversation; the database checks which, and who may
+  route('PATCH', '/chat/messages/:id', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'message'); const body = chatText(ctx.body.body);
+    return asUser(ctx, (tx) => tx.value('select app.chat_edit($1::uuid, $2::text)', [id, body]));
+  });
+  route('POST', '/chat/messages/:id/react', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'message'); const emoji = emojiOf(ctx.body.emoji);
+    const on = ctx.body.on === undefined ? true : v.bool(ctx.body.on, 'on');
+    return asUser(ctx, (tx) => tx.value('select app.chat_react($1::uuid, $2::text, $3::boolean)', [id, emoji, on]));
+  });
+  route('GET', '/chat/people', 'user', async (ctx) => {
+    const q = (ctx.query || {}).q; const s2 = typeof q === 'string' ? q.slice(0, 60) : '';
+    return asUser(ctx, (tx) => tx.value('select app.chat_people($1::text)', [s2]));
+  });
+  // the Chat and Support tabs' counts, for the minute-by-minute refresh
+  route('GET', '/me/counts', 'user', async (ctx) => asUser(ctx, (tx) => tx.value("select jsonb_build_object('chat', app.chat_me(), 'support', app.support_me())")));
+  // ---------- 2.9.11: support: a private conversation between each person and Cupel's team ----------
+  const feedArgs = (ctx) => { const q = ctx.query || {}; return [isoTime(q.since, 'since'), isoTime(q.before, 'before')]; };
+  route('GET', '/support', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.support_feed(null, $1::timestamptz, $2::timestamptz)', feedArgs(ctx))));
+  route('GET', '/support/unread', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.support_me()')));
+  route('POST', '/support/messages', 'user', async (ctx) => {
+    const body = chatText(ctx.body.body); const rt = replyTo(ctx.body.reply_to);
+    return asUser(ctx, (tx) => tx.value('select app.support_post(null, $1::text, $2::uuid)', [body, rt]));
+  });
+  route('POST', '/support/read', 'user', async (ctx) => { await asUser(ctx, (tx) => tx.value('select app.support_read(null)')); return { ok: true }; });
+  route('GET', '/admin/support', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.support_inbox()')));
+  route('GET', '/admin/support/:id', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'support chat');
+    return asUser(ctx, (tx) => tx.value('select app.support_feed($1::uuid, $2::timestamptz, $3::timestamptz)', [id, ...feedArgs(ctx)]));
+  });
+  route('POST', '/admin/support/:id/messages', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'support chat'); const body = chatText(ctx.body.body); const rt = replyTo(ctx.body.reply_to);
+    return asUser(ctx, (tx) => tx.value('select app.support_post($1::uuid, $2::text, $3::uuid)', [id, body, rt]));
+  });
+  route('POST', '/admin/support/:id/read', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'support chat');
+    await asUser(ctx, (tx) => tx.value('select app.support_read($1::uuid)', [id])); return { ok: true };
+  });
+  route('POST', '/admin/support/:id/done', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'support chat');
+    return asUser(ctx, (tx) => tx.value('select app.support_done($1::uuid, $2::boolean)', [id, v.bool(ctx.body.done, 'done')]));
   });
   route('POST', '/chat/messages/:id/delete', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.chat_delete($1::uuid)', [v.uuid(ctx.params.id, 'message')])));
   route('POST', '/chat/read', 'user', async (ctx) => { await asUser(ctx, (tx) => tx.value('select app.chat_read()')); return { ok: true }; });
