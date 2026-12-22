@@ -17,6 +17,7 @@ Start with `docs/mvp-build-and-status.md` (what is built and tested), then `docs
   - `node test/v296_test.mjs` and `python3 test/v296_e2e.py`: Task intake (2.9.6; domains 2.9.7; status bars 2.9.8; layout 2.9.9; pay and band 2.9.10; `docs/task-intake.md`), 132 and 42 checks.
   - `node test/v297_test.mjs` and `python3 test/v297_e2e.py`: Cupel chat (2.9.7, everyone from 2.9.8, `docs/chat.md`), 57 and 19 checks.
   - `node test/v2911_test.mjs` and `python3 test/v2911_e2e.py`: the chat's replies, edits, likes and emoji, @tags, and Support, a private chat with Cupel's team for every person (2.9.11, `docs/chat.md`), 84 and 40 checks.
+  - `node test/v2913_test.mjs`: a task going back to the pool (claim ran out, released, cancelled, sent back) is no longer stopped by the difficulty gate, and one claim that cannot be expired no longer breaks the task pool and the boards (2.9.13); 17 checks.
   - `node test/v299_test.mjs` and `python3 test/v299_e2e.py`: DeepSeek's check of Task intake and the catalogue layout (2.9.9, `docs/task-intake.md`), 45 and 12 checks.
   - `node test/v2910_test.mjs` and `python3 test/v2910_e2e.py`: Task intake's $80 pay, the bonus for every 3 accepted tasks, the probe by GPT-6.3 Astra or Claude Opus 5.6 and the band of at most 4 passes in 8 (2.9.10, `docs/task-intake.md`), 77 and 23 checks.
   - `test/site_test.py`, `console_test.py`, `netlify_test.py`, `pay_test.py`: public site, console, headers and pay section.
