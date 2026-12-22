@@ -17,7 +17,17 @@ import { ZipError } from './tasks.mjs';
 export const MAX_INTAKE_BYTES = MAX_BUNDLE_BYTES;   // 4 MB, as for frontier bundles: keep large data out, or build it in the Dockerfile
 export const PROBE_PATH = 'authoring/evidence/difficulty_probe.json';
 export const LEGACY_PROBE_PATH = 'authoring/difficulty_probe.json';   // 2.9.6's place: still read, with a note to move it
-export const DEFAULT_RULE = { model: 'gpt-6.3-astra', effort: 'xhigh', trials: 8, max_passes: 3, budget_minutes: 240 };
+// 2.9.10: the probe may use any of the listed models, each at its own effort; at most 4 passes in 8
+export const DEFAULT_MODELS = [{ model: 'gpt-6.3-astra', effort: 'xhigh', label: 'GPT-6.3 Astra' }, { model: 'claude-opus-5-6', effort: 'xhigh', label: 'Claude Opus 5.6' }];
+export const DEFAULT_RULE = { model: 'gpt-6.3-astra', effort: 'xhigh', models: DEFAULT_MODELS, trials: 8, max_passes: 4, budget_minutes: 240 };
+// the rule's models as a list, whatever the rule gives (an older rule has only model and effort)
+export const ruleModels = (rule) => (Array.isArray(rule.models) && rule.models.length ? rule.models : [{ model: rule.model, effort: rule.effort, label: rule.model }]);
+// "GPT-6.3 Astra (gpt-6.3-astra) at xhigh effort or Claude Opus 5.6 (claude-opus-5-6) at xhigh effort"; one effort is said once
+export function modelsText(rule) {
+  const ms = ruleModels(rule); const one = ms.every((m) => m.effort === ms[0].effort);
+  const names = ms.map((m) => (m.label && m.label !== m.model ? m.label + ' (' + m.model + ')' : m.model) + (one ? '' : ' at ' + m.effort + ' effort'));
+  return (names.length > 1 ? names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1] : names[0]) + (one ? ' at ' + ms[0].effort + ' effort' : '');
+}
 export const INTAKE_REQUIRED = ['instruction.md', 'task.toml', 'README.md', 'environment/Dockerfile', 'tests/test.sh', 'tests/Dockerfile', 'solution/solve.sh', PROBE_PATH];
 export const CONTROLS = ['shortcut', 'near-copy', 'perturbed'];
 export const AGENT_TIMEOUT_SEC = 28800;
@@ -33,7 +43,12 @@ const TOLERANCE_RE = /\b(tolerances?|thresholds?|pass(ing)? limits?|within\s*±|
 export const LOG_RE = /\.(log|out|err)$/i;   // probe logs: read like text, scanned for keys like text
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/;
 const clip = (s, n) => (typeof s === 'string' || typeof s === 'number' ? String(s).trim().slice(0, n) : '');
-export const normModel = (m) => String(m == null ? '' : m).trim().toLowerCase().replace(/^openai\//, '');
+// a model's API id as the rule spells it: lower case, no provider prefix, and a dotted Claude version written with a hyphen
+// (claude-opus-5.6 and anthropic/claude-opus-5-6 are claude-opus-5-6)
+export const normModel = (m) => {
+  const x = String(m == null ? '' : m).trim().toLowerCase().replace(/^(openai|anthropic)\//, '');
+  return /^claude-/.test(x) ? x.replace(/(\d)\.(\d)/g, '$1-$2') : x;
+};
 const hours = (min) => (min % 60 === 0 ? min / 60 + ' hours' : min + ' minutes');
 
 // dotted paths of author keys in a parsed TOML document
@@ -66,8 +81,9 @@ export function checkProbe(text, rule = DEFAULT_RULE, has = () => true) {
   if (!j || typeof j !== 'object' || Array.isArray(j)) return { hard: [PROBE_PATH + ' must be one JSON object (see the template).'], flags, probe: null };
   if (j.example === true) return { hard: [PROBE_PATH + ' is still the template\'s example. Run the probe on your task and put your own results in it.'], flags, probe: null };
   const model = normModel(j.model); const effort = String(j.effort == null ? '' : j.effort).trim().toLowerCase(); const budget = Number(j.budget_minutes);
-  if (model !== rule.model) hard.push(`The probe must use ${rule.model}; ${PROBE_PATH} says "${clip(j.model, 60) || 'nothing'}".`);
-  if (effort !== rule.effort) hard.push(`The probe must run at ${rule.effort} effort; ${PROBE_PATH} says "${clip(j.effort, 20) || 'nothing'}".`);
+  const allowed = ruleModels(rule); const which = allowed.find((m) => m.model === model);
+  if (!which) hard.push(`The probe must use ${modelsText(rule)}; ${PROBE_PATH} says "${clip(j.model, 60) || 'nothing'}".`);
+  else if (effort !== which.effort) hard.push(`A probe by ${which.label || which.model} must run at ${which.effort} effort; ${PROBE_PATH} says "${clip(j.effort, 20) || 'nothing'}".`);
   if (!(budget >= rule.budget_minutes)) hard.push(`Each probe trial must get at least ${rule.budget_minutes} minutes (${hours(rule.budget_minutes)}); ${PROBE_PATH} gives ${Number.isFinite(budget) ? budget : 'no'} budget_minutes.`);
   const trials = Array.isArray(j.trials) ? j.trials : [];
   if (!trials.length) { hard.push(PROBE_PATH + ' lists no trials.'); return { hard, flags, probe: null }; }
@@ -88,9 +104,9 @@ export function checkProbe(text, rule = DEFAULT_RULE, has = () => true) {
   if (noOutcome) hard.push(`${noOutcome} trial(s) in ${PROBE_PATH} have no outcome: each trial's "outcome" is pass, fail, refused or error.`);
   const ran = n.pass + n.fail;
   if (ran < rule.trials) hard.push(`The probe needs at least ${rule.trials} trials that ran to a result (pass or fail); ${PROBE_PATH} has ${ran}.`);
-  if (n.pass > rule.max_passes) hard.push(`${rule.model} passed ${n.pass} of ${ran} trials. Cupel takes a task only when it passes at most ${rule.max_passes} of ${rule.trials}: make the task harder for a real reason, then probe it again.`);
+  if (n.pass > rule.max_passes) hard.push(`${(which && which.label) || model || 'The model'} passed ${n.pass} of ${ran} trials. Cupel takes a task only when it passes at most ${rule.max_passes} of ${rule.trials}: make the task harder for a real reason, then probe it again.`);
   if (longer.length) flags.push('Probe trial(s) ' + longer.slice(0, 10).join(', ') + ' ran longer than the budget the report gives.');
-  if (!logs) flags.push('The probe names no trial logs: add them under authoring/probe/ (or link them with log_url). Cupel reads them to verify the task.');
+  if (!logs) flags.push('The probe names no trial logs: add them under authoring/evidence/probe/ (or link them with log_url). Cupel reads them to verify the task.');
   if (missing.length) flags.push('Logs named in the probe are not in the zip: ' + missing.slice(0, 5).join(', ') + '.');
   if (n.refused + n.error) flags.push((n.refused + n.error) + ' probe trial(s) were refused or did not run; they do not count.');
   const probe = { model, effort, budget_minutes: Number.isFinite(budget) ? budget : null, trials: ran, passes: n.pass, fails: n.fail, refused: n.refused, errors: n.error,
@@ -120,7 +136,7 @@ export function intakeChecks(buf, rule = DEFAULT_RULE) {
   if (probePath === LEGACY_PROBE_PATH) flags.push(`Move the probe report to ${PROBE_PATH} (and its logs under authoring/evidence/probe/): only hint.md goes directly in authoring/.`);
   for (const f of INTAKE_REQUIRED) {
     if (byPath.has(f) || (f === PROBE_PATH && probePath === LEGACY_PROBE_PATH)) continue;
-    hard.push(f === PROBE_PATH ? `Missing ${PROBE_PATH}: the report of your difficulty probe (${rule.model} at ${rule.effort} effort, at least ${hours(rule.budget_minutes)} per trial, at least ${rule.trials} trials, at most ${rule.max_passes} passes).`
+    hard.push(f === PROBE_PATH ? `Missing ${PROBE_PATH}: the report of your difficulty probe (${modelsText(rule)}, at least ${hours(rule.budget_minutes)} per trial, at least ${rule.trials} trials, at most ${rule.max_passes} passes).`
       : f === 'README.md' ? 'Missing README.md: give it the sections ## Difficulty, ## Reference solution and ## Verification.'
       : f === 'tests/Dockerfile' ? 'Missing tests/Dockerfile: the verifier runs in its own image (pin pytest==8.4.1 and pytest-json-ctrf==0.3.5).' : 'Missing ' + f + '.');
   }

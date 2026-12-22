@@ -2625,7 +2625,15 @@ const TI_STATE = { submitted: ['New: waiting for review', 'wait'], in_review: ['
   returned: ['Returned: changes needed', 'act'], rejected: ['Rejected', 'off'], accepted: ['Accepted', 'ok'], withdrawn: ['Withdrawn', 'off'] };
 const tiStamp = (s) => { const x = TI_STATE[s] || [s, 'info']; return '<span class="stamp ' + x[1] + '">' + esc(x[0]) + '</span>'; };
 const tiHours = (m) => (Number(m) % 60 === 0 ? Number(m) / 60 + ' hours' : m + ' minutes');
-const tiRule = (r) => esc(r.model) + ' at ' + esc(r.effort) + ' effort, given at least ' + esc(tiHours(r.budget_minutes)) + ' per trial, passes the task in at most ' + esc(r.max_passes) + ' of ' + esc(r.trials) + ' trials';
+// 2.9.10: the probe may use any listed model ("GPT-6.3 Astra or Claude Opus 5.6 at xhigh effort"); the bonus in words
+const tiModelList = (r) => (Array.isArray(r.models) && r.models.length ? r.models : [{ model: r.model, effort: r.effort, label: r.model }]);
+function tiModels(r, withEffort = true) {
+  const ms = tiModelList(r); const one = ms.every((m) => m.effort === ms[0].effort);
+  const names = ms.map((m) => esc(m.label || m.model) + (one || !withEffort ? '' : ' at ' + esc(m.effort) + ' effort'));
+  return (names.length > 1 ? names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1] : names[0]) + (one && withEffort ? ' at ' + esc(ms[0].effort) + ' effort' : '');
+}
+const tiBonus = (r) => (r.bonus_cents > 0 && r.bonus_every > 0 ? money(r.bonus_cents) + ' bonus for every ' + esc(r.bonus_every) + ' accepted tasks' : '');
+const tiRule = (r) => tiModels(r) + ', given at least ' + esc(tiHours(r.budget_minutes)) + ' per trial, passes the task in at most ' + esc(r.max_passes) + ' of ' + esc(r.trials) + ' trials';
 const TI_DECL = [['original', 'This task is my own original work.'], ['unpublished', 'It has not been published or given to anyone else, and I will not publish or share it.'],
   ['no_confidential', 'It holds nothing confidential from an employer, client or another platform, and only synthetic or openly licensed data.'],
   ['no_author', 'It carries no author details: no names, emails or other details about me or anyone else in any file, and no author field in task.toml.'],
@@ -2635,7 +2643,10 @@ const TI_EFFORTS = ['high', 'xhigh', 'max'];
 const TI_OPEN = ['submitted', 'in_review', 'verified', 'too_easy'];
 // the offer at a glance, as four tiles
 function tiTiles(r) {
-  return '<div class="ti-tiles"><div><b>' + money(r.pay_cents || 0) + '</b><span>per accepted task</span></div><div><b class="code">' + esc(r.model) + '</b><span>at ' + esc(r.effort) + ' effort</span></div>' +
+  const ms = tiModelList(r); const one = ms.every((m) => m.effort === ms[0].effort);
+  return '<div class="ti-tiles"><div><b>' + money(r.pay_cents || 0) + '</b><span>per accepted task</span></div>' +
+    (r.bonus_cents > 0 && r.bonus_every > 0 ? '<div><b>+' + money(r.bonus_cents) + '</b><span>bonus for every ' + esc(r.bonus_every) + ' accepted</span></div>' : '') +
+    '<div><b' + (ms.length > 1 ? ' class="long"' : '') + '>' + tiModels(r, false) + '</b><span>' + (one ? 'at ' + esc(ms[0].effort) + ' effort, your choice' : 'each at its own effort') + '</span></div>' +
     '<div><b>' + esc(tiHours(r.budget_minutes)) + '</b><span>per probe trial, at least</span></div><div><b>' + esc(r.max_passes) + ' of ' + esc(r.trials) + '</b><span>passes at most</span></div></div>';
 }
 // 2.9.7: the domains Cupel takes for now
@@ -2645,7 +2656,7 @@ function tiChecklist(r) {
   const items = ['A research question in one of the domains Cupel takes for now: ' + (r.domains || []).join(', ') + ', with linked scientific decisions (not a routine fit).',
     'instruction.md names every output, its format and what it is scored on, and asks for /app/METHODS.md. It suggests no method and states no tolerance.',
     'Validated through the unmodified tests/test.sh: the oracle scores 1, the nop 0, and every control in solution/controls/ (shortcut, near-copy, perturbed) 0. The runs are in authoring/evidence/.',
-    'The difficulty probe: at least ' + r.trials + ' trials of ' + r.model + ' at ' + r.effort + ' effort, ' + tiHours(r.budget_minutes) + ' each, with at most ' + r.max_passes + ' passes, in authoring/evidence/difficulty_probe.json with one log per trial.',
+    'The difficulty probe: at least ' + r.trials + ' trials of one model, ' + tiModelList(r).map((m) => (m.label || m.model) + ' (' + m.model + ', ' + m.effort + ' effort)').join(' or ') + ', ' + tiHours(r.budget_minutes) + ' each, with at most ' + r.max_passes + ' passes, in authoring/evidence/difficulty_probe.json with one log per trial.',
     'task.toml: the task\'s own [metadata] filled in (research question, expert result, the three explanations, data source, tier, domain, field), the agent\'s 28800 s, a separate verifier with no network, standard CPU and memory.',
     'README.md with ## Difficulty, ## Reference solution and ## Verification; tests/ pins pytest==8.4.1 and pytest-json-ctrf==0.3.5.',
     'No names, emails or other author details in any file, and no author field in task.toml.',
@@ -2730,7 +2741,7 @@ function tiTrack(t) {
       s === 'returned' ? ['warn', 'Returned', 'Changes needed'] : s === 'too_easy' ? ['warn', 'Too easy', 'In Cupel\'s probe'] : ['todo', 'Decision', 'Accept or reject']);
     st.push(s === 'rejected' ? ['skip', 'Paid', 'Not paid'] : s !== 'accepted' ? ['todo', 'Paid', pay + ' if accepted'] :
       pd.status === 'cancelled' ? ['bad', 'Paid', 'Earning cancelled'] : pd.payout_status === 'paid' ? ['done', 'Paid', pay + ', ' + fmtDate(pd.paid_at)] :
-      pd.payout_status === 'requested' ? ['now', 'Paid', 'Payout requested'] : ['now', 'Paid', pay + ' in your earnings']);
+      pd.payout_status === 'requested' ? ['now', 'Paid', 'Payout requested'] : ['now', 'Paid', pay + (pd.bonus_cents ? ' + ' + money(pd.bonus_cents) + ' bonus' : '') + ' in your earnings']);
   }
   const cur = st.reduce((acc, x, i) => (['now', 'warn', 'bad'].includes(x[0]) ? i : acc), -1);
   return '<ol class="ti-track" aria-label="Status of ' + esc(t.code) + '">' + st.map(([k, l, d], i) => '<li class="' + k + '"' + (i === cur ? ' aria-current="step"' : '') + '><b>' + esc(l) + '</b>' +
@@ -2756,6 +2767,14 @@ function tiAiBox(t, admin) {
   return '<details class="ti-ai"' + (a.verdict !== 'ready' || admin ? ' open' : '') + '><summary><b>DeepSeek\'s check</b> ' + verdict + ' <span class="muted">' + esc(a.model || '') + (a.at ? ', ' + fmtDate(a.at) : '') +
     (admin && a.cost_cents ? ', ' + money(a.cost_cents) : '') + '</span></summary>' +
     (a.feedback ? '<p class="ti-ai-fb">' + esc(a.feedback) + '</p>' : '') + ((a.issues || []).length ? '<ul>' + a.issues.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + grid + notes + acts + '</details>';
+}
+// 2.9.10: how far a contributor is from the next bonus
+function tiBonusLine(b) {
+  if (!b || !(b.cents > 0) || !(b.every > 0)) return '';
+  const done = b.every - b.to_next; const dots = Array.from({ length: b.every }, (_, i) => '<i class="' + (i < done ? 'on' : '') + '"></i>').join('');
+  return '<p class="ti-bonus"><span class="ti-dots" aria-hidden="true">' + dots + '</span> ' + (done === 0 && b.accepted > 0 ? 'Bonus earned. ' : '') +
+    esc(b.to_next) + ' more accepted task' + (b.to_next === 1 ? '' : 's') + ' to your next ' + money(b.cents) + ' bonus' +
+    (b.earned_cents > 0 ? '. Bonuses so far: ' + money(b.earned_cents) : '') + '.</p>';
 }
 // 2.9.8: the status bar over a contributor's submitted tasks: how many wait, are in review, need changes, were accepted or rejected, and what they earned
 function tiStatusBar(tasks, earned) {
@@ -2848,12 +2867,12 @@ VIEWS.intake = async () => {
     ([...TI_OPEN, 'returned'].includes(t.status) ? '<button class="linkish" data-act="tiWithdraw" data-id="' + esc(t.id) + '" data-confirm="Withdraw ' + esc(t.code) + '? Cupel stops looking at it and does not pay for it.">Withdraw</button>' : '') + '</div>' +
     (['returned', 'too_easy'].includes(t.status) ? '<div id="tiv-' + esc(t.id) + '" hidden>' + tiUploadForm(rule, t.id, t.domain) + '</div>' : '') + '</div>').join('');
   main('<div class="wrap"><div class="ti-hero"><p class="ti-kicker">Task intake</p><h1>Submit a task frontier agents cannot solve</h1>' +
-    '<p class="lede">Cupel buys finished, verifiable agent tasks built from real professional work. Show that ' + esc(rule.model) + ' fails your task, submit the task only, and Cupel pays <b>' + money(rule.pay_cents || 0) +
-    '</b> for every task it verifies and accepts, as an earning you request like any Cupel pay.</p>' +
+    '<p class="lede">Cupel buys finished, verifiable agent tasks built from real professional work. Show that ' + tiModels(rule, false) + ' fails your task, submit the task only, and Cupel pays <b>' + money(rule.pay_cents || 0) +
+    '</b> for every task it verifies and accepts' + (tiBonus(rule) ? ', plus a <b>' + tiBonus(rule) + '</b>' : '') + ', as earnings you request like any Cupel pay.</p>' +
     '<div class="actions"><a class="btn seal" href="/intake" target="_blank" rel="noopener">Read the guide</a><a class="btn" href="/intake-sample-task.zip">Download the sample task</a><a class="btn" href="/intake-bundle-template.zip">Download the template</a></div></div>' +
     tiTiles(rule) + tiDomains(rule) +
     (rule.on === false ? '<div class="notice">Task intake is closed for now. Tasks you already submitted keep their place.</div>' : '') +
-    (tasks.length ? '<h2>Your submitted tasks</h2>' + tiStatusBar(tasks, x.earned_cents) + taskHtml : '') +
+    (tasks.length ? '<h2>Your submitted tasks</h2>' + tiStatusBar(tasks, x.earned_cents) + tiBonusLine(x.bonus) + taskHtml : '') +
     (rule.on === false ? '' : '<h2>' + (tasks.length ? 'Submit another task' : 'Submit a task') + '</h2><div class="two">' + tiUploadForm(rule, null) + tiChecklist(rule) + '</div>') + '</div>');
   tiPollWhilePending(tasks, location.hash || '#intake');
 };
@@ -2871,7 +2890,8 @@ ADMIN.intake = async () => {
     'You can also record Cupel\'s own probe trials: more than ' + esc(r.max_passes) + ' passes mark a task too easy. Download an accepted task to add the metadata and submit it.</p></div><div class="actions"><a class="btn sm" href="/intake" target="_blank" rel="noopener">The contributors\' guide</a></div></div>' +
     '<div class="ti-stats">' + stat('all', 'All') + stat('submitted', 'New') + stat('in_review', 'In review') + stat('verified', 'Verified') + stat('too_easy', 'Too easy') +
     stat('returned', 'Returned') + stat('accepted', 'Accepted') + stat('rejected', 'Rejected') + '</div>' +
-    '<p class="muted">Paid this month: ' + money(x.paid_month_cents || 0) + '; in all: ' + money(x.paid_total_cents || 0) + '.</p>' +
+    '<p class="muted">Paid this month: ' + money(x.paid_month_cents || 0) + '; in all: ' + money(x.paid_total_cents || 0) + (x.bonus_total_cents ? ', of which bonuses ' + money(x.bonus_total_cents) : '') + '.' +
+    (tiBonus(r) ? ' Bonus: ' + tiBonus(r) + '.' : '') + '</p>' +
     '<p class="ti-ai-line">' + (!(x.ai && x.ai.configured) ? '<span class="stamp wait">DeepSeek not connected</span> Set DEEPSEEK_API_KEY to review submissions automatically.'
       : x.ai.on ? '<span class="stamp ok">DeepSeek checks every submission</span> ' + esc(x.ai.model || '') + '. This month ' + money(x.ai.spent_month_cents || 0) + ' of a ' + money(x.ai.cap_cents || 0) + ' cap' +
         (x.ai.waiting ? '; ' + esc(x.ai.waiting) + ' waiting for the check' : '') + '. It reads what the agent sees only; tests/, solution/ and authoring/ never leave Cupel.'
@@ -2879,14 +2899,16 @@ ADMIN.intake = async () => {
   const settings = '<details class="slip"><summary><b>Settings</b> <span class="muted">(the probe rule and the pay)</span></summary><form data-form="tiSettings"><div class="grid">' +
     '<label class="fld">Intake<select name="on"><option value="1"' + (r.on ? ' selected' : '') + '>Open</option><option value="0"' + (r.on ? '' : ' selected') + '>Closed</option></select></label>' +
     '<label class="fld">Pay per accepted task (USD)<input type="number" name="pay" min="0" step="0.01" value="' + esc(((r.pay_cents || 0) / 100).toFixed(2)) + '"></label>' +
-    '<label class="fld">Probe model<input type="text" name="model" value="' + esc(r.model) + '"></label>' +
-    '<label class="fld">Effort<select name="effort">' + effortSel(r.effort) + '</select></label>' +
+    '<label class="fld">Bonus (USD)<input type="number" name="bonus" min="0" step="0.01" value="' + esc(((r.bonus_cents || 0) / 100).toFixed(2)) + '"></label>' +
+    '<label class="fld">Accepted tasks per bonus (0: no bonus)<input type="number" name="bonus_every" min="0" max="50" value="' + esc(r.bonus_every || 0) + '"></label>' +
     '<label class="fld">Trials in a probe<input type="number" name="trials" min="1" max="20" value="' + esc(r.trials) + '"></label>' +
     '<label class="fld">Most passes allowed<input type="number" name="max_passes" min="0" max="19" value="' + esc(r.max_passes) + '"></label>' +
     '<label class="fld">Minutes per trial, at least<input type="number" name="budget" min="10" max="1440" value="' + esc(r.budget_minutes) + '"></label>' +
     '<label class="fld">Tasks waiting per contributor<input type="number" name="waiting" min="1" max="20" value="' + esc(r.waiting_max) + '"></label>' +
     '<label class="fld">DeepSeek checks each submission<select name="ai_on"><option value="1"' + (x.ai && x.ai.on ? ' selected' : '') + '>On</option><option value="0"' + (x.ai && x.ai.on ? '' : ' selected') + '>Off</option></select></label>' +
     '<label class="fld">Monthly cap of the checks (USD)<input type="number" name="ai_cap" min="0" step="1" value="' + esc(((x.ai && x.ai.cap_cents) || 0) / 100) + '"></label></div>' +
+    '<label class="fld">Probe models, one per line: API id, effort, name<textarea name="models" rows="3">' + esc(tiModelList(r).map((m) => m.model + ', ' + m.effort + ', ' + (m.label || m.model)).join('\n')) +
+    '</textarea><small>A probe may use any one of these, at its effort; Cupel\'s own trials count when they use the model of the task\'s probe.</small></label>' +
     '<label class="fld">Domains Cupel takes, one per line<textarea name="domains" rows="4">' + esc((r.domains || []).join('\n')) + '</textarea><small>Contributors pick one of these when they submit a task; anything else is refused.</small></label>' +
     '<p class="muted">A new pay applies to tasks submitted after the change; a task already submitted is paid what was offered when it was submitted.</p>' +
     '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">Save</button></div></form></details>';
@@ -2908,7 +2930,7 @@ ADMIN.intake = async () => {
     ((t.checks || []).length ? '<p class="muted">Check notes: ' + t.checks.map(esc).join(' ') + '</p>' : '') +
     '<p class="muted">Declared AI use: ' + (t.declarations && t.declarations.ai_used ? 'yes, ' + esc(t.declarations.ai_tools || '') : 'no') + '.</p>' + tiTrials(t.trials, true) +
     (TI_OPEN.includes(t.status) ? '<details><summary>Record Cupel\'s own probe trials on version ' + esc(t.version) + '</summary><form class="inline-form" data-form="tiTrials" data-id="' + esc(t.id) + '"><div class="grid">' +
-      '<label class="fld">Model<input type="text" name="model" value="' + esc(r.model) + '" required></label><label class="fld">Effort<select name="effort">' + effortSel(r.effort) + '</select></label>' +
+      '<label class="fld">Model<input type="text" name="model" value="' + esc((t.probe && t.probe.model) || r.model) + '" required></label><label class="fld">Effort<select name="effort">' + effortSel((t.probe && t.probe.effort) || r.effort) + '</select></label>' +
       '<label class="fld">Minutes per trial<input type="number" name="budget" min="1" max="1440" value="' + esc(r.budget_minutes) + '" required></label><label class="fld">Agent<input type="text" name="agent" placeholder="for example terminus-2"></label>' +
       '<label class="fld">Passed<input type="number" name="pass" min="0" max="50" value="0"></label><label class="fld">Failed<input type="number" name="fail" min="0" max="50" value="0"></label>' +
       '<label class="fld">Refused<input type="number" name="refused" min="0" max="50" value="0"></label><label class="fld">Errors (did not run)<input type="number" name="error" min="0" max="50" value="0"></label>' +
@@ -2927,7 +2949,9 @@ ACTS.tiFilter = async (d) => {
   const none = document.getElementById('tiNone'); if (none) none.hidden = shownCount > 0;
 };
 FORMS.tiSettings = async (f, v) => {
-  await api('PATCH', '/admin/intake/settings', { on: v.on === '1', pay_cents: Math.round(Number(v.pay || 0) * 100), model: v.model.trim(), effort: v.effort, trials: Number(v.trials), max_passes: Number(v.max_passes),
+  const models = String(v.models || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [model, effort, ...name] = l.split(',').map((x) => x.trim()); return { model, effort, label: name.join(', ') }; });
+  await api('PATCH', '/admin/intake/settings', { on: v.on === '1', pay_cents: Math.round(Number(v.pay || 0) * 100), models, bonus_cents: Math.round(Number(v.bonus || 0) * 100), bonus_every: Number(v.bonus_every || 0),
+    trials: Number(v.trials), max_passes: Number(v.max_passes),
     budget_minutes: Number(v.budget), waiting_max: Number(v.waiting), domains: String(v.domains || '').split('\n').map((x) => x.trim()).filter(Boolean),
     ai_on: v.ai_on === '1', ai_cap_cents: Math.round(Number(v.ai_cap || 0) * 100) });
   await after('Settings saved.');
@@ -2941,7 +2965,10 @@ FORMS.tiDecideNote = async (f, v, intent) => { await api('POST', '/admin/intake/
 ACTS.tiReview = async (d) => { const r = await api('POST', '/admin/intake/' + d.id + '/review'); await after(r.code + ' is in review.'); };
 ACTS.tiAiRerun = async (d) => { const r = await api('POST', '/admin/intake/' + d.id + '/ai-rerun'); kickIntakeQueue(); await after(r.code + ' goes back to DeepSeek\'s check.'); };
 ACTS.tiReopen = async (d) => { const r = await api('POST', '/admin/intake/' + d.id + '/reopen'); await after(r.code + ' is in your review.'); };
-ACTS.tiAccept = async (d) => { const r = await api('POST', '/admin/intake/' + d.id + '/decide', { decision: 'accept' }); await after(r.code + ' accepted: ' + money(r.pay_cents || 0) + ' added to the contributor\'s earnings.'); };
+ACTS.tiAccept = async (d) => {
+  const r = await api('POST', '/admin/intake/' + d.id + '/decide', { decision: 'accept' }); const bonus = r.paid && r.paid.bonus_cents;
+  await after(r.code + ' accepted: ' + money(r.pay_cents || 0) + (bonus ? ' and a ' + money(bonus) + ' bonus' : '') + ' added to the contributor\'s earnings.');
+};
 ACTS.tiTrialRemove = async (d) => { await api('POST', '/admin/intake/trials/' + d.id + '/remove'); await after('Trial removed.'); };
 
 // ---------- 2.9.7: Cupel chat: one group chat for Cupel's team and its experts and contributors (not business clients). The view polls for

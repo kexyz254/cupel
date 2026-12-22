@@ -13,7 +13,7 @@ import { CHECK_EXAMPLES } from './check-examples.mjs';
 import { DOMAINS as FRONTIER_DOMAINS, costCents } from './frontier.mjs';
 import { keyHits, outcomeOf as attemptOutcome } from './difficulty.mjs';
 import { bundleChecks, MAX_BUNDLE_BYTES } from './bundle.mjs';
-import { intakeChecks, intakeFile, MAX_INTAKE_BYTES, DEFAULT_RULE as INTAKE_RULE } from './intake.mjs';
+import { intakeChecks, intakeFile, normModel, MAX_INTAKE_BYTES, DEFAULT_RULE as INTAKE_RULE } from './intake.mjs';
 
 // jsonb parameters are always sent as JSON text: node-postgres would turn a JS array into a Postgres array literal
 const J = (x) => JSON.stringify(x);
@@ -606,11 +606,25 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     const b = ctx.body; const p = {};
     if (b.on !== undefined) p.on = v.bool(b.on, 'on');
     if (b.pay_cents !== undefined) p.pay_cents = v.int(b.pay_cents, 'the pay per accepted task', 0, 1000000);
-    if (b.model !== undefined) {
-      const m = v.str(b.model, 'the probe model', 3, 67).toLowerCase().replace(/^openai\//, '');
-      if (!/^[a-z0-9][a-z0-9.-]{2,59}$/.test(m)) throw bad('name the model as its API id, for example gpt-6.3-astra'); p.model = m;
+    // 2.9.10: the probe models, each with its effort and the name contributors see
+    const oneModel = (x) => {
+      const m = normModel(v.str(x.model, 'a probe model', 3, 67));
+      if (!/^[a-z0-9][a-z0-9.-]{2,59}$/.test(m)) throw bad('name each probe model by its API id, for example gpt-6.3-astra');
+      return { model: m, effort: v.oneOf(x.effort, 'the effort of ' + m, ['high', 'xhigh', 'max']), label: x.label === undefined || x.label === '' ? m : v.str(x.label, 'the name of ' + m, 1, 40) };
+    };
+    if (b.models !== undefined) {
+      if (!Array.isArray(b.models) || !b.models.length || b.models.length > 6 || b.models.some((x) => !x || typeof x !== 'object')) throw bad('list 1 to 6 probe models');
+      p.models = b.models.map(oneModel);
+      if (new Set(p.models.map((m) => m.model)).size !== p.models.length) throw bad('list each probe model once');
+    } else {   // the 2.9.6 fields: they change the first probe model and keep the others
+      if (b.model !== undefined) {
+        p.model = normModel(v.str(b.model, 'the probe model', 3, 67));
+        if (!/^[a-z0-9][a-z0-9.-]{2,59}$/.test(p.model)) throw bad('name the model as its API id, for example gpt-6.3-astra');
+      }
+      if (b.effort !== undefined) p.effort = v.oneOf(b.effort, 'the effort', ['high', 'xhigh', 'max']);
     }
-    if (b.effort !== undefined) p.effort = v.oneOf(b.effort, 'the effort', ['high', 'xhigh', 'max']);
+    if (b.bonus_cents !== undefined) p.bonus_cents = v.int(b.bonus_cents, 'the bonus', 0, 100000);
+    if (b.bonus_every !== undefined) p.bonus_every = v.int(b.bonus_every, 'the accepted tasks per bonus', 0, 50);
     if (b.trials !== undefined) p.trials = v.int(b.trials, 'the trials in a probe', 1, 20);
     if (b.max_passes !== undefined) p.max_passes = v.int(b.max_passes, 'the most passes allowed', 0, 19);
     if (b.budget_minutes !== undefined) p.budget_minutes = v.int(b.budget_minutes, 'the minutes per trial', 10, 1440);
@@ -627,8 +641,8 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
   });
   route('POST', '/admin/intake/:id/trials', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'task'); const b = ctx.body;
-    const model = v.str(b.model, 'the model', 3, 67).toLowerCase().replace(/^openai\//, '');
-    if (!/^[a-z0-9][a-z0-9.-]{2,59}$/.test(model)) throw bad('name the model as its API id, for example gpt-6.3-astra');
+    const model = normModel(v.str(b.model, 'the model', 3, 67));
+    if (!/^[a-z0-9][a-z0-9.-]{2,59}$/.test(model)) throw bad('name the model as its API id, for example gpt-6.3-astra or claude-opus-5-6');
     const n = (k) => v.int(b[k] === undefined || b[k] === '' ? 0 : b[k], 'the number of ' + k + ' trials', 0, 50);
     const p = { model, effort: v.oneOf(b.effort, 'the effort', ['high', 'xhigh', 'max']), budget_minutes: v.int(b.budget_minutes, 'the minutes per trial', 1, 1440),
       agent: v.optStr(b.agent, 'the agent', 80) || '', pass: n('pass'), fail: n('fail'), refused: n('refused'), error: n('error'),

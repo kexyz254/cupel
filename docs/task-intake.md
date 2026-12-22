@@ -1,7 +1,7 @@
-# Task intake (Cupel 2.9.6; domains 2.9.7; status bars 2.9.8; catalogue layout and DeepSeek's check 2.9.9): how it works
+# Task intake (Cupel 2.9.6; domains 2.9.7; status bars 2.9.8; catalogue layout and DeepSeek's check 2.9.9; pay, bonus and probe models 2.9.10): how it works
 
 A panel of its own, apart from Frontier tasks. Cupel's contributors send finished agent tasks; Cupel reviews each one, accepts or rejects
-it, and pays a flat fee for an accepted task ($75 by default). Cupel owns an accepted task, adds the metadata and submits it under its
+it, and pays a flat fee for an accepted task ($80 by default), with a bonus for every few accepted tasks ($20 for every 3 by default). Cupel owns an accepted task, adds the metadata and submits it under its
 own name.
 
 ## The guide
@@ -28,9 +28,22 @@ The template is served at `/intake-bundle-template.zip` (built by `build.py` fro
     { "model": "gpt-6.3-astra", "effort": "xhigh", "budget_minutes": 240, "harness": "harbor, terminus-2", "run_date": "2026-12-19",
       "trials": [ { "outcome": "fail", "minutes": 240, "log": "authoring/probe/trial-1.log" }, ... ] }
 
-The rule in force (Admin -> Task intake -> Settings; by default gpt-6.3-astra at xhigh effort, at least 240 minutes per trial, at least
-8 trials that ran to a result, at most 3 passes) is checked on upload (`server/intake.mjs`) and again in the database
+The rule in force (Admin -> Task intake -> Settings; by default gpt-6.3-astra or claude-opus-5-6, each at xhigh effort, at least 240 minutes
+per trial, at least 8 trials that ran to a result, at most 4 passes) is checked on upload (`server/intake.mjs`) and again in the database
 (`app.intake_probe_ok`). Refusals and errors do not count as trials. A task outside the rule is refused before anything is stored.
+
+The probe models are a list (`task_settings.intake_models`, 1 to 6 entries of `{model, effort, label}`; Settings shows one per line as
+`API id, effort, name`). A probe uses one of them at that model's effort; spellings such as `claude-opus-5.6` or `anthropic/claude-opus-5-6`
+are read as `claude-opus-5-6`. Cupel's own trials count toward a task's verdict when they use the model of the task's probe, at that
+model's effort (the trial form starts from it). `intake_model` and `intake_effort` stay as the first entry, for anything that still reads them.
+
+## Pay and the bonus (2.9.10)
+Each accepted task pays the offer made when it was sent (`declarations.pay_cents`; $80 from 2.9.10, $75 before). When a contributor's
+accepted tasks reach a multiple of `intake_bonus_every` (3), a trigger on `task_earnings` adds a bonus earning of `intake_bonus_cents`
+($20) beside that task's fee (`task_earnings.intake_bonus_task_id`, once per task; logged as `intake.bonus`). Every accepted task counts,
+including those accepted before 2.9.10. The count is of accepted tasks and only grows, so an earning cancelled by hand later does not
+reopen its set. Setting the bonus or the count to 0 turns it off. The contributor's
+tab shows how many accepted tasks are left to the next bonus, and the Paid step shows the bonus that came with a task.
 
 ## Where a task is (2.9.8)
 Each submitted task has a status bar: **Submitted** (with the date), **In review** (waiting for Cupel, being reviewed, or verified by
@@ -77,7 +90,7 @@ and paying stay Cupel's decision. The status bar shows the check as its second s
 
 ## What Cupel sees
 Admin -> Task intake lists each task with the contributor (for payment only; never in the task), the instructions, and the evidence:
-every Astra attempt of the probe with its result, time and log (an excerpt of the start and the end, and the whole log on demand).
+every attempt of the probe (by whichever listed model ran it) with its result, time and log (an excerpt of the start and the end, and the whole log on demand).
 Buttons: **Mark in review** (the contributor sees In review), **Accept and pay** (the fee becomes the contributor's earning at once,
 paid through the normal payout requests), **Reject** or **Return for changes** with a reason. Cupel can also record its own probe
 trials: more passes than the rule allows mark the task too easy (it cannot be accepted); enough failures mark it verified.

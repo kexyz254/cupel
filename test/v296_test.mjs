@@ -56,14 +56,14 @@ const big = intakeFile(zipOf([...taskFiles(), { path: 'authoring/evidence/probe/
 check('...and a very long one as its start and its end', big.cut === true && big.text.startsWith('HEAD') && big.text.endsWith('TAIL') && /characters not shown/.test(big.text), big && big.text.length);
 r = intakeChecks(withLog(5, 'export OPENAI_API_KEY=sk-' + 'A'.repeat(40)));
 check('a key left in a probe log is refused (logs are scanned like text)', !r.ok && r.hard.some((h) => /API key or token: authoring\/evidence\/probe\/trial-5\.log/.test(h)), r.hard);
+r = intakeChecks(task({ probe: probeOf(['pass', 'pass', 'pass', 'pass', 'pass', 'fail', 'fail', 'fail']) }));
+check('2.9.10: five passes in eight is refused as too easy, saying how many passed', !r.ok && r.hard.some((h) => /GPT-6\.3 Astra passed 5 of 8 trials/.test(h) && /at most 4 of 8/.test(h)), r.hard);
 r = intakeChecks(task({ probe: probeOf(['pass', 'pass', 'pass', 'pass', 'fail', 'fail', 'fail', 'fail']) }));
-check('four passes in eight is refused as too easy, saying how many passed', !r.ok && r.hard.some((h) => /passed 4 of 8 trials/.test(h) && /at most 3 of 8/.test(h)), r.hard);
-r = intakeChecks(task({ probe: probeOf(['pass', 'pass', 'pass', 'fail', 'fail', 'fail', 'fail', 'fail']) }));
-check('three passes in eight is inside the band', r.ok, r.hard);
+check('2.9.10: four passes in eight is inside the band', r.ok, r.hard);
 r = intakeChecks(task({ probe: probeOf(ONE_PASS, { model: 'openai/gpt-6.3-astra' }) }));
 check('the model may carry its provider prefix (openai/gpt-6.3-astra)', r.ok && r.probe.model === 'gpt-6.3-astra', r.hard);
 r = intakeChecks(task({ probe: probeOf(ONE_PASS, { model: 'gpt-6.2-astra' }) }));
-check('a probe by another model is refused', !r.ok && r.hard.some((h) => /must use gpt-6\.3-astra/.test(h)), r.hard);
+check('a probe by another model is refused, and the message names both models', !r.ok && r.hard.some((h) => /must use GPT-6\.3 Astra \(gpt-6\.3-astra\) or Claude Opus 5\.6 \(claude-opus-5-6\) at xhigh effort/.test(h)), r.hard);
 r = intakeChecks(task({ probe: probeOf(ONE_PASS, { effort: 'high' }) }));
 check('a probe below xhigh effort is refused', !r.ok && r.hard.some((h) => /xhigh effort/.test(h)), r.hard);
 r = intakeChecks(task({ probe: probeOf(ONE_PASS, { budget_minutes: 120 }) }));
@@ -75,7 +75,7 @@ check('...and with eight results plus a refusal it passes, noting the refusal', 
 r = intakeChecks(task({ probe: '{"model": "gpt-6.3-astra",' }));
 check('an unreadable probe is refused', !r.ok && r.hard.some((h) => /not valid JSON/.test(h)), r.hard);
 r = intakeChecks(task({ drop: [PROBE_PATH] }));
-check('a task without a probe is refused, and the message states the rule', !r.ok && r.hard.some((h) => /Missing authoring\/evidence\/difficulty_probe\.json/.test(h) && /gpt-6\.3-astra at xhigh/.test(h) && /at most 3 passes/.test(h)), r.hard);
+check('a task without a probe is refused, and the message states the rule', !r.ok && r.hard.some((h) => /Missing authoring\/evidence\/difficulty_probe\.json/.test(h) && /\(gpt-6\.3-astra\) or Claude Opus 5\.6 \(claude-opus-5-6\) at xhigh/.test(h) && /at most 4 passes/.test(h)), r.hard);
 r = intakeChecks(task({ toml: TOML.replace('[task]\n', '[task]\nauthors = [{ name = "Jane Doe", email = "jane@example.com" }]\n') }));
 check('author details in task.toml are refused', !r.ok && r.hard.some((h) => /author details \(task\.authors\)/.test(h)), r.hard);
 r = intakeChecks(task({ toml: TOML.replace('[metadata]\n', '[metadata]\nrelevant_experience = "Ten years of lens modelling"\nauthor_name = "Jane Doe"\n') }));
@@ -154,8 +154,9 @@ const DECL = { original: true, unpublished: true, no_confidential: true, no_auth
 const send = (user, zip, extra = {}) => call(user, 'POST', '/intake/tasks', { data_b64: zip.toString('base64'), declarations: DECL, domain: 'Astronomy', ...extra });
 
 r = await call(null, 'GET', '/intake/rule');
-check('the rule is public: $75, gpt-6.3-astra at xhigh, 8 trials, at most 3 passes, 240 minutes', ok(r) && r.body.pay_cents === 7500 && r.body.model === 'gpt-6.3-astra' && r.body.effort === 'xhigh' &&
-  r.body.trials === 8 && r.body.max_passes === 3 && r.body.budget_minutes === 240 && r.body.on === true, r.body);
+check('2.9.10: the rule is public: $80, GPT-6.3 Astra or Claude Opus 5.6 at xhigh, 8 trials, at most 4 passes, 240 minutes, a $20 bonus every 3', ok(r) && r.body.pay_cents === 8000 &&
+  r.body.model === 'gpt-6.3-astra' && r.body.effort === 'xhigh' && JSON.stringify(r.body.models.map((m) => m.model + '@' + m.effort)) === '["gpt-6.3-astra@xhigh","claude-opus-5-6@xhigh"]' &&
+  r.body.trials === 8 && r.body.max_passes === 4 && r.body.budget_minutes === 240 && r.body.on === true && r.body.bonus_cents === 2000 && r.body.bonus_every === 3, r.body);
 check('2.9.7: the domains Cupel takes for now are part of the rule', JSON.stringify(r.body.domains) === JSON.stringify(['Scientific computing', 'Astronomy', 'Astrophysics', 'Physics']), r.body.domains);
 r = await send(c1, TPL);
 check('the template as it ships is refused with the check\'s list', r.status === 400 && /needs fixing/.test(r.body.error) && r.body.checks.hard.length === 1, r.body);
@@ -175,7 +176,7 @@ r = await send(c1, zip1, { domain: 'astronomy' });
 const t1 = r.body;
 check('2.9.7: the domain is matched without regard to case and kept as Cupel names it', ok(r) && t1.domain === 'Astronomy', t1.domain);
 check('a good task is taken: TI-0001, waiting for Cupel, with its probe and no notes', ok(r) && t1.code === 'TI-0001' && t1.status === 'submitted' && t1.probe.passes === 1 && t1.probe.trials === 8 &&
-  t1.flags.length === 0 && t1.offer_cents === 7500 && t1.bundle.sha256 === createHash('sha256').update(zip1).digest('hex'), r.body);
+  t1.flags.length === 0 && t1.offer_cents === 8000 && t1.bundle.sha256 === createHash('sha256').update(zip1).digest('hex'), r.body);
 check('the original file name is not kept anywhere', !JSON.stringify(t1).includes('.zip') && sql("select count(*) from information_schema.columns where table_schema = 'app' and table_name = 'intake_bundles' and column_name = 'file_name'") === '0');
 r = await send(c2, zip1);
 check('the exact same zip cannot be sent twice, by anyone', r.status === 400 && /sent before/.test(r.body.error), r.body);
@@ -211,21 +212,23 @@ check('only a new task can be marked in review', r.status === 400, r.body);
 const PROBE = { model: 'gpt-6.3-astra', effort: 'xhigh', budget_minutes: 240, agent: 'terminus-2' };
 r = await call(c1, 'POST', '/admin/intake/' + t1.id + '/trials', { ...PROBE, fail: 5 });
 check('a contributor cannot record trials', r.status === 403, r.body);
-r = await call(admin, 'POST', '/admin/intake/' + t1.id + '/trials', { ...PROBE, fail: 4, cost_cents: 4000, minutes: 240, evidence_url: 'https://example.org/run/1' });
-check('four failures are not yet decisive: still in review, and the verdict says five are needed', ok(r) && r.body.status === 'in_review' && r.body.verdict.fails === 4 && r.body.verdict.fails_needed === 5 && r.body.verdict.result === 'open', r.body.verdict);
+r = await call(admin, 'POST', '/admin/intake/' + t1.id + '/trials', { ...PROBE, fail: 3, cost_cents: 4000, minutes: 240, evidence_url: 'https://example.org/run/1' });
+check('three failures are not yet decisive: still in review, and the verdict says four are needed', ok(r) && r.body.status === 'in_review' && r.body.verdict.fails === 3 && r.body.verdict.fails_needed === 4 && r.body.verdict.result === 'open', r.body.verdict);
 r = await call(admin, 'POST', '/admin/intake/' + t1.id + '/trials', { model: 'claude-fable-5-2', effort: 'xhigh', budget_minutes: 240, fail: 3 });
-check('trials by another model do not count', ok(r) && r.body.status === 'in_review' && r.body.verdict.fails === 4, r.body.verdict);
+check('trials by another model do not count', ok(r) && r.body.status === 'in_review' && r.body.verdict.fails === 3, r.body.verdict);
+r = await call(admin, 'POST', '/admin/intake/' + t1.id + '/trials', { model: 'claude-opus-5-6', effort: 'xhigh', budget_minutes: 240, fail: 3 });
+check('2.9.10: trials by the other listed model do not count for a task probed with GPT-6.3 Astra', ok(r) && r.body.status === 'in_review' && r.body.verdict.fails === 3 && r.body.verdict.model === 'gpt-6.3-astra', r.body.verdict);
 r = await call(admin, 'POST', '/admin/intake/' + t1.id + '/trials', { ...PROBE, budget_minutes: 120, fail: 2 });
-check('trials with a shorter budget than the rule do not count', ok(r) && r.body.status === 'in_review' && r.body.verdict.fails === 4, r.body.verdict);
+check('trials with a shorter budget than the rule do not count', ok(r) && r.body.status === 'in_review' && r.body.verdict.fails === 3, r.body.verdict);
 r = await call(admin, 'POST', '/admin/intake/' + t1.id + '/trials', { ...PROBE, effort: 'high', fail: 2 });
 check('trials at a lower effort do not count', ok(r) && r.body.status === 'in_review', r.body.verdict);
 r = await call(admin, 'POST', '/admin/intake/' + t1.id + '/trials', { ...PROBE, fail: 1 });
-check('a fifth failure verifies the task: whatever the other three trials do, at most 3 of 8 can pass', ok(r) && r.body.status === 'verified' && r.body.verdict.result === 'in_band', r.body);
-r = await call(admin, 'POST', '/admin/intake/' + t1.id + '/trials', { ...PROBE, pass: 3 });
-check('three passes keep it in the band', ok(r) && r.body.status === 'verified', r.body.verdict);
+check('2.9.10: a fourth failure verifies the task: whatever the other four trials do, at most 4 of 8 can pass', ok(r) && r.body.status === 'verified' && r.body.verdict.result === 'in_band', r.body);
+r = await call(admin, 'POST', '/admin/intake/' + t1.id + '/trials', { ...PROBE, pass: 4 });
+check('2.9.10: four passes keep it in the band', ok(r) && r.body.status === 'verified', r.body.verdict);
 r = await call(admin, 'POST', '/admin/intake/' + t1.id + '/trials', { model: 'openai/gpt-6.3-astra', effort: 'xhigh', budget_minutes: 240, pass: 1 });
 const easy = r.body;
-check('a fourth pass makes it too easy (the provider prefix is understood)', ok(r) && easy.status === 'too_easy' && easy.verdict.passes === 4, r.body.verdict);
+check('2.9.10: a fifth pass makes it too easy (the provider prefix is understood)', ok(r) && easy.status === 'too_easy' && easy.verdict.passes === 5, r.body.verdict);
 r = await call(admin, 'POST', '/admin/intake/' + t1.id + '/decide', { decision: 'accept' });
 check('a task Cupel\'s probe found too easy cannot be accepted', r.status === 400 && /too easy/.test(r.body.error), r.body);
 const lastPass = easy.trials.filter((x) => x.outcome === 'pass').pop();
@@ -236,17 +239,19 @@ let m1 = r.body.tasks.find((x) => x.id === t1.id);
 check('the contributor sees the status and Cupel\'s trials, without costs, evidence links, notes or their own contact', ok(r) && m1.status === 'verified' && m1.trials.length > 0 &&
   m1.trials.every((x) => !('cost_cents' in x) && !('evidence_url' in x) && !('note' in x)) && !('contributor' in m1) && !('manifest' in m1), m1);
 r = await call(admin, 'POST', '/admin/intake/' + t1.id + '/decide', { decision: 'accept' });
-check('acceptance pays the offer: $75 becomes the contributor\'s earning at once', ok(r) && r.body.status === 'accepted' && r.body.pay_cents === 7500 && r.body.paid.amount_cents === 7500 && r.body.paid.status === 'available', r.body);
-check('the earning is an ordinary one, available for a payout request', sql(`select amount_cents || ' ' || status || ' ' || (payout_id is null) from app.task_earnings where intake_task_id = '${t1.id}'`) === '7500 available true' &&
-  sql(`select coalesce(sum(amount_cents), 0) from app.task_earnings where worker_id = '${c1.sub}' and status = 'available' and payout_id is null`) === '7500');
+check('acceptance pays the offer: $80 becomes the contributor\'s earning at once, with no bonus for a first task', ok(r) && r.body.status === 'accepted' && r.body.pay_cents === 8000 && r.body.paid.amount_cents === 8000 &&
+  r.body.paid.status === 'available' && r.body.paid.bonus_cents === null, r.body);
+check('the earning is an ordinary one, available for a payout request', sql(`select amount_cents || ' ' || status || ' ' || (payout_id is null) from app.task_earnings where intake_task_id = '${t1.id}'`) === '8000 available true' &&
+  sql(`select coalesce(sum(amount_cents), 0) from app.task_earnings where worker_id = '${c1.sub}' and status = 'available' and payout_id is null`) === '8000');
 r = await call(c1, 'GET', '/intake/mine');
-check('the contributor sees the acceptance and what they earned', ok(r) && r.body.earned_cents === 7500 && r.body.tasks.find((x) => x.id === t1.id).status === 'accepted');
+check('the contributor sees the acceptance, what they earned and how far the next bonus is', ok(r) && r.body.earned_cents === 8000 && r.body.tasks.find((x) => x.id === t1.id).status === 'accepted' &&
+  r.body.bonus.accepted === 1 && r.body.bonus.to_next === 2 && r.body.bonus.cents === 2000 && r.body.bonus.every === 3 && r.body.bonus.earned_cents === 0, r.body.bonus);
 check('2.9.8: an accepted task says its pay is not in a payout yet', r.body.tasks.find((x) => x.id === t1.id).paid.payout_status === null, r.body.tasks.find((x) => x.id === t1.id).paid);
 r = await call(c1, 'POST', '/tasks/payouts', { method: 'paypal', destination: 'amina@example.com' });
 const pay1 = r.body.payout_id;
 r = await call(c1, 'GET', '/intake/mine');
 check('2.9.8: once the contributor asks for a payout, the task says so', ok(r) && r.body.tasks.find((x) => x.id === t1.id).paid.payout_status === 'requested' && r.body.tasks.find((x) => x.id === t1.id).paid.paid_at === null, r.body.tasks.find((x) => x.id === t1.id).paid);
-r = await call(admin, 'POST', '/admin/tasks/payouts/' + pay1 + '/paid', { reference: 'PAYPAL-7500-TI1', note: 'Paid by PayPal' });
+r = await call(admin, 'POST', '/admin/tasks/payouts/' + pay1 + '/paid', { reference: 'PAYPAL-8000-TI1', note: 'Paid by PayPal' });
 r = await call(c1, 'GET', '/intake/mine');
 check('2.9.8: once Cupel pays it, the task says when it was paid', ok(r) && r.body.tasks.find((x) => x.id === t1.id).paid.payout_status === 'paid' && typeof r.body.tasks.find((x) => x.id === t1.id).paid.paid_at === 'string', r.body.tasks.find((x) => x.id === t1.id).paid);
 r = await call(admin, 'GET', '/admin/intake');
@@ -269,8 +274,8 @@ const zip2 = task({ tweak: 'Task two.' });
 r = await send(c1, zip2); const t2 = r.body;
 check('a second task is TI-0002', ok(r) && t2.code === 'TI-0002', r.body);
 r = await call(admin, 'POST', '/admin/intake/' + t2.id + '/review');
-r = await call(admin, 'POST', '/admin/intake/' + t2.id + '/trials', { ...PROBE, pass: 4 });
-check('a task in review that Astra passes four times is too easy', ok(r) && r.body.status === 'too_easy', r.body.status);
+r = await call(admin, 'POST', '/admin/intake/' + t2.id + '/trials', { ...PROBE, pass: 5 });
+check('a task in review that Astra passes five times is too easy', ok(r) && r.body.status === 'too_easy', r.body.status);
 r = await call(admin, 'POST', '/admin/intake/' + t2.id + '/decide', { decision: 'return', note: 'short' });
 check('returning needs a reason of at least 10 characters', r.status === 400, r.body);
 r = await call(admin, 'POST', '/admin/intake/' + t2.id + '/decide', { decision: 'return', note: 'Astra passed 4 of 4 of our trials: the hidden cases need the drift term.' });
@@ -324,18 +329,19 @@ r = await call(admin, 'PATCH', '/admin/intake/settings', { trials: 10, max_passe
 check('a stricter rule moves waiting tasks back: six failures of ten needed eight', ok(r) && sql(`select status from app.intake_tasks where id = '${sent[2].id}'`) === 'submitted', r.body);
 r = await call(c1, 'POST', '/intake/tasks', { data_b64: task({ tweak: 'Under the strict rule.' }).toString('base64'), declarations: DECL });
 check('uploads follow the rule in force (10 trials)', r.status === 400 && r.body.checks.hard.some((h) => /at least 10 trials/.test(h)), r.body);
-r = await call(admin, 'PATCH', '/admin/intake/settings', { domains: ['Physics', ' Physics ', 'Scientific computing'], trials: 8, max_passes: 3 });
+r = await call(admin, 'PATCH', '/admin/intake/settings', { domains: ['Physics', ' Physics ', 'Scientific computing'], trials: 8, max_passes: 4 });
 check('2.9.7: the domains can change (trimmed, without repeats)', ok(r) && JSON.stringify(r.body.domains) === JSON.stringify(['Physics', 'Scientific computing']), r.body.domains);
 r = await call(admin, 'PATCH', '/admin/intake/settings', { domains: [] });
 check('2.9.7: at least one domain stays', r.status === 400, r.body);
 r = await send(c1, task({ tweak: 'An astronomy task after the change.' }), { domain: 'Astronomy' });
 check('2.9.7: after the change an astronomy task is refused', r.status === 400 && /Physics, Scientific computing/.test(r.body.error), r.body);
 r = await call(admin, 'PATCH', '/admin/intake/settings', { domains: ['Scientific computing', 'Astronomy', 'Astrophysics', 'Physics'] });
-r = await call(admin, 'PATCH', '/admin/intake/settings', { trials: 8, max_passes: 3, on: false });
+r = await call(admin, 'PATCH', '/admin/intake/settings', { trials: 8, max_passes: 4, on: false });
 r = await send(c1, task({ tweak: 'While closed.' }));
 check('a closed intake takes nothing', r.status === 400 && /closed/.test(r.body.error), r.body);
 r = await call(admin, 'PATCH', '/admin/intake/settings', { on: true, model: 'openai/gpt-6.3-astra' });
-check('the model is stored without its provider prefix', ok(r) && r.body.model === 'gpt-6.3-astra' && r.body.on === true, r.body);
+check('the model is stored without its provider prefix (the 2.9.6 field changes the first probe model and keeps the second)', ok(r) && r.body.model === 'gpt-6.3-astra' && r.body.on === true &&
+  r.body.models.length === 2 && r.body.models[0].label === 'GPT-6.3 Astra' && r.body.models[1].model === 'claude-opus-5-6', r.body);
 
 // the database's own guard: a probe outside the rule is refused even if it reached the database
 let guard = null;

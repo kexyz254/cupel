@@ -3,7 +3,7 @@
 # intake, reads the offer tiles and the before-you-send checklist, sends a task the check
 # refuses (author details), then a good one; sees it New with its instructions and the evidence of the Astra attempts. Cupel's Admin -> Task
 # intake shows the task with the instructions and the evidence (excerpts and whole logs), marks it In review (the contributor sees that),
-# accepts it (the contributor sees Accepted and the $75 earning), and rejects a second task with a reason. It fits a phone; no errors.
+# accepts it (the contributor sees Accepted and the $80 earning), and rejects a second task with a reason. It fits a phone; no errors.
 # Run: python3 test/v296_e2e.py   (needs the cluster on port 5433 and python3 build.py)
 import io, json, os, pathlib, subprocess, time, urllib.request, zipfile
 from playwright.sync_api import sync_playwright
@@ -81,11 +81,11 @@ try:
         check('2.9.9: the guide offers the sample task and explains what DeepSeek checks', gd.locator('a[href="/intake-sample-task.zip"]').count() >= 3 and 'DeepSeek reads what the agent sees' in t and 'never tests/, solution/ or authoring/' in t, t[-1500:])
         sz = urllib.request.urlopen(BASE + '/intake-sample-task.zip').read()
         check('2.9.9: the sample task downloads (a zip with the full bundle)', sz[:2] == b'PK' and len(sz) > 30000 and b'lens-time-delay/solution/controls/near-copy/solve.sh' in sz, len(sz))
-        check('the rule and the pay are filled in from the live settings ($90 here)', '$90' in gd.inner_text('.tiles') and 'gpt-6.3-astra' in t and '4 hours' in t and '3 of 8' in gd.inner_text('.tiles'), gd.inner_text('.tiles'))
+        check('the rule and the pay are filled in from the live settings ($90 here)', '$90' in gd.inner_text('.tiles') and 'gpt-6.3-astra' in t and 'claude-opus-5-6' in t and '4 hours' in t and '4 of 8' in gd.inner_text('.tiles') and '+$20' in gd.inner_text('.tiles'), gd.inner_text('.tiles'))
         check('2.9.7: the guide names the four domains Cupel takes for now', 'Domains for now: Scientific computing, Astronomy, Astrophysics, Physics.' in t, t[:600])
         check('the guide links the workspace and the template', gd.locator('a[href="/app#intake"]').count() >= 2 and gd.locator('a[href="/intake-bundle-template.zip"]').count() >= 2)
         gd.screenshot(path=str(OUT / 'v296_guide.png'), full_page=True)
-        psql('update app.task_settings set intake_pay_cents = 7500 where id')
+        psql('update app.task_settings set intake_pay_cents = 8000 where id')
 
         # ===== the contributor =====
         co = person()
@@ -94,7 +94,8 @@ try:
         go(co, '#intake')
         t = co.inner_text('#main')
         tiles = co.inner_text('#main .ti-tiles')
-        check('the panel opens with the offer as tiles: $75, gpt-6.3-astra at xhigh, 4 hours per trial, at most 3 of 8', all(x in tiles for x in ['$75.00', 'gpt-6.3-astra', 'xhigh', '4 hours', '3 of 8']), tiles)
+        check('2.9.10: the panel opens with the offer as tiles: $80, +$20 bonus every 3, GPT-6.3 Astra or Claude Opus 5.6 at xhigh, 4 hours per trial, at most 4 of 8',
+              all(x in tiles for x in ['$80.00', '+$20.00', 'every 3 accepted', 'GPT-6.3 Astra or Claude Opus 5.6', 'xhigh', '4 hours', '4 of 8']), tiles)
         check('...a link to the guide and the template, and the task instructions as a before-you-send checklist',
               co.locator('#main a[href="/intake"]').count() >= 1 and co.locator('#main a[href="/intake-bundle-template.zip"]').count() >= 1 and
               co.locator('#main .ti-check li').count() == 8 and 'No names, emails or other author details' in t, t[:800])
@@ -107,7 +108,7 @@ try:
             for cb in co.locator(f + 'fieldset input[type=checkbox]').all(): cb.check()
             co.check(f + 'input[name=ai_used][value=no]')
         fill_upload(TMP / 'authors.zip')
-        check('the declarations include the outright sale for the offer', '$75.00' in co.inner_text(f + 'fieldset'))
+        check('the declarations include the outright sale for the offer', '$80.00' in co.inner_text(f + 'fieldset'))
         co.click(f + 'button.btn'); co.wait_for_selector(f + '.err li', timeout=8000)
         check('a task with author details is refused on the page, saying what to remove', 'author details (task.authors)' in co.inner_text(f + '.err') and psql('select count(*) from app.intake_tasks') == '0', co.inner_text(f + '.err'))
         fill_upload(TMP / 'good.zip')
@@ -115,9 +116,9 @@ try:
         co.click(f + 'button.btn'); co.wait_for_selector('#main h2:has-text("Your submitted tasks")', timeout=10000); settle(co)
         go(co, '#intake')
         slip = co.locator('#main .slip').filter(has_text='TI-0001').first; t = slip.inner_text()
-        check('the task shows as New, with its offer', 'TI-0001' in t and 'New: waiting for review' in t and 'Offer: $75.00' in t and 'submitted ' in t, t[:500])
-        check('2.9.8: its status bar: submitted, waiting for review, no decision yet, $75 if accepted', track(slip) == ['done', 'skip', 'now', 'todo', 'todo'] and
-              'Waiting for Cupel' in slip.locator('ol.ti-track').inner_text() and '$75.00 if accepted' in slip.locator('ol.ti-track').inner_text() and slip.locator('ol.ti-track li[aria-current="step"]').count() == 1, (track(slip), slip.locator('ol.ti-track').inner_text()))
+        check('the task shows as New, with its offer', 'TI-0001' in t and 'New: waiting for review' in t and 'Offer: $80.00' in t and 'submitted ' in t, t[:500])
+        check('2.9.8: its status bar: submitted, waiting for review, no decision yet, $80 if accepted', track(slip) == ['done', 'skip', 'now', 'todo', 'todo'] and
+              'Waiting for Cupel' in slip.locator('ol.ti-track').inner_text() and '$80.00 if accepted' in slip.locator('ol.ti-track').inner_text() and slip.locator('ol.ti-track li[aria-current="step"]').count() == 1, (track(slip), slip.locator('ol.ti-track').inner_text()))
         check('2.9.8: the bar over the tasks counts one waiting for review', co.inner_text('#main .ti-bar .wait b') == '1' and co.locator('#main .ti-bar .zero').count() == 5, co.inner_text('#main .ti-bar'))
         check('...its instructions and the evidence of the Astra attempts (7 failed, 1 passed)', slip.locator('details.ti-box summary:has-text("Instructions")').count() == 1 and
               'Evidence: the gpt-6.3-astra attempts' in t and '7 failed' in t and slip.locator('table.ti-ev tbody tr').count() == 8, t[:900])
@@ -153,14 +154,14 @@ try:
         check('2.9.8: ...and the status bar says Cupel is reviewing it', track(slip) == ['done', 'skip', 'now', 'todo', 'todo'] and 'Cupel is reviewing it' in slip.locator('ol.ti-track').inner_text(), slip.locator('ol.ti-track').inner_text())
         card.locator('button[data-act="tiAccept"]').click(); ad.wait_for_timeout(600); settle(ad)
         card = ad.locator('#main .slip').filter(has_text='TI-0001').first
-        check('Accept pays the offer at once', 'Accepted' in card.inner_text() and '$75.00 earned' in card.inner_text() and
-              psql("select amount_cents || ' ' || status from app.task_earnings where intake_task_id is not null") == '7500 available', card.inner_text()[:300])
+        check('Accept pays the offer at once', 'Accepted' in card.inner_text() and '$80.00 earned' in card.inner_text() and
+              psql("select amount_cents || ' ' || status from app.task_earnings where intake_task_id is not null") == '8000 available', card.inner_text()[:300])
         go(co, '#intake')
         t = co.inner_text('#main')
-        check('the contributor sees Accepted and the $75 in their earnings', 'Accepted.' in t and '$75.00 was added to your earnings' in t, t[:600])
+        check('the contributor sees Accepted and the $80 in their earnings', 'Accepted.' in t and '$80.00 was added to your earnings' in t, t[:600])
         slip = co.locator('#main .slip').filter(has_text='TI-0001').first
-        check('2.9.8: the status bar: accepted, $75 in their earnings', track(slip) == ['done', 'skip', 'done', 'done', 'now'] and '$75.00 in your earnings' in slip.locator('ol.ti-track').inner_text(), (track(slip), slip.locator('ol.ti-track').inner_text()))
-        check('2.9.8: the bar over the tasks: 1 accepted, $75.00 earned', co.inner_text('#main .ti-bar div.ok b >> nth=0') == '1' and co.inner_text('#main .ti-bar div.ok b >> nth=1') == '$75.00', co.inner_text('#main .ti-bar'))
+        check('2.9.8: the status bar: accepted, $80 in their earnings', track(slip) == ['done', 'skip', 'done', 'done', 'now'] and '$80.00 in your earnings' in slip.locator('ol.ti-track').inner_text(), (track(slip), slip.locator('ol.ti-track').inner_text()))
+        check('2.9.8: the bar over the tasks: 1 accepted, $80.00 earned', co.inner_text('#main .ti-bar div.ok b >> nth=0') == '1' and co.inner_text('#main .ti-bar div.ok b >> nth=1') == '$80.00', co.inner_text('#main .ti-bar'))
         # a second task, rejected with a reason
         go(co, '#intake'); fill_upload(TMP / 'second.zip'); co.click(f + 'button.btn'); co.wait_for_timeout(800); settle(co)
         go(ad, '#admin/intake')

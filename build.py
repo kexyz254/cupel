@@ -256,7 +256,11 @@ def intake_page():
     import html as _h
     e = lambda t: _h.escape(str(t), quote=True)
     v = lambda key, default: '<span data-v="' + key + '">' + e(default) + '</span>'
-    pay, model, effort, budget, trials, mx = v('pay', '$75'), v('model', 'gpt-6.3-astra'), v('effort', 'xhigh'), v('budget', '4 hours'), v('trials', '8'), v('max', '3')
+    pay, model, effort, budget, trials, mx = v('pay', '$80'), v('model', 'gpt-6.3-astra'), v('effort', 'xhigh'), v('budget', '4 hours'), v('trials', '8'), v('max', '4')
+    # 2.9.10: any listed probe model; the bonus for every few accepted tasks (the parts about the bonus hide when it is off)
+    models, models_full, model_ids = v('models', 'GPT-6.3 Astra or Claude Opus 5.6'), v('models_full', 'GPT-6.3 Astra (gpt-6.3-astra) or Claude Opus 5.6 (claude-opus-5-6) at xhigh effort'), v('model_ids', 'gpt-6.3-astra or claude-opus-5-6')
+    effort_line = v('effort_line', 'at xhigh effort, your choice')
+    bonus, every, every_list = v('bonus', '$20'), v('every', '3'), v('every_list', '3rd, 6th, 9th')
     domains = v('domains', 'Scientific computing, Astronomy, Astrophysics, Physics')   # 2.9.7
     probe_example = json.dumps({'model': 'gpt-6.3-astra', 'effort': 'xhigh', 'budget_minutes': 240, 'harness': 'harbor, terminus-2', 'run_date': '2026-12-19',
         'trials': [{'outcome': 'fail', 'minutes': 240, 'log': 'authoring/evidence/probe/trial-1.log'}, {'outcome': 'fail', 'minutes': 212, 'log': 'authoring/evidence/probe/trial-2.log'},
@@ -321,7 +325,7 @@ def intake_page():
         ('A known result, kept private', 'The reference result and the pass limits stay in tests/. Say where the ground truth comes from, and show that graded values beat trivial baselines.'),
         ('Controls that must fail', 'A shortcut (the laziest output that could pass), a near-copy (the reference slightly changed) and a perturbed answer just outside the hidden limit. The oracle passes; the nop scores 0.'),
         ('Honest data', 'T1: synthetic inputs, with the simulator, version and seed in data_source. T2: real observations with a readable citation. Only data you may share; no clue that gives the answer away.'),
-        ('Hard for real reasons', 'The difficulty comes from the science, not from ambiguity, hidden requirements or an unfair verifier, and the probe shows that ' + model + ' fails it.'),
+        ('Hard for real reasons', 'The difficulty comes from the science, not from ambiguity, hidden requirements or an unfair verifier, and the probe shows that ' + models + ' fails it.'),
         ('Original and safe', 'Your own unpublished work, nothing confidential. No weapons, offensive cyber work, hazardous or controlled substances, or biology.'),
     ]
     qcards = ''.join('<div class="card"><b>' + e(t) + '</b><p>' + e(d) + '</p></div>' for t, d in quality)
@@ -335,9 +339,9 @@ def intake_page():
     ]
     body = ('<p class="kicker">Cupel Task intake</p><h1>Submit a task frontier agents cannot solve</h1>'
             '<p class="lede">Cupel buys finished, verifiable research tasks that the strongest models fail. Ask a real question from your field, build the task in the layout below, show that '
-            'GPT-6.3 Astra fails it, and submit it from your Cupel workspace. Cupel pays ' + pay + ' for every task it verifies and accepts.</p>'
+            '' + models + ' fails it, and submit it from your Cupel workspace. Cupel pays ' + pay + ' for every task it verifies and accepts<span class="bonus-on">, plus a ' + bonus + ' bonus for every ' + every + ' accepted tasks</span>.</p>'
             '<p class="closed" id="closed" hidden>Task intake is closed for now. Tasks already submitted keep their place.</p>'
-            '<div class="tiles"><div><b>' + pay + '</b><span>per accepted task</span></div><div><b>' + model + '</b><span>at ' + effort + ' effort</span></div>'
+            '<div class="tiles"><div><b>' + pay + '</b><span>per accepted task</span></div><div class="bonus-on"><b>+' + bonus + '</b><span>bonus for every ' + every + ' accepted</span></div><div><b class="long">' + models + '</b><span>' + effort_line + '</span></div>'
             '<div><b>' + budget + '</b><span>per probe trial, at least</span></div><div><b>' + mx + ' of ' + trials + '</b><span>passes at most</span></div></div>'
             '<p class="doms"><b>Domains for now:</b> ' + domains + '.</p>'
             '<p class="cta"><a class="btn" href="/app#intake">Open Task intake</a> <a class="btn quiet" href="/intake-sample-task.zip">Download the sample task</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>'
@@ -349,16 +353,16 @@ def intake_page():
             '<p>The <a href="/intake-sample-task.zip">sample task</a> shows the quality Cupel looks for. It is a complete, working bundle: measure the Hubble constant from a quadruply imaged quasar, '
             'fitting a lens model and three seasons of light curves together and reporting the maximum of that likelihood with its profile-likelihood interval. Read it before you build. Notice that:</p>'
             '<ul class="rules">' + ''.join('<li>' + e(x) + '</li>' for x in sample_points) + '</ul>'
-            '<p class="note">Its probe file is a format example: nobody has run Astra on the sample, so it would be refused as it is. Your task needs your own probe.</p>'
+            '<p class="note">Its probe file is a format example: no probe was run on the sample, so it would be refused as it is. Your task needs your own probe.</p>'
             '<h2 id="steps">How to submit a task</h2><ol class="steps">'
             '<li><b>Build it</b>Start from the <a href="/intake-bundle-template.zip">template</a> (a tiny complete example of every file) and keep the layout below.</li>'
             '<li><b>Validate it</b>Through the unmodified tests/test.sh: the oracle (solution/solve.sh) scores 1, the nop (nothing written) scores 0, and every control scores 0. Record the runs in authoring/evidence/.</li>'
-            '<li><b>Probe it</b>Run ' + model + ' at ' + effort + ' effort on the task, at least ' + budget + ' per trial, for at least ' + trials + ' trials. It qualifies only if Astra passes at most ' + mx + '. Record every trial and keep each log.</li>'
+            '<li><b>Probe it</b>Run one model, ' + models_full + ', on the task, at least ' + budget + ' per trial, for at least ' + trials + ' trials. It qualifies only if that model passes at most ' + mx + '. Record every trial and keep each log.</li>'
             '<li><b>Fill in task.toml</b>The task\'s own fields: the research question, the expert result, the three explanations, the data source, tier, domain and field. Leave out every author field.</li>'
             '<li><b>Package the task only</b>No names, emails or other author details in any file. Zip the task folder (up to 4 MB).</li>'
             '<li><b>Submit it</b>Upload the zip from Task intake, choose its domain, tick the declarations and press Submit task. The layout is checked at once; anything to fix is listed, file by file.</li>'
             '<li><b>DeepSeek reviews it</b>Straight away, DeepSeek reads what the agent sees (instruction.md, task.toml, README.md and environment/; never tests/, solution/ or authoring/). If it finds problems, the task comes back with its notes; if not, it goes to Cupel\'s review. The status bar shows each step.</li>'
-            '<li><b>Cupel decides</b>Cupel reads the whole task and the evidence and may run its own trials: <i>Accepted</i> (' + pay + ' is added to your earnings at once), <i>Returned</i> with what to change, or <i>Rejected</i> with the reason.</li></ol>'
+            '<li><b>Cupel decides</b>Cupel reads the whole task and the evidence and may run its own trials: <i>Accepted</i> (' + pay + ' is added to your earnings at once<span class="bonus-on">, with a ' + bonus + ' bonus on every ' + every_list + ' accepted task</span>), <i>Returned</i> with what to change, or <i>Rejected</i> with the reason.</li></ol>'
             '<h2 id="layout">The bundle</h2><p>Zip the task directory. The agent and the verifier run in separate containers: the runner builds environment/Dockerfile, the agent reads instruction.md and works until it '
             'finishes or reaches the agent timeout, only the files listed in artifacts are kept, and tests/test.sh grades them in the image built from tests/Dockerfile. For each control, the runner mounts '
             'that control\'s folder alone at /solution, so keep its helpers beside its solve.sh.</p><pre class="tree">' + e(tree) + '</pre>'
@@ -368,17 +372,18 @@ def intake_page():
             '<h2 id="probe">The difficulty probe</h2>'
             '<p>The probe is your evidence that the task is hard for the strongest agents. Run it with any harness that supports the layout (for example Harbor), then record it in '
             '<span class="code">authoring/evidence/difficulty_probe.json</span>, one entry per trial:</p><pre>' + e(probe_example) + '</pre>'
-            '<ul class="rules"><li>The model is ' + model + ' at ' + effort + ' effort, and every trial gets at least ' + budget + '.</li>'
+            '<ul class="rules"><li>The model is one of ' + models_full + ', and every trial gets at least ' + budget + '. One model per probe: write its API id (' + model_ids + ') in "model" and its effort in "effort".</li>'
             '<li>At least ' + trials + ' trials ran to a result. A trial that was refused or did not run does not count: run another.</li>'
-            '<li>Astra passes at most ' + mx + ' of them. Cupel refuses an upload outside this rule.</li>'
-            '<li>Each trial names its log: a file in authoring/evidence/probe/, or an https log_url. Cupel reads them, and may run its own trials: if Astra passes more often than the rule allows, '
+            '<li>The model passes at most ' + mx + ' of them. Cupel refuses an upload outside this rule.</li>'
+            '<li>Each trial names its log: a file in authoring/evidence/probe/, or an https log_url. Cupel reads them, and may run its own trials with the same model: if it passes more often than the rule allows, '
             'the task is too easy and cannot be accepted. Submit a harder version.</li></ul>'
             '<h2 id="review">Review</h2><div class="cards three">'
-            '<div class="card ok"><b>Accepted</b><p>The task is complete and sound, the evidence is credible and the difficulty holds. ' + pay + ' is paid at once.</p></div>'
+            '<div class="card ok"><b>Accepted</b><p>The task is complete and sound, the evidence is credible and the difficulty holds. ' + pay + ' is paid at once<span class="bonus-on">, and every ' + every + ' accepted tasks add a ' + bonus + ' bonus</span>.</p></div>'
             '<div class="card"><b>Returned, with what to change</b><p>A fixable gap, found by DeepSeek or by Cupel: an output the instruction does not name, a stated tolerance, a missing control, a weak verifier, or too easy in Cupel\'s trials. Submit a new version.</p></div>'
             '<div class="card no"><b>Rejected, with the reason</b><p>Not real scientific work, copied or published material, answers exposed to the agent, a verifier that can be gamed, outside the safety limits, or a probe that does not hold.</p></div></div>'
             '<h2 id="pay">Payment and ownership</h2><ul class="rules">'
             '<li>Cupel pays ' + pay + ' per accepted task. The offer shown when you submit a task is the one paid, even if it changes later.</li>'
+            '<li class="bonus-on">A bonus of ' + bonus + ' comes with every ' + every + ' accepted tasks: with your ' + every_list + ' accepted task and so on, the bonus is added to your earnings with that task\'s fee.</li>'
             '<li>The fee becomes an earning at once; request a payout under Expert work, paid by PayPal or M-PESA like any Cupel earning.</li>'
             '<li>If Cupel accepts a task, you sell it outright: Cupel owns it and may submit or license it under its own name. Do not publish or share it. If Cupel does not accept it, it stays yours.</li>'
             '<li>Up to three of your tasks can wait for review at once.</li></ul>'
@@ -394,7 +399,15 @@ def intake_page():
             '<p class="cta"><a class="btn" href="/app#intake">Open Task intake</a> <a class="btn quiet" href="/intake-sample-task.zip">Download the sample task</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>')
     js = ("(function(){fetch('/api/intake/rule').then(function(r){return r.json();}).then(function(x){if(!x||!x.model)return;"
           "var h=function(m){return m%60===0?(m/60)+' hours':m+' minutes';};var p=x.pay_cents/100;"
-          "var map={pay:'$'+(p%1===0?p:p.toFixed(2)),model:x.model,effort:x.effort,budget:h(x.budget_minutes),trials:String(x.trials),max:String(x.max_passes),domains:(x.domains||[]).join(', ')};"
+          "var usd=function(c){var d=c/100;return '$'+(d%1===0?d:d.toFixed(2));};"
+          "var ms=(x.models&&x.models.length)?x.models:[{model:x.model,effort:x.effort,label:x.model}];var one=ms.every(function(m){return m.effort===ms[0].effort;});"
+          "var or=function(a){return a.length>1?a.slice(0,-1).join(', ')+' or '+a[a.length-1]:a[0];};"
+          "var full=or(ms.map(function(m){return (m.label&&m.label!==m.model?m.label+' ('+m.model+')':m.model)+(one?'':' at '+m.effort+' effort');}))+(one?' at '+ms[0].effort+' effort':'');"
+          "var ev=x.bonus_every||0;var ord=function(n){var t=n%100;return n+((t>10&&t<14)?'th':({1:'st',2:'nd',3:'rd'}[n%10]||'th'));};"
+          "var map={pay:usd(x.pay_cents),model:ms[0].model,effort:ms[0].effort,budget:h(x.budget_minutes),trials:String(x.trials),max:String(x.max_passes),domains:(x.domains||[]).join(', '),"
+          "models:or(ms.map(function(m){return m.label||m.model;})),models_full:full,model_ids:or(ms.map(function(m){return m.model;})),effort_line:one?'at '+ms[0].effort+' effort, your choice':'each at its own effort',"
+          "bonus:usd(x.bonus_cents||0),every:String(ev),every_list:ev>0?[1,2,3].map(function(k){return ord(k*ev);}).join(', '):''};"
+          "if(!(ev>0&&x.bonus_cents>0))document.querySelectorAll('.bonus-on').forEach(function(el){el.hidden=true;});"
           "document.querySelectorAll('[data-v]').forEach(function(el){if(map[el.dataset.v]!=null)el.textContent=map[el.dataset.v];});"
           "if(x.on===false){var c=document.getElementById('closed');if(c)c.hidden=false;}}).catch(function(){});})();")
     css = ('body{margin:0;background:#EEF1F4;color:#16202C;font:17px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}'
@@ -402,8 +415,8 @@ def intake_page():
            'header a{color:#16202C;font-weight:800;text-decoration:none;font-size:20px}.kicker{margin:26px 0 0;color:#8E1B3A;font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:13.5px}'
            'h1{font-size:38px;line-height:1.15;margin:6px 0 10px}h2{font-size:24px;margin:40px 0 10px;scroll-margin-top:12px}p{margin:0 0 10px}.lede{font-size:19px;color:#36414F;max-width:46rem}'
            '.closed{background:#FFF4E5;border:1px solid #E7B66B;border-radius:8px;padding:10px 14px}'
-           '.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:22px 0 14px}.tiles div{background:#F9FAFB;border:1px solid #CBD3DC;border-top:4px solid #8E1B3A;border-radius:8px;padding:12px 14px}'
-           '.tiles b{display:block;font-size:22px;line-height:1.25;overflow-wrap:anywhere}.tiles div > span{color:#5B6675;font-size:14.5px}'
+           '.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr));gap:10px;margin:22px 0 14px}[hidden]{display:none!important}.tiles div{background:#F9FAFB;border:1px solid #CBD3DC;border-top:4px solid #8E1B3A;border-radius:8px;padding:12px 14px}'
+           '.tiles b{display:block;font-size:22px;line-height:1.25;overflow-wrap:anywhere}.tiles b.long{font-size:18px;line-height:1.3}.tiles div > span{color:#5B6675;font-size:14.5px}'
            '.doms{margin:0 0 6px;font-size:16px}.cta{margin:18px 0}.btn{display:inline-block;background:#16202C;color:#fff;text-decoration:none;font-weight:700;border-radius:8px;padding:10px 16px;margin:0 8px 8px 0}'
            '.btn.quiet{background:#F9FAFB;color:#16202C;border:1px solid #CBD3DC}'
            '.toc{display:flex;flex-wrap:wrap;gap:6px 16px;border-top:1px solid #CBD3DC;border-bottom:1px solid #CBD3DC;padding:10px 0;margin:18px 0 0;font-size:15px}.toc a{font-weight:600}'
