@@ -60,9 +60,14 @@ async function idp(method, path, body, opts) {
   else if (body !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
   if (opts.token) headers.Authorization = 'Bearer ' + opts.token;
   let res;
-  try { res = await fetch(IDP + path, { method, headers, body: payload }); } catch (e) { throw new Error('Could not reach the sign-in service. Check your connection.'); }
+  try { res = await fetch(IDP + path, { method, headers, body: payload }); }
+  catch (e) { const x = new Error('Could not reach the sign-in service. Check your connection.'); x.transient = true; throw x; }
   let j = {}; try { j = await res.json(); } catch (e) { /* empty body */ }
-  if (!res.ok) throw new Error(friendlyIdErr(j.error_description || j.msg || j.message || j.error || ('Sign-in request failed (' + res.status + ')')));
+  if (!res.ok) {
+    const x = new Error(friendlyIdErr(j.error_description || j.msg || j.message || j.error || ('Sign-in request failed (' + res.status + ')')));
+    x.status = res.status; x.transient = res.status >= 500 || res.status === 429;   // the service's own trouble passes; a refusal does not
+    throw x;
+  }
   return j;
 }
 function setSession(t) {
@@ -71,18 +76,50 @@ function setSession(t) {
   store.set('cupel.session', S.session);
 }
 function clearSession() { S.session = null; S.me = null; store.del('cupel.session'); }
+// 2.9.12: staying signed in. A renewal (refresh token) works once, so two at the same moment used to sign the person out: the second was
+// refused. Now one renewal runs at a time in a tab and every request waits for it; a newer session another tab saved is taken up instead
+// of renewing; a renewal lost to the network or to the sign-in service keeps the session for the next try; only a real refusal signs out.
+let renewing = null;
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+function adoptStored() {
+  const st = store.get('cupel.session');
+  if (st && st.access_token && S.session && st.access_token !== S.session.access_token && (st.expires_at || 0) >= (S.session.expires_at || 0)) { S.session = st; return true; }
+  return false;
+}
+// true: renewed (or another tab's newer session taken up); null: could not reach the service, session kept; false: refused, signed out
+function renew() {
+  if (!renewing) renewing = (async () => {
+    try {
+      const rt = S.session && S.session.refresh_token; if (!rt) return false;
+      try { setSession(await idp('POST', '/token', { grant_type: 'refresh_token', refresh_token: rt }, { form: true })); return true; }
+      catch (e) {
+        const newer = () => adoptStored() || !!(S.session && S.session.refresh_token !== rt);
+        if (newer()) return true;
+        if (e.transient) return null;
+        await pause(1500); if (newer()) return true;   // another tab may be saving the renewal that won
+        if (S.session) { clearSession(); setTimeout(render, 0); }
+        return false;
+      }
+    } finally { renewing = null; }
+  })();
+  return renewing;
+}
 async function token() {
   if (!S.session) return null;
-  if (S.session.expires_at - 60000 < Date.now()) {
-    try { setSession(await idp('POST', '/token', { grant_type: 'refresh_token', refresh_token: S.session.refresh_token }, { form: true })); }
-    catch (e) { clearSession(); return null; }
-  }
-  return S.session.access_token;
+  if (S.session.expires_at - 60000 < Date.now() && !adoptStored()) await renew();
+  return S.session ? S.session.access_token : null;
 }
+// what another tab does to the session reaches this one: a sign-in or a renewal is taken up, a sign-out signs this tab out too
+window.addEventListener('storage', (e) => {
+  if (e.key !== 'cupel.session') return;
+  const st = store.get('cupel.session');
+  if (st && st.access_token) { const had = !!S.session; S.session = st; if (!had) { S.me = null; S.authMode = 'signin'; render(); } }
+  else if (S.session) { S.session = null; S.me = null; render(); }
+});
 const clearHash = () => history.replaceState(null, '', location.pathname + location.search);
 
 // ---------- API ----------
-async function api(method, path, body) {
+async function api(method, path, body, again) {
   const t = await token();
   const headers = { Accept: 'application/json' };
   if (t) headers.Authorization = 'Bearer ' + t;
@@ -91,7 +128,13 @@ async function api(method, path, body) {
   try { res = await fetch('/api' + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }); }
   catch (e) { throw new Error('Could not reach Cupel. Check your connection and try again.'); }
   let j = {}; try { j = await res.json(); } catch (e) { /* not JSON */ }
-  if (res.status === 401 && t) { clearSession(); setTimeout(render, 0); throw new Error('Your session ended. Sign in again.'); }
+  if (res.status === 401 && t) {
+    const r = again ? false : (S.session && S.session.access_token !== t ? true : await renew());   // a newer session may already be here
+    if (r === true && S.session) return api(method, path, body, true);
+    if (r === null) throw new Error('Could not reach the sign-in service. Check your connection and try again.');
+    if (S.session && S.session.access_token === t) { clearSession(); setTimeout(render, 0); }
+    throw new Error('Your session ended. Sign in again.');
+  }
   if (!res.ok) { const err = new Error(j.error || ('Request failed (' + res.status + ')')); if (j.checks) err.checks = j.checks; throw err; }
   return j;
 }
