@@ -29,7 +29,8 @@ authoring/evidence/local_validation.md records those runs.
 
 ## The difficulty probe
 
-Run GPT-6.3 Astra (gpt-6.3-astra) at xhigh effort on your task, at least 4 hours per trial, for at least 8 trials. Cupel takes the task
-only if Astra passes at most 3 (the Task intake tab shows the rule in force). Record every trial in
+Run one model on your task, GPT-6.3 Astra (gpt-6.3-astra) or Claude Opus 5.6 (claude-opus-5-6), at xhigh effort, at least 4 hours per
+trial, for at least 8 trials. Cupel takes the task only if that model passes at most 4 (the Task intake tab shows the rule in force).
+Write the model's API id in "model". Record every trial in
 authoring/evidence/difficulty_probe.json and keep each log in authoring/evidence/probe/. The example file here is marked "example": true
 and is refused until you replace it with your own results.
