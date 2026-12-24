@@ -3287,7 +3287,7 @@ VIEWS.secure = async () => {
   const [x, other] = await Promise.all([api('GET', '/secure/mine'), api('GET', '/intake/rule').catch(() => null)]);
   SS_NEEDS = x.needs || { domains: {}, fields: {} };
   const rule = x.rule || {}; const tasks = x.tasks || []; const member = x.member || 'expert';
-  const apart = member === 'business' || member === 'suspended';   // the kit and new tasks are for Cupel's experts and team only
+  const apart = member === 'suspended';   // 2.9.17: every other account may download the kit and submit
   const kit = apart ? null : x.kit;
   const ready = rule.ready && x.kit; const open = rule.on !== false && ready && !apart;
   const taskHtml = tasks.map((t) => '<div class="slip"><div class="slip-h"><div><h3>' + esc(t.code) + (t.summary && t.summary.name ? ': ' + esc(t.summary.name) : '') + '</h3><p>Version ' + esc(t.version) +
@@ -3305,8 +3305,7 @@ VIEWS.secure = async () => {
     'Build it with the starter kit, submit the task only, and Cupel pays <b>' + money(rule.pay_cents || 0) + '</b> for every task it accepts, as earnings you request like any Cupel pay. You send no difficulty evidence: Cupel runs the attempts itself.</p>' +
     '<div class="actions"><a class="btn seal" href="/secure-systems" target="_blank" rel="noopener">Read the guide</a>' + (kit ? '<button class="btn" data-act="ssKit">Download the starter kit</button>' : '') + '</div></div>' +
     ssTiles(rule) + '<p class="muted">Cupel\'s attempts use ' + ssModels(rule) + '. A separate offer from Science task intake: its own rules, review and pay' + (kit ? '; the starter kit holds verifier ' + esc(kit.version) + ', updated ' + fmtDate(kit.uploaded_at) + '. It is for your own use: do not share it' : '') + '.</p>' +
-    (member === 'business' ? '<div class="notice">Secure systems is for Cupel\'s experts: a business account cannot download the starter kit or submit tasks.</div>'
-      : member === 'suspended' ? '<div class="notice">Your expert account is suspended, so it cannot download the starter kit or submit tasks.</div>'
+    (member === 'suspended' ? '<div class="notice">Your expert account is suspended, so it cannot download the starter kit or submit tasks.</div>'
       : !ready ? '<div class="notice">Secure systems opens once Cupel publishes the starter kit. Read the guide meanwhile.</div>' : rule.on === false ? '<div class="notice">Secure systems is closed for now. Tasks you already submitted keep their place.</div>' : '') +
     (tasks.length ? '<h2>Your submitted tasks</h2>' + ssStatusBar(tasks, x.earned_cents) + taskHtml : '') +
     (open ? '<h2>' + (tasks.length ? 'Submit another task' : 'Submit a task') + '</h2><div class="two sub-two" id="submit-task">' + ssUploadForm(rule, null, null, other) + ssChecklist() + '</div>' : '') + '</div>');
