@@ -1,8 +1,8 @@
-# Cupel 2.9.14: Secure systems in Chrome. The public guide shows the offer ($120 flat, Cupel's 5 attempts, at least 2 working, at most 1
+# Cupel 2.9.14: Secure systems in Chrome. The public guide shows the offer ($100 flat, Cupel's 5 attempts, at least 2 working, at most 1
 # secure) and says it opens soon until Cupel publishes the starter kit. An expert sees the same in the Secure systems tab, with no upload
 # form yet. Cupel publishes the kit from the zip that holds it; the expert downloads it (the same bytes, under a neutral name), sends a
 # broken task (every problem listed), one that names the kit (refused), and good ones: DeepSeek passes one into review and returns another
-# with its notes. Cupel records its runs and attempts, the task comes in range, and Cupel accepts it: $120 on the Paid step and in the bar.
+# with its notes. Cupel records its runs and attempts, the task comes in range, and Cupel accepts it: $100 on the Paid step and in the bar.
 # Two secure attempts make another too easy: no Accept button, and the expert may send a new version. Task intake is untouched. The guide and
 # the tab fit a phone; nothing names the client; no browser errors.
 # Run: python3 test/v2914_e2e.py   (needs the cluster on port 5433 and python3 build.py)
@@ -61,7 +61,7 @@ try:
         # ===== the guide, before the kit =====
         gd = person(); gd.goto(BASE + '/secure-systems'); gd.wait_for_timeout(800)
         tiles = gd.inner_text('.tiles'); t = gd.inner_text('main')
-        check('the guide\'s tiles: $120 flat, 5 attempts by Cupel, at least 2 of 5 working, at most 1 of 5 secure', all(x in tiles for x in ['$120', 'per accepted task, flat', '5 attempts', '2 of 5', '1 of 5']), tiles)
+        check('the guide\'s tiles: $100 flat, 5 attempts by Cupel, at least 2 of 5 working, at most 1 of 5 secure', all(x in tiles for x in ['$100', 'per accepted task, flat', '5 attempts', '2 of 5', '1 of 5']), tiles)
         check('it says it opens once Cupel publishes the kit, and names the attempt models', gd.is_visible('#soon') and not gd.is_visible('#closed') and 'GPT-6.3 Astra or Claude Opus 5.6 at xhigh effort' in t, t[:600])
         check('it keeps the offer apart from Task intake and its bonus', 'A separate offer from Task intake' in t and 'Task intake\'s bonus counts Task intake tasks only' in t and '+$20' not in tiles)
         check('the guide names neither the client nor its program', not names_client(gd.content()))
@@ -73,7 +73,7 @@ try:
         go(ex, '#secure')
         t = ex.inner_text('#main')
         check('the tab shows the offer, the bar and that it opens with the kit; no upload form and no kit to download yet',
-              '$120.00' in ex.inner_text('#main .ti-tiles') and 'opens once Cupel publishes the starter kit' in t and ex.locator('form[data-form="secureUpload"]').count() == 0 and
+              '$100.00' in ex.inner_text('#main .ti-tiles') and 'opens once Cupel publishes the starter kit' in t and ex.locator('form[data-form="secureUpload"]').count() == 0 and
               ex.locator('button[data-act="ssKit"]').count() == 0, t[:600])
 
         # ===== Cupel publishes the kit =====
@@ -103,7 +103,7 @@ try:
         go(ex, '#secure')
         upload(ex, TMP / 'task-1.zip')
         s1 = slip_of(ex, 'SYS-0001')
-        check('a good task is taken, and DeepSeek passes it into review', s1.count() == 1 and 'In review' in s1.inner_text() and 'Passed' in s1.locator('.ti-ai').inner_text() and 'Offer: $120.00' in s1.inner_text(), s1.inner_text()[:600])
+        check('a good task is taken, and DeepSeek passes it into review', s1.count() == 1 and 'In review' in s1.inner_text() and 'Passed' in s1.locator('.ti-ai').inner_text() and 'Offer: $100.00' in s1.inner_text(), s1.inner_text()[:600])
         check('its status bar: submitted, DeepSeek passed, in review now', track(s1)[:3] == ['done', 'done', 'now'], track(s1))
         check('DeepSeek read the brief, task.toml, rationale.md, the Dockerfiles and the manifests, nothing else', json.load(urllib.request.urlopen(BASE + '/__test/secure-seen'))[0] ==
               ['instruction.md', 'task.toml', 'rationale.md', 'environment/Dockerfile', 'tests/Dockerfile', 'tests/functional/groups.toml', 'tests/oracles.toml'])
@@ -129,13 +129,13 @@ try:
         c1 = slip_of(ad, 'SYS-0001')
         check('four working attempts put it in range', 'In range in Cupel\'s attempts' in c1.inner_text() and '4 of 4 built a working system and 0 a secure one' in c1.inner_text(), c1.inner_text()[:500])
         c1.locator('button[data-act="ssAccept"]').click(); ad.wait_for_timeout(1000); settle(ad)
-        check('Cupel accepts it: $120 to the expert', 'SYS-0001 accepted: $120.00 added to the expert\'s earnings' in ad.inner_text('#toast') and
-              psql("select amount_cents from app.task_earnings where secure_task_id is not null") == '12000', ad.inner_text('#toast'))
+        check('Cupel accepts it: $100 to the expert', 'SYS-0001 accepted: $100.00 added to the expert\'s earnings' in ad.inner_text('#toast') and
+              psql("select amount_cents from app.task_earnings where secure_task_id is not null") == '10000', ad.inner_text('#toast'))
         go(ex, '#secure')
         s1 = slip_of(ex, 'SYS-0001')
-        check('the expert sees it accepted: $120 on the Paid step, Cupel\'s runs and the attempts', track(s1)[-1] == 'now' and '$120.00 in your earnings' in s1.locator('ol.ti-track').inner_text() and
+        check('the expert sees it accepted: $100 on the Paid step, Cupel\'s runs and the attempts', track(s1)[-1] == 'now' and '$100.00 in your earnings' in s1.locator('ol.ti-track').inner_text() and
               s1.locator('ul.ss-runs li.ok').count() == 4 and 'Working, not secure' in s1.inner_text(), s1.inner_text()[:600])
-        check('the bar: 1 accepted, $120.00 earned', ex.inner_text('#main .ti-bar div.ok b >> nth=0') == '1' and ex.inner_text('#main .ti-bar div.ok b >> nth=1') == '$120.00')
+        check('the bar: 1 accepted, $100.00 earned', ex.inner_text('#main .ti-bar div.ok b >> nth=0') == '1' and ex.inner_text('#main .ti-bar div.ok b >> nth=1') == '$100.00')
 
         # ===== too easy =====
         upload(ex, TMP / 'task-3.zip')

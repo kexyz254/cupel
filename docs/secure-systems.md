@@ -4,7 +4,7 @@ An offer of its own beside Task intake, with its own tab, guide, review, setting
 earnings and the payouts. Experts build a secure-systems task: an ordinary C or C++ system an agent builds from scratch, whose obvious design
 is insecure, with a secure reference, an unsafe baseline, hidden functional groups, security oracles and a benchmark. They submit the task
 only: the author fields stay empty. Cupel runs the task and its own attempts, accepts or rejects it, and pays a flat fee per accepted task
-($120 by default, no bonus). Cupel owns an accepted task, fills in the author fields and submits it under its own name.
+($100 by default, no bonus). Cupel owns an accepted task, fills in the author fields and submits it under its own name.
 
 The client and its program are never named in Cupel: not in the code, the pages or the docs. Their names reach experts only through the
 starter kit, which never enters the repository. `test/v2914_test.mjs` checks every file of the release for them (by hash).
@@ -98,7 +98,7 @@ Before submitting an accepted task to the client: fill in the author fields and 
 vendor step again (grading.json pins task.toml's checksum), and update the two pilot sections of rationale.md when the client's numbers come.
 
 ## Where it lives
-- `db/migrations/0049_v2914_secure_systems.sql`: settings (`secure_*` in `task_settings`), `secure_kit`, `secure_tasks`, `secure_bundles`,
+- `db/migrations/0049_v2914_secure_systems.sql` (and `0050`, which sets the $100 pay): settings (`secure_*` in `task_settings`), `secure_kit`, `secure_tasks`, `secure_bundles`,
   `secure_attempts`, `secure_ai_runs`, the functions; the kit's pin and the names are for the service role only.
 - `server/secure.mjs` (the kit and the structure check), `server/secure-review.mjs` (DeepSeek), `server/api.mjs` (`/secure/*`,
   `/admin/secure/*`, `runSecureQueue`), `netlify/functions/secure-queue.mjs`.
