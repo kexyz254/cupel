@@ -1,8 +1,8 @@
-// Cupel 2.9.14: Secure systems tasks, an offer of its own beside Task intake ($120 per accepted task, flat; Cupel runs the attempts).
+// Cupel 2.9.14: Secure systems tasks, an offer of its own beside Task intake ($100 per accepted task, flat; Cupel runs the attempts).
 // Part 1 checks the kit reader and the structure check without a database, on a made-up kit (its verifier, template and names are
 // invented here: the real kit never enters the repository): a complete task passes with no notes, and each rule refuses what it must.
 // Part 2 runs the API against a fresh local database: publishing the kit (the kit's zip, or a zip that holds it), the public rule, the
-// kit for signed-in accounts only, submitting, Cupel's runs and attempts and where they put a task, accepting ($120, no Task intake
+// kit for signed-in accounts only, submitting, Cupel's runs and attempts and where they put a task, accepting ($100, no Task intake
 // bonus), returning and new versions, the settings, the names Cupel adds, DeepSeek's queue, and who may do what.
 // Part 3 upgrades a database from 2.9.13 with Task intake work in it. Part 4 checks that nothing this release ships names the client.
 // Run: node test/v2914_test.mjs
@@ -214,7 +214,7 @@ const ATT = { model: 'gpt-6.3-astra', effort: 'xhigh', budget_minutes: 150, agen
 const attempts = (t, counts, extra = {}) => call(admin, 'POST', '/admin/secure/' + t.id + '/attempts', { ...ATT, ...counts, ...extra });
 
 r = await call(null, 'GET', '/secure/rule');
-check('the public rule: $120, 5 attempts, at least 2 working, at most 1 secure, both models, and not open before the kit', ok(r) && r.body.pay_cents === 12000 && r.body.attempts === 5 && r.body.min_working === 2 &&
+check('the public rule: $100, 5 attempts, at least 2 working, at most 1 secure, both models, and not open before the kit', ok(r) && r.body.pay_cents === 10000 && r.body.attempts === 5 && r.body.min_working === 2 &&
   r.body.max_secure === 1 && r.body.models.length === 2 && r.body.models[1].label === 'Claude Opus 5.6' && r.body.ready === false && r.body.on === true, r.body);
 check('the public rule names nothing of the kit', !/zenith|acme|prefix|package/i.test(JSON.stringify(r.body)));
 r = await send(e1, fresh());
@@ -262,7 +262,7 @@ check('the tab knows who takes part: a business account, a suspended expert, an 
 const zip1 = fresh();
 r = await send(e1, zip1, { declarations: { ...DECL, ai_used: true, ai_tools: 'test data' } });
 const t1 = r.body;
-check('a complete task is taken: SYS-0001, submitted, offered $120, DeepSeek shown off (not connected here)', ok(r) && t1.code === 'SYS-0001' && t1.status === 'submitted' && t1.offer_cents === 12000 &&
+check('a complete task is taken: SYS-0001, submitted, offered $100, DeepSeek shown off (not connected here)', ok(r) && t1.code === 'SYS-0001' && t1.status === 'submitted' && t1.offer_cents === 10000 &&
   t1.ai.status === 'off' && t1.flags.length === 0 && t1.verdict.attempts === 5 && t1.verdict.budget_minutes === 150, r.body);
 check('it is sent under the secure-systems terms and the kit\'s checksum is logged', sql(`select declarations ->> 'terms' from app.secure_tasks where id = '${t1.id}'`) === 'secure-2026-12a' &&
   sql(`select detail ->> 'kit_sha256' from app.audit_log where action = 'secure.submit' and entity_id = '${t1.id}'`) === sha(KIT));
@@ -326,14 +326,14 @@ check('an unworkable task cannot be accepted', r.status === 400 && /too few of C
 r = await send(e1, fresh());
 check('three tasks waiting: a fourth waits its turn', r.status === 400 && /already have 3 task/.test(r.body.error), r.body);
 
-// accepting: $120, no Task intake bonus
+// accepting: $100, no Task intake bonus
 r = await call(admin, 'POST', '/admin/secure/' + t1.id + '/decide', { decision: 'accept' });
-check('accepting pays the $120 offered, as an earning at once', ok(r) && r.body.status === 'accepted' && r.body.pay_cents === 12000 && r.body.paid.amount_cents === 12000 && r.body.paid.status === 'available', r.body.paid);
+check('accepting pays the $100 offered, as an earning at once', ok(r) && r.body.status === 'accepted' && r.body.pay_cents === 10000 && r.body.paid.amount_cents === 10000 && r.body.paid.status === 'available', r.body.paid);
 check('the earning names the Secure systems task and nothing else', sql(`select count(*) from app.task_earnings where secure_task_id = '${t1.id}' and claim_id is null and intake_task_id is null and intake_bonus_task_id is null`) === '1');
 r = await call(e1, 'GET', '/secure/mine');
-check('the expert has earned $120 here', ok(r) && r.body.earned_cents === 12000);
+check('the expert has earned $100 here', ok(r) && r.body.earned_cents === 10000);
 r = await call(e1, 'GET', '/tasks/mine');
-check('...and it is in their balance for a payout, like any Cupel pay', ok(r) && r.body.summary && r.body.summary.available_cents >= 12000, r.body.summary);
+check('...and it is in their balance for a payout, like any Cupel pay', ok(r) && r.body.summary && r.body.summary.available_cents >= 10000, r.body.summary);
 r = await call(admin, 'POST', '/admin/secure/' + t1.id + '/attempts', { ...ATT, working: 1 });
 check('an accepted task takes no more attempts', r.status === 400 && /while a task waits for Cupel/.test(r.body.error));
 r = await call(admin, 'POST', '/admin/secure/attempts/' + mine1.attempts[0].id + '/remove');
@@ -343,10 +343,10 @@ const more = [];
 for (let i = 0; i < 2; i++) { const t = (await send(e2, fresh())).body; await attempts(t, { working: 4 }); more.push((await call(admin, 'POST', '/admin/secure/' + t.id + '/decide', { decision: 'accept' })).body); }
 const t4 = (await send(e2, fresh())).body; await attempts(t4, { working: 4 });
 r = await call(admin, 'POST', '/admin/secure/' + t4.id + '/decide', { decision: 'accept' });
-check('three accepted Secure systems tasks pay $120 each and no bonus (Task intake\'s bonus counts Task intake tasks only)', ok(r) && more.every((x) => x.pay_cents === 12000) &&
-  sql(`select count(*) || ' ' || sum(amount_cents) from app.task_earnings where worker_id = '${e2.sub}'`) === '3 36000' && sql('select count(*) from app.task_earnings where intake_bonus_task_id is not null') === '0');
+check('three accepted Secure systems tasks pay $100 each and no bonus (Task intake\'s bonus counts Task intake tasks only)', ok(r) && more.every((x) => x.pay_cents === 10000) &&
+  sql(`select count(*) || ' ' || sum(amount_cents) from app.task_earnings where worker_id = '${e2.sub}'`) === '3 30000' && sql('select count(*) from app.task_earnings where intake_bonus_task_id is not null') === '0');
 r = await call(admin, 'GET', '/admin/secure');
-check('the inbox: counts, paid this month and in all, the kit, the expert\'s name for payment', ok(r) && r.body.counts.accepted === 4 && r.body.paid_total_cents === 48000 && r.body.kit.version === VERSION &&
+check('the inbox: counts, paid this month and in all, the kit, the expert\'s name for payment', ok(r) && r.body.counts.accepted === 4 && r.body.paid_total_cents === 40000 && r.body.kit.version === VERSION &&
   r.body.tasks.some((x) => x.contributor && x.contributor.email === 'e1@cupel.test') && r.body.ai.configured === false, { counts: r.body.counts, paid: r.body.paid_total_cents });
 const lightOne = r.body.tasks.find((x) => x.id === t1.id);
 check('a decided task comes without its long texts (loaded on demand)', lightOne && !lightOne.summary.instruction && !lightOne.summary.rationale && lightOne.summary.name === 'zenith/tag-store');
@@ -379,16 +379,16 @@ check('Cupel changes the pay and adds a name never to appear', ok(r) && r.body.p
 r = await send(e1, fresh({ add: { 'tests/functional/run-codes.sh': '#!/usr/bin/env bash\n# the orbit suite\nexit 0\n' } }));
 check('an upload with that name is refused', r.status === 400 && r.body.checks.hard.some((h) => /Never name "orbit"/.test(h)), r.body.checks);
 const t6 = (await send(e1, fresh())).body;
-check('a task sent after the change is offered $150; one sent before keeps $120', t6.offer_cents === 15000 && (await call(e1, 'GET', '/secure/mine')).body.tasks.find((x) => x.id === t5.id).offer_cents === 12000);
+check('a task sent after the change is offered $150; one sent before keeps $100', t6.offer_cents === 15000 && (await call(e1, 'GET', '/secure/mine')).body.tasks.find((x) => x.id === t5.id).offer_cents === 10000);
 await attempts(t5, { working: 4 });
 r = await call(admin, 'POST', '/admin/secure/' + t5.id + '/decide', { decision: 'accept' });
-check('...and is paid the $120 it was offered', ok(r) && r.body.pay_cents === 12000);
+check('...and is paid the $100 it was offered', ok(r) && r.body.pay_cents === 10000);
 r = await call(admin, 'PATCH', '/admin/secure/settings', { models: [{ model: 'claude-opus-5-6', effort: 'xhigh', label: 'Claude Opus 5.6' }] });
 check('the attempt models can change', ok(r) && r.body.models.length === 1);
 r = await call(admin, 'PATCH', '/admin/secure/settings', { on: false });
 r = await send(e2, fresh());
 check('closed: no task is taken', r.status === 400 && /closed for now/.test(r.body.error));
-await call(admin, 'PATCH', '/admin/secure/settings', { on: true, pay_cents: 12000, names: [], models: [{ model: 'gpt-6.3-astra', effort: 'xhigh', label: 'GPT-6.3 Astra' }, { model: 'claude-opus-5-6', effort: 'xhigh', label: 'Claude Opus 5.6' }] });
+await call(admin, 'PATCH', '/admin/secure/settings', { on: true, pay_cents: 10000, names: [], models: [{ model: 'gpt-6.3-astra', effort: 'xhigh', label: 'GPT-6.3 Astra' }, { model: 'claude-opus-5-6', effort: 'xhigh', label: 'Claude Opus 5.6' }] });
 
 // a new kit: what a task was checked against stays with it
 const KIT2_FILES = kitFiles().map((f) => f); const KIT2 = makeZip(KIT2_FILES.concat([{ path: 'acme-starter/CHANGES.md', data: 'v2' }]));
@@ -440,16 +440,16 @@ for (const f of MIG.filter((x) => x < '0049')) psql(['-f', `netlify/database/mig
 psql(['-c', `insert into app.profiles (id, email, full_name) values ('${e1.sub}', 'e1@cupel.test', 'Amina Expert') on conflict do nothing;
   insert into app.intake_tasks (id, contributor_id, domain, status) values ('11111111-1111-4111-8111-111111111111', '${e1.sub}', 'Physics', 'accepted');
   insert into app.task_earnings (worker_id, amount_cents, intake_task_id) values ('${e1.sub}', 8000, '11111111-1111-4111-8111-111111111111');`], DB3);
-psql(['-f', 'netlify/database/migrations/' + MIG.find((x) => x.startsWith('0049'))], DB3);
+for (const f of MIG.filter((x) => x >= '0049')) psql(['-f', `netlify/database/migrations/${f}`], DB3);
 check('upgrading keeps Task intake\'s work and settings as they were', sql(`select count(*) || ' ' || sum(amount_cents) from app.task_earnings`, DB3) === '1 8000' &&
   sql('select intake_pay_cents || \' \' || intake_bonus_cents || \' \' || intake_max_passes from app.task_settings', DB3) === '8000 2000 4');
-check('...and adds Secure systems at $120, 5 attempts, 2 working, 1 secure, not ready until a kit', sql('select app.secure_rule() ->> \'pay_cents\' || \' \' || (app.secure_rule() ->> \'ready\')', DB3) === '12000 false' &&
+check('...and adds Secure systems at $100, 5 attempts, 2 working, 1 secure, not ready until a kit', sql('select app.secure_rule() ->> \'pay_cents\' || \' \' || (app.secure_rule() ->> \'ready\')', DB3) === '10000 false' &&
   sql('select secure_attempts || \' \' || secure_min_working || \' \' || secure_max_secure from app.task_settings', DB3) === '5 2 1');
-check('the migration runs twice without harm', (() => { try { psql(['-f', 'netlify/database/migrations/' + MIG.find((x) => x.startsWith('0049'))], DB3); return true; } catch { return false; } })());
+check('the migration runs twice without harm', (() => { try { for (const f of MIG.filter((x) => x >= '0049')) psql(['-f', `netlify/database/migrations/${f}`], DB3); return true; } catch { return false; } })());
 
 // ===== part 4: nothing this release ships names the client or its program (checked by hash: this file names neither) =====
 const BANNED = new Set(['e00811bb53630e3bb65a55380e7bb6c427b8ef895015915d7711a9fb9c93660a', 'e26717241346a1b2003c005d8f46b5147f9bdcf3062b43010d99796436bc8586', '633928652af260e5e257c6c76ec279f8509ac6a5ee3ea0fb375ed9e338d13896']);
-const shipped = ['server/secure.mjs', 'server/secure-review.mjs', 'netlify/functions/secure-queue.mjs', 'db/migrations/0049_v2914_secure_systems.sql', 'app/portal.js', 'app/portal.css', 'build.py',
+const shipped = ['server/secure.mjs', 'server/secure-review.mjs', 'netlify/functions/secure-queue.mjs', 'db/migrations/0049_v2914_secure_systems.sql', 'db/migrations/0050_v2914_secure_systems_pay.sql', 'app/portal.js', 'app/portal.css', 'build.py',
   'dist/netlify/secure-systems.html', 'dist/netlify/app.html', 'dist/netlify/intake.html', 'docs/secure-systems.md', 'test/v2914_test.mjs', 'test/v2914_e2e.py', 'test/lib/secure_fixture.mjs', 'test/devserver.mjs', 'README.md', 'server/api.mjs', 'server/intake-review.mjs', 'netlify.toml'].filter((f) => existsSync(f));
 const named = shipped.filter((f) => (readFileSync(f, 'utf8').toLowerCase().match(/[a-z0-9]+/g) || []).some((w) => BANNED.has(sha(w))));
 check('no file of this release names the client or its program (' + shipped.length + ' files)', named.length === 0 && shipped.length >= 18, named);

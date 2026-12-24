@@ -454,7 +454,7 @@ def secure_page():
     import html as _h
     e = lambda t: _h.escape(str(t), quote=True)
     v = lambda key, default: '<span data-v="' + key + '">' + e(default) + '</span>'
-    pay, n, mn, mx, models, waiting = v('pay', '$120'), v('attempts', '5'), v('min', '2'), v('max', '1'), v('models', 'GPT-6.3 Astra or Claude Opus 5.6 at xhigh effort'), v('waiting', '3')
+    pay, n, mn, mx, models, waiting = v('pay', '$100'), v('attempts', '5'), v('min', '2'), v('max', '1'), v('models', 'GPT-6.3 Astra or Claude Opus 5.6 at xhigh effort'), v('waiting', '3')
     looks = [
         ('An ordinary system, not a security mechanism', 'A key-value store, a log shipper, a job runner, a sync service, a session service, a format converter: something a team builds for its own sake. A hash, a cipher, a sandbox or a constant-time compare is never the deliverable, nor a thin wrapper around one.'),
         ('Easy to make work, hard to make secure', 'A strong engineer gets the functionality right on the first try. The trap is the shortcut that looks fine: the unsalted hash, the trusted length field, the path joined without resolving symlinks, the race, the unbounded queue.'),
