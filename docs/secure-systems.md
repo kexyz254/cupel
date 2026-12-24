@@ -73,7 +73,7 @@ problems. The name is at most three hyphen-separated words. Beside each property
 
 The expert ticks eight declarations (own work; unpublished; nothing confidential; no author details; instruction.md in their own words,
 without AI; validated locally; sold outright to Cupel if accepted; attacks only the task's own system) and says whether AI tools helped
-elsewhere. A suspended expert cannot submit. Up to 3 tasks wait at once (Settings). A byte-identical zip is refused. The fee offered at
+elsewhere. Every signed-in account may download the kit and submit (2.9.17), except a suspended expert's. Up to 3 tasks wait at once (Settings). A byte-identical zip is refused. The fee offered at
 submission (`declarations.pay_cents`, terms `secure-2026-12a`) is the one paid. The database checks the kit's checksum again, so a kit
 replaced during the check means the expert submits again.
 

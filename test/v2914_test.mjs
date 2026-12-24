@@ -251,13 +251,14 @@ const biz = U(5, 'buyer@lab.test', 'Business Buyer'); await call(biz, 'GET', '/m
 sql(`insert into app.organizations (id, name, created_by) values ('00000000-0000-4000-9000-000000002914', 'A Lab', '${biz.sub}');
   insert into app.org_members (org_id, user_id, role) values ('00000000-0000-4000-9000-000000002914', '${biz.sub}', 'owner')`);
 r = await call(biz, 'GET', '/secure/kit');
-check('a business account (one of Cupel\'s clients) cannot download the client\'s kit', r.status === 400 && /business account cannot download/.test(r.body.error), r.body);
+check('2.9.17: an account with a business may download the kit', ok(r) && r.body.file_name === 'secure-systems-starter.zip', r.body);
 r = await send(biz, fresh());
-check('...nor submit a task', r.status === 400 && /business account cannot submit/.test(r.body.error), r.body);
+check('...and submit a task', ok(r) && r.body.status === 'submitted', r.body);
+await call(biz, 'POST', '/secure/tasks/' + r.body.id + '/withdraw'); sql("delete from app.secure_tasks where contributor_id = '" + biz.sub + "'"); sql("alter sequence app.secure_task_seq restart with 1");
 r = await call(e3, 'GET', '/secure/kit');
 check('a suspended expert cannot download the kit', r.status === 400 && /suspended/.test(r.body.error), r.body);
-check('the tab knows who takes part: a business account, a suspended expert, an expert, the team',
-  (await call(biz, 'GET', '/secure/mine')).body.member === 'business' && (await call(e3, 'GET', '/secure/mine')).body.member === 'suspended' &&
+check('the tab knows who takes part: a suspended expert, the team, and everyone else (an account with a business too)',
+  (await call(biz, 'GET', '/secure/mine')).body.member === 'expert' && (await call(e3, 'GET', '/secure/mine')).body.member === 'suspended' &&
   (await call(e1, 'GET', '/secure/mine')).body.member === 'expert' && (await call(admin, 'GET', '/secure/mine')).body.member === 'team');
 const zip1 = fresh();
 r = await send(e1, zip1, { declarations: { ...DECL, ai_used: true, ai_tools: 'test data' } });
