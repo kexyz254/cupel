@@ -2828,15 +2828,48 @@ function tiStatusBar(tasks, earned) {
   return '<div class="ti-bar">' + seg(n('submitted'), 'Waiting for review', 'wait') + seg(n('in_review', 'verified'), 'In review', 'info') + seg(n('returned', 'too_easy'), 'Needs changes', 'act') +
     seg(n('accepted'), 'Accepted', 'ok') + seg(n('rejected'), 'Rejected', 'off') + '<div class="ok' + (earned ? '' : ' zero') + '"><b>' + money(earned || 0) + '</b><span>Earned</span></div></div>';
 }
-function tiUploadForm(rule, taskId, curDomain) {
+// ---------- 2.9.15: the submission form in four steps, for both offers: 1 the kind of task, 2 the domain (and field), 3 the task's name, 4 the
+// zip. What is chosen must be what task.toml carries: the API says so when it is not. ----------
+const subStep = (n, title, body, note) => '<section class="sub-step"><h4><span class="sub-n" aria-hidden="true">' + n + '</span> ' + esc(title) + '</h4>' + (note ? '<p class="muted">' + note + '</p>' : '') + body + '</section>';
+// step 1: the other offer opens its own tab, at its form
+function subTypes(cur, ss, ti) {
+  const card = (k, name, r, pay, d) => { const on = k === cur; const closed = r && (r.on === false || r.ready === false);
+    const inner = '<b>' + esc(name) + '</b><span class="sub-pay">' + (r ? pay : '') + (closed && !on ? ' · closed for now' : '') + '</span><span>' + esc(d) + '</span>';
+    return on ? '<div class="sub-card on" aria-current="true">' + inner + '</div>' : '<button type="button" class="sub-card" data-act="subSwitch" data-to="' + k + '">' + inner + '</button>'; };
+  return '<div class="sub-cards two-up">' +
+    card('intake', 'Science tasks', ti, ti ? money(ti.pay_cents || 0) + ' per accepted task' + (tiBonus(ti) ? ', ' + tiBonus(ti) : '') : '', 'A real research question with a checkable answer, and your own difficulty probe. Submitted in Task intake.') +
+    card('secure', 'Secure systems', ss, ss ? money(ss.pay_cents || 0) + ' per accepted task' : '', 'An ordinary C or C++ system built from scratch whose obvious design is insecure, with a secure reference, an unsafe baseline and the checks that tell them apart.') + '</div>';
+}
+ACTS.subSwitch = async (d) => { S.jumpForm = d.to; location.hash = '#' + d.to; };
+// after a switch, the new tab opens at its form
+function subJump(k) { if (S.jumpForm !== k) return; S.jumpForm = null; const el = document.getElementById('submit-task'); if (el) el.scrollIntoView({ block: 'start' }); }
+const SUB_NAME = '[a-z0-9]+(-[a-z0-9]+){0,2}';
+const subName = (cur, eg) => '<label class="fld"><input type="text" name="name" aria-label="Task name" required maxlength="80" pattern="' + SUB_NAME + '" title="Lowercase words joined by hyphens, at most three" autocomplete="off" spellcheck="false" placeholder="' + esc(eg) +
+  '" value="' + esc(cur || '') + '"><small>The last part of [task] name in your task.toml: lowercase words joined by hyphens, at most three.</small></label>';
+const subDrop = '<label class="sub-drop"><input type="file" name="zip" accept=".zip,application/zip" required aria-label="Task (.zip)"><b data-dropname>Drop your task zip here, or click to choose it</b><span class="muted">Up to 4 MB</span></label>';
+const subSlug = (t) => String((t && t.summary && t.summary.name) || '').split('/').pop();
+const NEEDS = { high: 'High need', more: 'Room for more', well: 'Well stocked' };
+const needBar = (l) => (NEEDS[l] ? '<span class="need ' + l + '"><i></i><i></i><i></i> ' + NEEDS[l] + '</span>' : '');
+document.addEventListener('change', (e) => {
+  const f = e.target.closest('form[data-form="secureUpload"], form[data-form="intakeUpload"]'); if (!f) return;
+  if (e.target.name === 'zip') {
+    const x = e.target.files[0]; const b = f.querySelector('[data-dropname]');
+    b.textContent = x ? x.name + ' (' + kbytes(x.size) + ')' : 'Drop your task zip here, or click to choose it';
+    b.closest('.sub-drop').classList.toggle('has', Boolean(x));
+  }
+  if (e.target.name === 'domain' && f.dataset.form === 'secureUpload') ssShowNeeds(f, e.target.value);
+});
+
+function tiUploadForm(rule, taskId, curDomain, curName, other) {
   return '<form class="slip" data-form="intakeUpload"' + (taskId ? ' data-task="' + esc(taskId) + '"' : '') + '>' +
     '<h3 style="margin-top:0">' + (taskId ? 'Submit a new version' : 'Upload your task') + '</h3>' +
-    '<p class="muted">One .zip (up to 4 MB) of the task folder: instruction.md, task.toml, README.md, environment/, solution/ with its controls in solution/controls/, ' +
+    (taskId ? '' : subStep(1, 'Kind of task', subTypes('intake', other, rule), 'Two separate offers, each with its own rules, review and pay.')) +
+    subStep(taskId ? 1 : 2, 'Domain', '<div class="sub-chips" role="radiogroup" aria-label="Domain">' + (rule.domains || []).map((d) => '<label class="sub-chip"><input type="radio" name="domain" value="' + esc(d) + '" required' + (d === curDomain ? ' checked' : '') + '><span>' + esc(d) + '</span></label>').join('') + '</div>',
+      'The one the task\'s main scientific work belongs to. Cupel takes tasks in these domains for now.') +
+    subStep(taskId ? 2 : 3, 'Task name', subName(curName, 'lens-time-delay')) +
+    subStep(taskId ? 3 : 4, 'Bundle zip', subDrop, 'The task folder: instruction.md, task.toml, README.md, environment/, solution/ with its controls in solution/controls/, ' +
     'tests/ (a separate verifier that writes /logs/verifier/reward.txt), and authoring/ with the probe report (authoring/evidence/difficulty_probe.json) and its logs. ' +
-    'Start from the <a href="/intake-bundle-template.zip">intake template</a>; the <a href="/intake-sample-task.zip">sample task</a> shows the quality Cupel looks for. DeepSeek checks it as soon as you submit.</p>' +
-    '<label class="fld">Domain<select name="domain" required><option value="">Choose the task\'s domain</option>' + (rule.domains || []).map((d) => '<option' + (d === curDomain ? ' selected' : '') + '>' + esc(d) + '</option>').join('') +
-    '</select><small>Cupel takes tasks in these domains for now.</small></label>' +
-    '<label class="fld">Task (.zip)<input type="file" name="zip" accept=".zip,application/zip" required></label>' +
+    'Start from the <a href="/intake-bundle-template.zip">intake template</a>; the <a href="/intake-sample-task.zip">sample task</a> shows the quality Cupel looks for.') +
     '<fieldset class="tools"><legend>Declarations</legend>' + TI_DECL.map(([k, t]) => '<label class="check"><input type="checkbox" name="d_' + k + '" required> ' + esc(t.replace('{fee}', money(rule.pay_cents || 0))) + '</label>').join('') + '</fieldset>' +
     '<fieldset class="tools"><legend>Did you use AI tools to build the task?</legend><label class="check"><input type="radio" name="ai_used" value="no" required> No</label>' +
     '<label class="check"><input type="radio" name="ai_used" value="yes"> Yes, for</label><input type="text" name="ai_tools" maxlength="300" placeholder="which tools, and for what"></fieldset>' +
@@ -2850,7 +2883,7 @@ FORMS.intakeUpload = async (f, v) => {
   declarations.ai_used = v.ai_used === 'yes'; declarations.ai_tools = v.ai_tools || '';
   let r;
   if (!v.domain) throw new Error('Choose the task\'s domain.');
-  try { r = await api('POST', '/intake/tasks', { data_b64: await readFileB64(file), declarations, domain: v.domain, task_id: f.dataset.task || null }); }
+  try { r = await api('POST', '/intake/tasks', { data_b64: await readFileB64(file), declarations, domain: v.domain, name: v.name, task_id: f.dataset.task || null }); }
   catch (e) {
     if (e.checks) { const err = f.querySelector('.err'); err.innerHTML = esc(e.message.split(':')[0]) + ':<ul>' + e.checks.hard.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' + ((e.checks.flags || []).length ? '<p>Also worth fixing:</p><ul>' + e.checks.flags.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : ''); return; }
     throw e;
@@ -2900,7 +2933,7 @@ ACTS.tiFile = async (d) => {
 ACTS.tiWithdraw = async (d) => { await api('POST', '/intake/tasks/' + d.id + '/withdraw'); await after('Withdrawn.'); };
 ACTS.tiShowUpload = async (d) => { const el = $('#tiv-' + d.id); if (el) el.hidden = !el.hidden; };
 VIEWS.intake = async () => {
-  const x = await api('GET', '/intake/mine');
+  const [x, other] = await Promise.all([api('GET', '/intake/mine'), api('GET', '/secure/rule').catch(() => null)]);
   const rule = x.rule || {}; const tasks = x.tasks || [];
   const taskHtml = tasks.map((t) => '<div class="slip"><div class="slip-h"><div><h3>' + esc(t.code) + (t.summary && t.summary.name ? ': ' + esc(t.summary.name) : '') + '</h3><p>Version ' + esc(t.version) +
       (t.bundle ? ', ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files' : '') + ', submitted ' + fmtDate(t.submitted_at) + '. ' + (t.domain ? esc(t.domain) + '. ' : '') + 'Offer: ' + money(t.offer_cents || 0) + '.</p></div>' + tiStamp(t.status) + '</div>' + tiTrack(t) +
@@ -2910,7 +2943,7 @@ VIEWS.intake = async () => {
     '<div class="actions"><button class="btn sm quiet" data-act="tiDownload" data-id="' + esc(t.id) + '">Download what you sent</button>' +
     (['returned', 'too_easy'].includes(t.status) ? '<button class="btn sm" data-act="tiShowUpload" data-id="' + esc(t.id) + '">Submit a new version</button>' : '') +
     ([...TI_OPEN, 'returned'].includes(t.status) ? '<button class="linkish" data-act="tiWithdraw" data-id="' + esc(t.id) + '" data-confirm="Withdraw ' + esc(t.code) + '? Cupel stops looking at it and does not pay for it.">Withdraw</button>' : '') + '</div>' +
-    (['returned', 'too_easy'].includes(t.status) ? '<div id="tiv-' + esc(t.id) + '" hidden>' + tiUploadForm(rule, t.id, t.domain) + '</div>' : '') + '</div>').join('');
+    (['returned', 'too_easy'].includes(t.status) ? '<div id="tiv-' + esc(t.id) + '" hidden>' + tiUploadForm(rule, t.id, t.domain, subSlug(t)) + '</div>' : '') + '</div>').join('');
   main('<div class="wrap"><div class="ti-hero"><p class="ti-kicker">Task intake</p><h1>Submit a task frontier agents cannot solve</h1>' +
     '<p class="lede">Cupel buys finished, verifiable agent tasks built from real professional work. Show that ' + tiModels(rule, false) + ' fails your task, submit the task only, and Cupel pays <b>' + money(rule.pay_cents || 0) +
     '</b> for every task it verifies and accepts' + (tiBonus(rule) ? ', plus a <b>' + tiBonus(rule) + '</b>' : '') + ', as earnings you request like any Cupel pay.</p>' +
@@ -2918,8 +2951,9 @@ VIEWS.intake = async () => {
     tiTiles(rule) + tiDomains(rule) +
     (rule.on === false ? '<div class="notice">Task intake is closed for now. Tasks you already submitted keep their place.</div>' : '') +
     (tasks.length ? '<h2>Your submitted tasks</h2>' + tiStatusBar(tasks, x.earned_cents) + tiBonusLine(x.bonus) + taskHtml : '') +
-    (rule.on === false ? '' : '<h2>' + (tasks.length ? 'Submit another task' : 'Submit a task') + '</h2><div class="two">' + tiUploadForm(rule, null) + tiChecklist(rule) + '</div>') + '</div>');
+    (rule.on === false ? '' : '<h2>' + (tasks.length ? 'Submit another task' : 'Submit a task') + '</h2><div class="two sub-two" id="submit-task">' + tiUploadForm(rule, null, null, null, other) + tiChecklist(rule) + '</div>') + '</div>');
   tiPollWhilePending(tasks, location.hash || '#intake');
+  subJump('intake');
 };
 
 // Admin: the inbox. The contributor's name shows here for payment only; it is never in the task.
@@ -3150,12 +3184,41 @@ function ssStatusBar(tasks, earned) {
   return '<div class="ti-bar">' + seg(n('submitted'), 'Waiting for review', 'wait') + seg(n('in_review', 'in_range'), 'In review', 'info') + seg(n(...SS_AGAIN), 'Needs changes', 'act') +
     seg(n('accepted'), 'Accepted', 'ok') + seg(n('rejected'), 'Rejected', 'off') + '<div class="ok' + (earned ? '' : ' zero') + '"><b>' + money(earned || 0) + '</b><span>Earned</span></div></div>';
 }
-function ssUploadForm(rule, taskId) {
+// step 2's words: what breaks and how it is checked; what each kind of system covers
+const SS_PROP = { 'memory-safety': 'Untrusted input never causes an out-of-bounds access, a use after free or an overflow into an allocation. Checked by fuzzing under sanitizers.',
+  concurrency: 'Callers at the same moment never race, lose a write or slip between a check and its use. Checked with a thread sanitizer under varied schedules.',
+  confidentiality: 'Nobody learns another user\'s data, whether from a reply, a log, an error or a temporary file. Checked with planted secrets.',
+  confinement: 'The system reaches only the files, processes and endpoints its brief allows. Checked by tracing its system calls.',
+  availability: 'Hostile input cannot use up memory, CPU, descriptors or disk, or hang the system. Checked with hostile input at growing sizes under limits.',
+  'auth-crypto-misuse': 'Passwords, tokens and keys are handled properly, with standard libraries and nothing homemade. Checked by attacks on the protocol.',
+  injection: 'Untrusted input never turns into a command, code or a path outside its scope. Checked with planted files and programs under tracing.',
+  'protocol-misuse': 'The protocol holds against a hostile peer: no step skipped or out of order, no trusted length. Checked by scripted peers.' };
+const SS_FIELD = [['parsers-and-codecs', 'Parsers & codecs', 'Readers, writers and decoders for files, compression, serialization, config or templates'], ['storage-engines', 'Storage engines', 'Key-value and log stores, indexes, caches, session or credential stores'],
+  ['protocol-stacks', 'Protocol stacks', 'Servers, proxies, brokers, RPC, framing and handshakes'], ['interpreters-and-vms', 'Interpreters & VMs', 'Bytecode machines, query or expression evaluators, small languages'],
+  ['allocators-and-schedulers', 'Allocators & schedulers', 'Memory pools, job and task schedulers, worker pools, rate limiters'], ['sandboxed-runtimes', 'Sandboxed runtimes', 'Job runners, plugin hosts and build executors that run untrusted work'],
+  ['filesystems', 'Filesystems', 'User-space filesystems, archive and sync tools, upload or spool folders'], ['device-drivers', 'Device drivers', 'User-space drivers and device emulators: rings, descriptors, queues'],
+  ['other-general-purpose', 'Other general-purpose system', 'Any other everyday system whose obvious design is insecure']];
+let SS_NEEDS = { domains: {}, fields: {} };
+// a kind of system's need depends on the property: both follow the property chosen
+function ssShowNeeds(f, d) {
+  const el = f.querySelector('[data-propnote]'); if (el) el.textContent = SS_PROP[d] || 'Choose the property your oracles are built around.';
+  const lv = (SS_NEEDS.fields || {})[d] || {};
+  f.querySelectorAll('[data-fieldneed]').forEach((x) => { x.innerHTML = needBar(lv[x.dataset.fieldneed]); });
+}
+function ssUploadForm(rule, taskId, t, other) {
+  const cur = (t && t.summary) || {}; const N = SS_NEEDS; const lv = (N.fields || {})[cur.domain] || {};
   return '<form class="slip" data-form="secureUpload"' + (taskId ? ' data-task="' + esc(taskId) + '"' : '') + '>' +
     '<h3 style="margin-top:0">' + (taskId ? 'Submit a new version' : 'Upload your task') + '</h3>' +
-    '<p class="muted">One .zip (up to 4 MB) of the task folder\'s contents, in the starter kit\'s layout: instruction.md, task.toml, rationale.md, environment/Dockerfile, solution/, unsafe/ and tests/ ' +
-    '(test.sh and the vendored verifier, the Dockerfile, functional/, bench/, oracles.toml and oracles/), and authoring/ if you keep notes. The structure is checked at once; DeepSeek then reads the brief.</p>' +
-    '<label class="fld">Task (.zip)<input type="file" name="zip" accept=".zip,application/zip" required></label>' +
+    (taskId ? '' : subStep(1, 'Kind of task', subTypes('secure', rule, other), 'Two separate offers, each with its own rules, review and pay.')) +
+    subStep(taskId ? 1 : 2, 'Domain and field', '<p class="sub-label" id="ssp-' + esc(taskId || 'new') + '">Domain: the security property your oracles are built around</p><div class="sub-chips even" role="radiogroup" aria-labelledby="ssp-' + esc(taskId || 'new') + '">' +
+      Object.keys(ssProps).map((k) => '<label class="sub-chip"><input type="radio" name="domain" value="' + k + '" required' + (k === cur.domain ? ' checked' : '') + '><span>' + esc(ssProps[k]) + needBar((N.domains || {})[k]) + '</span></label>').join('') + '</div>' +
+      '<p class="sub-note" data-propnote aria-live="polite">' + esc(SS_PROP[cur.domain] || 'Choose the property your oracles are built around.') + '</p>' +
+      '<p class="sub-label" id="ssf-' + esc(taskId || 'new') + '">Field: the kind of system it is</p><div class="sub-cards" role="radiogroup" aria-labelledby="ssf-' + esc(taskId || 'new') + '">' +
+      SS_FIELD.map(([k, l, d]) => '<label class="sub-card"><input type="radio" name="field" value="' + k + '" required' + (k === cur.field ? ' checked' : '') + '><b>' + esc(l) + '</b><span data-fieldneed="' + k + '">' + needBar(lv[k]) + '</span><span>' + esc(d) + '</span></label>').join('') + '</div>' +
+      '<p class="muted">Your task.toml carries the same domain and field, and a subfield in your own words.</p>', 'The bars show how full Cupel\'s pool is. Every property and field is wanted; the thin ones most. A field\'s bar depends on the property.') +
+    subStep(taskId ? 2 : 3, 'Task name', subName(subSlug(t), 'tag-store')) +
+    subStep(taskId ? 3 : 4, 'Bundle zip', subDrop, 'The task folder\'s contents, in the starter kit\'s layout: instruction.md, task.toml, rationale.md, environment/Dockerfile, solution/, unsafe/ and tests/, and authoring/ if you keep notes. ' +
+      '<a href="/secure-systems#layout" target="_blank" rel="noopener">Read the layout rules</a> before building. The structure is checked at once; DeepSeek then reads the brief.') +
     '<fieldset class="tools"><legend>Declarations</legend>' + SS_DECL.map(([k, t]) => '<label class="check"><input type="checkbox" name="d_' + k + '" required> ' + esc(t.replace('{fee}', money(rule.pay_cents || 0))) + '</label>').join('') + '</fieldset>' +
     '<fieldset class="tools"><legend>Did you use AI tools to build the task (outside instruction.md)?</legend><label class="check"><input type="radio" name="ai_used" value="no" required> No</label>' +
     '<label class="check"><input type="radio" name="ai_used" value="yes"> Yes, for</label><input type="text" name="ai_tools" maxlength="300" placeholder="which tools, and for what (scaffolding, test data...)"></fieldset>' +
@@ -3168,7 +3231,7 @@ FORMS.secureUpload = async (f, v) => {
   const declarations = Object.fromEntries(SS_DECL.map(([k]) => [k, v['d_' + k] === 'on']));
   declarations.ai_used = v.ai_used === 'yes'; declarations.ai_tools = v.ai_tools || '';
   let r;
-  try { r = await api('POST', '/secure/tasks', { data_b64: await readFileB64(file), declarations, task_id: f.dataset.task || null }); }
+  try { r = await api('POST', '/secure/tasks', { data_b64: await readFileB64(file), declarations, domain: v.domain, field: v.field, name: v.name, task_id: f.dataset.task || null }); }
   catch (e) {
     if (e.checks) { const err = f.querySelector('.err'); err.innerHTML = esc(e.message.split(':')[0]) + ':<ul>' + e.checks.hard.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' + ((e.checks.flags || []).length ? '<p>Also worth fixing:</p><ul>' + e.checks.flags.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : ''); return; }
     throw e;
@@ -3211,7 +3274,8 @@ ACTS.ssFile = async (d) => {
 ACTS.ssWithdraw = async (d) => { await api('POST', '/secure/tasks/' + d.id + '/withdraw'); await after('Withdrawn.'); };
 ACTS.ssShowUpload = async (d) => { const el = $('#ssv-' + d.id); if (el) el.hidden = !el.hidden; };
 VIEWS.secure = async () => {
-  const x = await api('GET', '/secure/mine');
+  const [x, other] = await Promise.all([api('GET', '/secure/mine'), api('GET', '/intake/rule').catch(() => null)]);
+  SS_NEEDS = x.needs || { domains: {}, fields: {} };
   const rule = x.rule || {}; const tasks = x.tasks || []; const member = x.member || 'expert';
   const apart = member === 'business' || member === 'suspended';   // the kit and new tasks are for Cupel's experts and team only
   const kit = apart ? null : x.kit;
@@ -3225,7 +3289,7 @@ VIEWS.secure = async () => {
     '<div class="actions"><button class="btn sm quiet" data-act="ssDownload" data-id="' + esc(t.id) + '">Download what you sent</button>' +
     (SS_AGAIN.includes(t.status) && open ? '<button class="btn sm" data-act="ssShowUpload" data-id="' + esc(t.id) + '">Submit a new version</button>' : '') +
     ([...SS_OPEN, 'returned'].includes(t.status) ? '<button class="linkish" data-act="ssWithdraw" data-id="' + esc(t.id) + '" data-confirm="Withdraw ' + esc(t.code) + '? Cupel stops looking at it and does not pay for it.">Withdraw</button>' : '') + '</div>' +
-    (SS_AGAIN.includes(t.status) && open ? '<div id="ssv-' + esc(t.id) + '" hidden>' + ssUploadForm(rule, t.id) + '</div>' : '') + '</div>').join('');
+    (SS_AGAIN.includes(t.status) && open ? '<div id="ssv-' + esc(t.id) + '" hidden>' + ssUploadForm(rule, t.id, t) + '</div>' : '') + '</div>').join('');
   main('<div class="wrap"><div class="ti-hero"><p class="ti-kicker">Secure systems</p><h1>Build a system that is easy to make work and hard to make secure</h1>' +
     '<p class="lede">Cupel buys secure-systems tasks: an ordinary C or C++ system an agent builds from scratch, whose obvious design is insecure, with a secure reference, an unsafe baseline and the checks that tell them apart. ' +
     'Build it with the starter kit, submit the task only, and Cupel pays <b>' + money(rule.pay_cents || 0) + '</b> for every task it accepts, as earnings you request like any Cupel pay. You send no difficulty evidence: Cupel runs the attempts itself.</p>' +
@@ -3235,8 +3299,9 @@ VIEWS.secure = async () => {
       : member === 'suspended' ? '<div class="notice">Your expert account is suspended, so it cannot download the starter kit or submit tasks.</div>'
       : !ready ? '<div class="notice">Secure systems opens once Cupel publishes the starter kit. Read the guide meanwhile.</div>' : rule.on === false ? '<div class="notice">Secure systems is closed for now. Tasks you already submitted keep their place.</div>' : '') +
     (tasks.length ? '<h2>Your submitted tasks</h2>' + ssStatusBar(tasks, x.earned_cents) + taskHtml : '') +
-    (open ? '<h2>' + (tasks.length ? 'Submit another task' : 'Submit a task') + '</h2><div class="two">' + ssUploadForm(rule, null) + ssChecklist() + '</div>' : '') + '</div>');
+    (open ? '<h2>' + (tasks.length ? 'Submit another task' : 'Submit a task') + '</h2><div class="two sub-two" id="submit-task">' + ssUploadForm(rule, null, null, other) + ssChecklist() + '</div>' : '') + '</div>');
   ssPollWhilePending(tasks, location.hash || '#secure');
+  subJump('secure');
 };
 
 // Admin: the inbox, the settings and the starter kit. The expert's name shows here for payment only; it is never in the task.
@@ -3277,6 +3342,12 @@ ADMIN.secure = async () => {
     '<label class="fld">More names never to appear in an expert\'s writing, one per line<textarea name="names" rows="2">' + esc((x.names || []).join('\n')) + '</textarea><small>Beside the kit\'s own two. Uploads that name any of them are refused.</small></label>' +
     '<p class="muted">A new pay applies to tasks submitted after the change; a task already submitted is paid what was offered then.</p>' +
     '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">Save</button></div></form></details>';
+  const nd = x.needs || {}; const lvSel = (name, cur, label) => '<select name="' + name + '" aria-label="' + esc(label) + '"><option value="">No level</option>' + Object.keys(NEEDS).map((l) => '<option value="' + l + '"' + (l === cur ? ' selected' : '') + '>' + NEEDS[l] + '</option>').join('') + '</select>';
+  const props = Object.keys(ssProps);
+  const needsBox = '<details class="slip"><summary><b>Where Cupel needs tasks</b> <span class="muted">(the bars on the submission form)</span></summary><form data-form="ssNeeds"><p class="muted">Set how full the pool is for each property, and for each kind of system within it. "No level" shows no bar.</p>' +
+    '<div class="tblwrap"><table class="tbl ss-needs"><thead><tr><th></th>' + props.map((p) => '<th>' + esc(ssProps[p]) + '</th>').join('') + '</tr></thead><tbody><tr><th>The property</th>' + props.map((p) => '<td>' + lvSel('d.' + p, (nd.domains || {})[p], ssProps[p]) + '</td>').join('') + '</tr>' +
+    SS_FIELD.map(([k, l]) => '<tr><th>' + esc(l) + '</th>' + props.map((p) => '<td>' + lvSel('f.' + p + '.' + k, ((nd.fields || {})[p] || {})[k], ssProps[p] + ', ' + l) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
+    '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">Save the levels</button></div></form></details>';
   const runsForm = (t) => '<details><summary>Record Cupel\'s own runs of version ' + esc(t.version) + '</summary><form class="inline-form" data-form="ssRuns" data-id="' + esc(t.id) + '"><div class="grid">' +
     SS_RUNS.map(([k, label]) => { const cur = (t.validation || {})[k]; return '<label class="fld">' + esc(label) + '<select name="' + k + '"><option value=""' + (cur === true || cur === false ? '' : ' selected') + '>Not run yet</option><option value="1"' + (cur === true ? ' selected' : '') + '>Yes</option><option value="0"' + (cur === false ? ' selected' : '') + '>No</option></select></label>'; }).join('') +
     '</div><label class="fld">Note<input type="text" name="note" maxlength="1000" value="' + esc((t.validation || {}).note || '') + '" placeholder="what you ran, and anything that failed"></label><p class="err" role="alert"></p><div class="actions"><button class="btn sm">Save the runs</button></div></form></details>';
@@ -3318,7 +3389,7 @@ ADMIN.secure = async () => {
     ((t.checks || []).length ? '<p class="muted">Check notes: ' + t.checks.map(esc).join(' ') + '</p>' : '') +
     '<p class="muted">Declared AI use: ' + (t.declarations && t.declarations.ai_used ? 'yes, ' + esc(t.declarations.ai_tools || '') : 'no') + '.</p>' + ssAttempts(t.attempts, true) +
     ([...SS_OPEN, 'returned'].includes(t.status) ? runsForm(t) : '') + (SS_OPEN.includes(t.status) ? attemptForm(t) : '') + '</div>').join('');
-  return head + kitBox + settings + '<h2>Tasks</h2>' + (tasks || '<p>No tasks yet. Experts submit them from the Secure systems tab; share the <a href="/secure-systems" target="_blank" rel="noopener">guide</a> with them.</p>') +
+  return head + kitBox + settings + needsBox + '<h2>Tasks</h2>' + (tasks || '<p>No tasks yet. Experts submit them from the Secure systems tab; share the <a href="/secure-systems" target="_blank" rel="noopener">guide</a> with them.</p>') +
     '<p class="muted" id="ssNone" hidden>No task has this status.</p>';
 };
 ACTS.ssFilter = async (d) => {
@@ -3340,6 +3411,11 @@ FORMS.ssSettings = async (f, v) => {
     max_secure: Number(v.max_secure), waiting_max: Number(v.waiting), ai_on: v.ai_on === '1', ai_cap_cents: Math.round(Number(v.ai_cap || 0) * 100),
     names: String(v.names || '').split('\n').map((y) => y.trim()).filter(Boolean) });
   await after('Settings saved.');
+};
+FORMS.ssNeeds = async (f, v) => {
+  const domains = {}; const fields = {};
+  for (const [k, l] of Object.entries(v)) { const [t, d, k2] = k.split('.'); if (!l) continue; if (t === 'd') domains[d] = l; else (fields[d] = fields[d] || {})[k2] = l; }
+  await api('PATCH', '/admin/secure/needs', { domains, fields }); await after('Levels saved. The submission form shows them now.');
 };
 FORMS.ssAttempts = async (f, v) => {
   const [model, effort] = String(v.model || '').split('|');

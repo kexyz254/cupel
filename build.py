@@ -385,7 +385,7 @@ def intake_page():
             '<li><b>Probe it</b>Run one model, ' + models_full + ', on the task, at least ' + budget + ' per trial, for at least ' + trials + ' trials. It qualifies only if that model passes at most ' + mx + '. Record every trial and keep each log.</li>'
             '<li><b>Fill in task.toml</b>The task\'s own fields: the research question, the expert result, the three explanations, the data source, tier, domain and field. Leave out every author field.</li>'
             '<li><b>Package the task only</b>No names, emails or other author details in any file. Zip the task folder (up to 4 MB).</li>'
-            '<li><b>Submit it</b>Upload the zip from Task intake, choose its domain, tick the declarations and press Submit task. The layout is checked at once; anything to fix is listed, file by file.</li>'
+            '<li><b>Submit it</b>In Task intake, choose the domain, give the task name as your task.toml has it, add the zip, tick the declarations and press Submit task. The layout is checked at once; anything to fix is listed, file by file.</li>'
             '<li><b>DeepSeek reviews it</b>Straight away, DeepSeek reads what the agent sees (instruction.md, task.toml, README.md and environment/; never tests/, solution/ or authoring/). If it finds problems, the task comes back with its notes; if not, it goes to Cupel\'s review. The status bar shows each step.</li>'
             '<li><b>Cupel decides</b>Cupel reads the whole task and the evidence and may run its own trials: <i>Accepted</i> (' + pay + ' is added to your earnings at once<span class="bonus-on">, with a ' + bonus + ' bonus on every ' + every_list + ' accepted task</span>), <i>Returned</i> with what to change, or <i>Rejected</i> with the reason.</li></ol>'
             '<h2 id="layout">The bundle</h2><p>Zip the task directory. The agent and the verifier run in separate containers: the runner builds environment/Dockerfile, the agent reads instruction.md and works until it '
@@ -517,7 +517,7 @@ def secure_page():
         'artifacts = ["/app"]                    # above the first [section]',
         '',
         '[task]',
-        'name = "<prefix>/tag-store"             # keep the prefix the kit\'s task.toml gives',
+        'name = "<prefix>/tag-store"             # keep the kit\'s prefix; at most three words',
         'description = "A tag store for files on a shared multi-user machine."',
         'authors = [{ name = "", email = "" }]   # empty: Cupel fills it in',
         'keywords = ["file-tags", "multi-user"]  # the same as tags',
@@ -631,7 +631,7 @@ def secure_page():
             '<li><b>Build the task</b>The brief, the secure reference, the unsafe baseline, the functional groups, the benchmark, the oracles and the rationale, in the layout below.</li>'
             '<li><b>Fill in task.toml</b>Every [metadata] field, the benchmark in [metadata.grading] and the run settings. Leave author_name, author_email, relevant_experience and [task] authors empty: Cupel fills them in.</li>'
             '<li><b>Vendor and validate</b>Vendor the verifier again after every change to task.toml. Then the reference scores 1, the empty run 0, and the unsafe baseline passes every group and fails an oracle.</li>'
-            '<li><b>Submit it</b>Zip the task folder\'s contents (under 4 MB), upload the zip from the Secure systems tab, tick the declarations and press Submit task. The structure check runs at once and lists anything to fix, file by file.</li>'
+            '<li><b>Submit it</b>In the Secure systems tab, choose the domain (the security property) and the field (the kind of system), give the task name, all three as your task.toml has them, and add the zip of the folder\'s contents (under 4 MB). Tick the declarations and press Submit task. The structure check runs at once and lists anything to fix, file by file.</li>'
             '<li><b>DeepSeek reviews it</b>It reads the brief, task.toml, rationale.md, the two Dockerfiles and the two manifests; never the reference, the baseline or the tests\' code. With problems, the task comes back with its notes; without, it goes to Cupel\'s review.</li>'
             '<li><b>Cupel runs it</b>The reference, the empty run, the unsafe baseline, a quality check, and ' + n + ' attempts by frontier agents at the task\'s full time budget.</li>'
             '<li><b>Cupel decides</b><i>Accepted</i> (' + pay + ' is added to your earnings at once), <i>Returned</i> with what to change, or <i>Rejected</i> with the reason.</li></ol>'

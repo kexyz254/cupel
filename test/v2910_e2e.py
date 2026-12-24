@@ -62,7 +62,7 @@ try:
             pg.goto(last_link(email, 'signup')); pg.wait_for_selector('#tabrow a', timeout=10000); settle(pg)
         def upload(pg, path):
             f = 'form[data-form="intakeUpload"]:not([data-task]) '
-            pg.select_option(f + 'select[name=domain]', 'Astrophysics')
+            pg.check(f + 'input[name=domain][value="Astrophysics"]', force=True); pg.fill(f + 'input[name=name]', 'decay-dead-time')
             pg.set_input_files(f + 'input[name=zip]', str(path))
             for cb in pg.locator(f + 'fieldset input[type=checkbox]').all(): cb.check()
             pg.check(f + 'input[name=ai_used][value=no]')

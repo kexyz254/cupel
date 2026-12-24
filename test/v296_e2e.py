@@ -101,9 +101,9 @@ try:
               co.locator('#main .ti-check li').count() == 8 and 'No names, emails or other author details' in t, t[:800])
         f = 'form[data-form="intakeUpload"] '
         check('2.9.7: the tab shows the four domains, and the upload asks for one of them', co.locator('#main .ti-domains .ti-chip').count() == 4 and
-              co.locator(f + 'select[name=domain] option').count() == 5, co.inner_text('#main .ti-domains'))
+              co.locator(f + 'input[name=domain]').count() == 4, co.inner_text('#main .ti-domains'))
         def fill_upload(path):
-            co.select_option(f + 'select[name=domain]', 'Astronomy')
+            co.check(f + 'input[name=domain][value="Astronomy"]', force=True); co.fill(f + 'input[name=name]', 'decay-dead-time')
             co.set_input_files(f + 'input[name=zip]', str(path))
             for cb in co.locator(f + 'fieldset input[type=checkbox]').all(): cb.check()
             co.check(f + 'input[name=ai_used][value=no]')

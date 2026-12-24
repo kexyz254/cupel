@@ -465,3 +465,35 @@ details.slip p{margin:8px 0 0}
 .ss-runs li{position:relative;padding-left:22px;font-size:14.5px}
 .ss-runs li::before{position:absolute;left:0;top:0;font-weight:800}
 .ss-runs li.ok::before{content:"\2713";color:var(--ok)} .ss-runs li.no::before{content:"\2717";color:var(--seal)} .ss-runs li.todo::before{content:"\2013";color:var(--muted)}
+
+/* 2.9.15: the submission form in four steps */
+.sub-two{grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);scroll-margin-top:66px}
+.sub-step{border-top:1px solid var(--line);padding:18px 0 16px}
+.sub-step h4{display:flex;align-items:center;gap:10px;margin:0 0 6px;font-size:17px}
+.sub-n{flex:none;width:26px;height:26px;border-radius:50%;background:var(--seal);color:#fff;font-size:14px;font-weight:700;display:grid;place-items:center}
+.sub-label{font-weight:650;margin:12px 0 8px}
+.sub-chips{display:flex;flex-wrap:wrap;gap:8px}
+.sub-chips.even{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(9.5rem,47%),1fr))} .sub-chips.even .sub-chip > span{height:100%;box-sizing:border-box;justify-content:space-between}
+.sub-chip{position:relative;cursor:pointer}
+.sub-chip input,.sub-card input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.sub-chip > span{display:flex;flex-direction:column;gap:3px;border:1px solid var(--line);border-radius:8px;background:var(--sheet);padding:8px 13px;font-size:15px;font-weight:600}
+.sub-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(12.5rem,1fr));gap:8px}
+.sub-cards.two-up{grid-template-columns:repeat(auto-fit,minmax(15rem,1fr))}
+.sub-card{position:relative;display:flex;flex-direction:column;gap:3px;border:1px solid var(--line);border-radius:8px;background:var(--sheet);padding:11px 13px;font:inherit;color:var(--ink);text-align:left;cursor:pointer}
+.sub-card b{font-size:15.5px} .sub-card > span{font-size:13.5px;color:var(--muted);line-height:1.4} .sub-card > span:empty{display:none}
+.sub-card .sub-pay{color:var(--ink);font-weight:600}
+.sub-card.on{cursor:default}
+.sub-card:hover,.sub-chip:hover > span{border-color:var(--ink)}
+.sub-card.on,.sub-card:has(input:checked),.sub-chip input:checked + span{border-color:var(--seal);box-shadow:inset 0 0 0 1px var(--seal)}
+.sub-card:focus-visible,.sub-card:has(input:focus-visible),.sub-chip input:focus-visible + span{outline:3px solid var(--guil);outline-offset:2px}
+.sub-note{margin:10px 0 4px;font-size:15px}
+.need{display:inline-flex;align-items:center;gap:3px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.need i{width:13px;height:5px;border-radius:2px;background:var(--line)} .need i:last-of-type{margin-right:4px}
+.need.high{color:var(--seal)} .need.high i:nth-of-type(1){background:var(--seal)}
+.need.more i:nth-of-type(-n+2){background:var(--guil)} .need.well i{background:var(--ok)}
+.sub-drop{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;border:2px dashed var(--line);border-radius:10px;background:var(--sheet);padding:26px 16px;text-align:center;cursor:pointer;overflow-wrap:anywhere}
+.sub-drop input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.sub-drop:hover,.sub-drop.has{border-color:var(--seal)} .sub-drop.has{border-style:solid}
+.sub-drop:has(input:focus-visible){outline:3px solid var(--guil);outline-offset:2px}
+.ss-needs select{font-size:13px;padding:4px 6px;min-width:8.2rem} .ss-needs th{white-space:nowrap}
+@media (max-width:900px){.sub-two{grid-template-columns:1fr}}

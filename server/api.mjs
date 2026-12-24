@@ -14,7 +14,7 @@ import { DOMAINS as FRONTIER_DOMAINS, costCents } from './frontier.mjs';
 import { keyHits, outcomeOf as attemptOutcome } from './difficulty.mjs';
 import { bundleChecks, MAX_BUNDLE_BYTES } from './bundle.mjs';
 import { intakeChecks, intakeFile, normModel, MAX_INTAKE_BYTES, DEFAULT_RULE as INTAKE_RULE } from './intake.mjs';
-import { secureChecks, secureFile, readKit, KitError, MAX_SECURE_BYTES } from './secure.mjs';
+import { secureChecks, secureFile, readKit, KitError, MAX_SECURE_BYTES, choicesMatch, nameMatches, PROPERTIES, FIELDS } from './secure.mjs';
 
 // jsonb parameters are always sent as JSON text: node-postgres would turn a JS array into a Postgres array literal
 const J = (x) => JSON.stringify(x);
@@ -558,6 +558,12 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     const x = await asUser(ctx, (tx) => tx.value('select app.my_intake()'));
     (x.tasks || []).forEach(aiShown); return x;
   });
+  // 2.9.15: the task name given on a submission form: the slug of task.toml's [task] name (forms from before 2.9.15 give none)
+  const taskName = (x) => {
+    const n = v.optStr(x, 'the task name', 80);
+    if (n && !/^[a-z0-9]+(-[a-z0-9]+){0,2}$/.test(n)) throw bad('the task name is lowercase words joined by hyphens, at most three (for example lens-time-delay)');
+    return n;
+  };
   // send a task (a new one, or a new version with task_id): the zip and its probe are checked here, before anything is stored
   route('POST', '/intake/tasks', 'user', async (ctx) => {
     const b = ctx.body;
@@ -565,6 +571,8 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     const rule = await asUser(ctx, (tx) => tx.value('select app.intake_rule()'));
     if (rule && rule.on === false) throw bad('Task intake is closed for now');
     const checks = intakeChecks(buf, { ...INTAKE_RULE, ...(rule || {}) });
+    const nm = checks.summary ? nameMatches(checks.summary, taskName(b.name)) : [];   // 2.9.15: the name given on the form
+    if (nm.length) { checks.hard.push(...nm); checks.ok = false; }
     if (!checks.ok) { const e = new HttpError(400, 'The task needs fixing before Cupel can take it: ' + checks.hard[0]); e.checks = { hard: checks.hard, flags: checks.flags }; throw e; }
     const d = b.declarations && typeof b.declarations === 'object' && !Array.isArray(b.declarations) ? b.declarations : {};
     const decl = { original: d.original === true, unpublished: d.unpublished === true, no_confidential: d.no_confidential === true, sale: d.sale === true,
@@ -683,7 +691,7 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
   const ssShown = (t) => { if (t && t.ai && !(secureReviewer && secureReviewer.configured) && (t.ai.status === 'queued' || t.ai.status === 'running')) t.ai.status = 'off'; return t; };
   route('GET', '/secure/mine', 'user', async (ctx) => {
     const x = await asUser(ctx, (tx) => tx.value('select app.my_secure()'));
-    (x.tasks || []).forEach(ssShown); return x;
+    (x.tasks || []).forEach(ssShown); x.needs = await asUser(ctx, (tx) => tx.value('select app.secure_needs()')); return x;   // 2.9.15: where Cupel needs tasks
   });
   route('GET', '/secure/kit', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.secure_kit_file()')));
   // send a task (a new one, or a new version with task_id): the zip is checked against the published kit before anything is stored
@@ -696,6 +704,9 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     if (!kit || !kit.pin) throw bad('Secure systems opens once Cupel publishes the starter kit');
     const names = await svc('select app.secure_names()');
     const checks = secureChecks(buf, { pin: kit.pin, names: Array.isArray(names) ? names : [] });
+    const chosen = { domain: b.domain ? v.oneOf(b.domain, 'the security property', PROPERTIES.map((p) => p[0])) : null, field: b.field ? v.oneOf(b.field, 'the kind of system', FIELDS.map((p) => p[0])) : null, name: taskName(b.name) };
+    const differ = checks.summary ? choicesMatch(checks.summary, chosen) : [];   // 2.9.15: what the form says is what task.toml carries
+    if (differ.length) { checks.hard.push(...differ); checks.ok = false; }
     if (!checks.ok) { const e = new HttpError(400, 'The task needs fixing before Cupel can take it: ' + checks.hard[0]); e.checks = { hard: checks.hard, flags: checks.flags }; throw e; }
     const d = b.declarations && typeof b.declarations === 'object' && !Array.isArray(b.declarations) ? b.declarations : {};
     const decl = Object.fromEntries(['original', 'unpublished', 'no_confidential', 'no_author', 'own_words', 'validated', 'sale', 'safe'].map((k) => [k, d[k] === true]));
@@ -729,6 +740,7 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     const x = await asUser(ctx, (tx) => tx.value('select app.admin_secure()'));
     x.ai = { ...(x.ai || {}), configured: Boolean(secureReviewer && secureReviewer.configured), model: secureReviewer ? secureReviewer.model : null };
     (x.tasks || []).forEach(ssShown);
+    x.needs = await asUser(ctx, (tx) => tx.value('select app.secure_needs()'));
     return x;
   });
   // Cupel publishes the starter kit: the kit's zip, or a zip that holds it (only the kit itself is kept and served)
@@ -763,6 +775,18 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     if (b.names !== undefined) p.names = v.strArr(b.names, 'the names never to appear', 20, 40);
     if (!Object.keys(p).length) throw bad('nothing to change');
     return asUser(ctx, (tx) => tx.value('select app.set_secure_settings($1::jsonb)', [J(p)]));
+  });
+  // 2.9.15: where Cupel needs tasks: a level per property, and per kind of system within a property (an empty one shows nothing)
+  route('PATCH', '/admin/secure/needs', 'user', async (ctx) => {
+    const b = ctx.body; const D = PROPERTIES.map((p) => p[0]); const F = FIELDS.map((p) => p[0]); const L = ['high', 'more', 'well'];
+    const levels = (o, keys, what) => {
+      const src = o === undefined ? {} : v.obj(o, what); const out = {};
+      for (const [k, x] of Object.entries(src)) { v.oneOf(k, what, keys); if (x !== '' && x !== null) out[k] = v.oneOf(x, 'the level of ' + k, L); }
+      return out;
+    };
+    const fields = {};
+    for (const [d, o] of Object.entries(b.fields === undefined ? {} : v.obj(b.fields, 'the kinds of system'))) { v.oneOf(d, 'a security property', D); const l = levels(o, F, 'a kind of system'); if (Object.keys(l).length) fields[d] = l; }
+    return asUser(ctx, (tx) => tx.value('select app.set_secure_needs($1::jsonb)', [J({ domains: levels(b.domains, D, 'a security property'), fields })]));
   });
   route('POST', '/admin/secure/:id/attempts', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'task'); const b = ctx.body;
