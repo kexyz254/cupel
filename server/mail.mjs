@@ -67,3 +67,13 @@ export function nudgeEmail({ person, template, round, site, signature, unsubscri
 
 // what the Email desk sends: the administrator's own text for each person, with the unsubscribe line added
 export const withFooter = (text, unsubscribeUrl) => String(text).trimEnd() + '\n\n--\nYou get this because you have an account at getcupel.com. Unsubscribe from these emails: ' + unsubscribeUrl;
+
+// 2.10: what a person is told when the owner changes their account
+export function accountEmail(kind, { name, reason = '', note = '', site, signature }) {
+  const first = String(name || '').trim().split(/\s+/)[0] || 'there'; const hi = 'Hi ' + first + ','; const sign = signature || 'Peter\nCupel';
+  if (kind === 'suspended') return { subject: 'Your Cupel account is suspended', text: [hi, 'Your Cupel account is suspended for now. The reason:', reason,
+    'You can still sign in and write to us under Support: ' + site + '/app#support. If you think this is a mistake, tell us there.', sign].join('\n\n') };
+  if (kind === 'reactivated') return { subject: 'Your Cupel account is open again', text: [hi, 'Your Cupel account is open again, and everything on it is as you left it.', ...(note ? [note] : []), 'Sign in here: ' + site + '/app', sign].join('\n\n') };
+  return { subject: 'Your Cupel account was closed', text: [hi, 'Your Cupel account was closed and your personal details on it were erased. The reason:', reason,
+    'Cupel keeps its payment records, work already handed in, and its activity log. Any questions, just reply to this email.', sign].join('\n\n') };
+}

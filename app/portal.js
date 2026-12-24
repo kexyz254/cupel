@@ -135,7 +135,12 @@ async function api(method, path, body, again) {
     if (S.session && S.session.access_token === t) { clearSession(); setTimeout(render, 0); }
     throw new Error('Your session ended. Sign in again.');
   }
-  if (!res.ok) { const err = new Error(j.error || ('Request failed (' + res.status + ')')); if (j.checks) err.checks = j.checks; throw err; }
+  if (!res.ok) {
+    const err = new Error(j.error || ('Request failed (' + res.status + ')')); if (j.checks) err.checks = j.checks; if (j.code) err.code = j.code;
+    // 2.10: the account changed while the page was open (suspended, closed): draw the page for where it stands now
+    if (res.status === 403 && j.code && S.me && gated(S.me) !== j.code) { S.me = null; setTimeout(render, 0); }
+    throw err;
+  }
   return j;
 }
 async function config() { if (!S.config) S.config = await api('GET', '/config'); return S.config; }
@@ -183,10 +188,11 @@ ACTS.signout = async () => {
 async function after(msg) { if (msg) toast(msg); S.me = null; await render(); }
 
 // ---------- routing ----------
-function parseHash() { const h = location.hash.replace(/^#/, ''); if (h.includes('=')) return ['', '']; const [a, b] = h.split('/'); return [a || '', decodeURIComponent(b || '')]; }
+function parseHash() { const h = location.hash.replace(/^#/, ''); if (h.includes('=')) return ['', '', '']; const [a, b, c] = h.split('/'); return [a || '', decodeURIComponent(b || ''), decodeURIComponent(c || '')]; }
 // 2.6.1: the Lead of Cupel holds every role, takes no assessments and needs no passport
 const isLead = (me) => !!(me && me.roles && me.roles.includes('lead'));
 function tabsFor(me) {
+  if (gated(me)) return [['gate', gated(me) === 'suspended' ? 'Your account' : 'Welcome'], ['support', 'Support', (me.support && me.support.unread) || 0]];   // 2.10
   const r = me.roles, admin = r.includes('admin'), rev = r.includes('reviewer');
   const t = [['overview', 'Overview'], ['expert', 'Assessments'], ['tasks', 'Expert work', me.tasks && me.tasks.live ? me.tasks.live : 0], ['frontier', 'Frontier tasks'], ['intake', 'Science task intake'], ['secure', 'Secure systems task intake']];
   if (me.chat && me.chat.member) t.push(['chat', 'Chat', me.chat.unread || 0, me.chat.mentions ? '@' : '']);   // 2.9.7; 2.9.11: @ when tagged
@@ -227,6 +233,7 @@ async function renderNow() {
   chatStop();   // 2.9.7: a view other than the chat must not keep polling it
   tiPollStop();   // 2.9.9: nor Task intake while a DeepSeek check runs
   ssPollStop();   // 2.9.14: nor Secure systems
+  ideaStop();   // 2.10: nor the idea check
   lastPath = location.pathname;
   if (location.pathname.startsWith('/verify')) { $('#tabs').classList.add('hide'); renderWho(); return renderVerify(); }
   if (!S.session && location.hash.startsWith('#start/')) { store.set('cupel.next', location.hash); S.pending = decodeURIComponent(location.hash.slice(7)); }
@@ -234,20 +241,21 @@ async function renderNow() {
   const next = store.get('cupel.next');
   if (next && location.hash !== next) { store.del('cupel.next'); S.pending = null; location.hash = next; return; }
   if (next) { store.del('cupel.next'); S.pending = null; }
+  if (S.me && gated(S.me)) S.me = null;   // 2.10: while the account is held back, ask again on every page: it may be open by now
   if (!S.me) {
     main('<div class="wrap loading">Loading your account</div>');
-    try { S.me = await api('GET', '/me'); } catch (e) { if (!S.session) return renderNow(); renderWho(); return main(errBox(e)); }
-    syncBackground(S.me);
+    try { S.me = await api('GET', '/me'); } catch (e) { if (!S.session) return renderNow(); renderWho(); if (e.code === 'closed') { $('#tabs').classList.add('hide'); return closedPage(e.message); } return main(errBox(e)); }
+    if (!gated(S.me)) syncBackground(S.me);
   }
   chatBadgeLoop();
   renderWho();
-  const ts = tabsFor(S.me); const [tab0, sub] = parseHash(); const tab = tab0 === 'business' ? 'client' : tab0;
-  const cur = tab === 'start' || tab === 'order' ? tab : ts.find((x) => x[0] === tab) ? tab : 'overview';
+  const ts = tabsFor(S.me); const [tab0, sub, arg] = parseHash(); const tab = tab0 === 'business' ? 'client' : tab0;
+  const cur = !gated(S.me) && (tab === 'start' || tab === 'order') ? tab : ts.find((x) => x[0] === tab) ? tab : ts[0][0];
   $('#tabrow').innerHTML = ts.map((x) => '<a href="#' + x[0] + '" role="tab" aria-selected="' + (x[0] === cur || (cur === 'start' && x[0] === 'expert') || (cur === 'order' && x[0] === 'client')) + '">' + esc(x[1]) + (x[3] ? '<span class="count at" title="You were tagged">' + esc(x[3]) + '</span>' : '') + (x[2] ? '<span class="count">' + x[2] + '</span>' : '') + '</a>').join('');
   $('#tabs').classList.remove('hide');
   tabsMore(true);
   main('<div class="wrap loading">Loading</div>');
-  try { await VIEWS[cur](sub); } catch (e) { main(errBox(e)); }
+  try { await VIEWS[cur](sub, arg); } catch (e) { main(errBox(e)); }
 }
 
 // ---------- sign-in ----------
@@ -273,7 +281,7 @@ function renderAuth() {
       '<label class="fld">Email<input type="email" name="email" autocomplete="email" required></label>' +
       '<label class="fld">Password<input type="password" name="password" autocomplete="' + (up ? 'new-password' : 'current-password') + '" ' + (up ? 'minlength="10" ' : '') + 'required>' + (up ? '<small>At least 10 characters.</small>' : '') + '</label>' +
       '<p class="err" role="alert"></p><button class="btn seal" type="submit">' + (up ? 'Create account' : 'Sign in') + '</button></form>' +
-      (up ? '<p class="muted" style="font-size:14px">By creating an account you agree that Cupel stores your name, email and the work you submit to run assessments and client projects.</p>'
+      (up ? '<p class="muted" style="font-size:14px">By creating an account you agree that Cupel stores your name, email, your answers to a few questions and the work you submit, to run assessments, tasks and client projects.</p>'
           : '<div class="actions"><button class="linkish" data-act="authmode" data-mode="reset">Forgot your password?</button></div>');
   }
   const pend = S.pending ? '<div class="notice" style="margin-bottom:14px"><b>Next: your assessment.</b> Sign in, or create an account, and the preflight steps open straight away.' + (m === 'signup' || m === 'checkemail' ? ' If we email you a confirmation link, open it on this device.' : '') + '</div>' : '';
@@ -343,6 +351,9 @@ window.addEventListener('popstate', () => { if (location.pathname !== lastPath) 
 // ---------- overview ----------
 VIEWS.overview = async () => {
   const me = S.me; const roles = me.roles; const todo = []; const lead = isLead(me); const guide = showGuide(me);
+  const home = await api('GET', '/home').catch(() => null); const hm = (home && home.me) || {};   // 2.10
+  for (const [l, href] of [[hm.secure, '#secure'], [hm.science, '#intake']]) for (const t of ((l && l.back) || [])) todo.push(['act', t.code + ' came back to you', (t.status === 'returned' ? 'Cupel asks for changes. ' : t.status === 'too_easy' ? 'Cupel\'s attempts found it too easy. ' : 'Too few of Cupel\'s attempts could build it. ') + 'Read the notes, then submit a new version.', href, 'Read the notes']);
+  for (const i of ((hm.ideas && hm.ideas.answers) || [])) todo.push([i.status === 'go' ? 'info' : 'act', i.code + ': ' + ({ go: 'Cupel says go', change: 'Cupel asks for a change', no: 'Cupel will not take this one' }[i.status]), i.title, (i.lane === 'secure' ? '#secure' : '#intake') + '/idea', 'Read the answer']);
   if (me.expert && me.expert.status === 'assessment_pending') todo.push(['act', 'Your assessment is open', 'Write your answers, run the checks and submit within 7 days of starting. Drafts save to your account as you type.', '#expert', 'Open the assessment']);
   if (me.reviews_pending) todo.push(['act', me.reviews_pending + (me.reviews_pending === 1 ? ' review is' : ' reviews are') + ' waiting for you', 'Score each criterion against its written anchors, note your evidence, then submit.', '#review', 'Open reviews']);
   if (roles.includes('admin')) {
@@ -368,9 +379,10 @@ VIEWS.overview = async () => {
     me.passports.map((p) => '<tr><td>' + verifyLink(p.code) + '</td><td>' + esc(p.domain) + '</td><td>' + esc(p.level === 'senior' ? 'Senior' : 'Verified') + '</td><td>' + stamp(p.status) + '</td><td>' + fmtDate(p.expires_at) + '</td></tr>').join('') + '</tbody></table></div>' : '';
   let gcat = null;
   if (guide) { const [c, pool] = await Promise.all([catalog(), api('GET', '/tasks').catch(() => null)]); gcat = c; S.starters = pool ? (pool.tasks || []).filter((t) => t.kind === 'starter') : []; }
+  const urgent = todo.some((t) => t[0] === 'act'); const needs = '<h2>What needs you</h2>' + (todo.length ? todo.map((t) => '<div class="slip st-' + t[0] + '"><div class="slip-h"><div><h3>' + esc(t[1]) + '</h3>' + (t[2] ? '<p>' + esc(t[2]) + '</p>' : '') + '</div><a class="btn sm" href="' + t[3] + '">' + esc(t[4]) + '</a></div></div>').join('') : empty('Nothing is waiting on you right now.'));
   main('<div class="wrap"><div class="head"><div><h1>' + esc(me.profile.full_name) + '</h1><p>' + (roles.length ? roles.map(stamp).join('') : '') + (me.expert ? stamp(me.expert.status) : '') + (me.orgs.length ? ' Member of ' + me.orgs.map((o) => esc(o.name)).join(', ') : '') + '</p></div></div>' +
-    (guide ? guideHtml(gcat, S.starters) : '') +
-    '<h2>What needs you</h2>' + (todo.length ? todo.map((t) => '<div class="slip st-' + t[0] + '"><div class="slip-h"><div><h3>' + esc(t[1]) + '</h3>' + (t[2] ? '<p>' + esc(t[2]) + '</p>' : '') + '</div><a class="btn sm" href="' + t[3] + '">' + esc(t[4]) + '</a></div></div>').join('') : empty('Nothing is waiting on you right now.')) +
+    (home ? (home.admin ? homeAdminTiles(home.admin) : homeTiles(me, home)) : '') +
+    (urgent ? needs : '') + (guide && hm.purpose !== 'hire' ? guideHtml(gcat, S.starters) : '') + (urgent ? '' : needs) +
     passports +
     '<h2>Your profile</h2><form data-form="profile" class="inline" style="max-width:640px"><label class="fld">Name shown to Cupel and clients<input type="text" name="full_name" value="' + esc(me.profile.full_name) + '" maxlength="200" required></label><button class="btn" type="submit">Save name</button><p class="err" role="alert" style="flex-basis:100%"></p></form>' +
     '<p class="muted" style="font-size:14.5px">Signed in as ' + esc(me.profile.email) + '. To change your email or password, use <button class="linkish" data-act="pwreset">a reset link</button>.</p></div>');
@@ -882,11 +894,13 @@ FORMS.agentApprove = async (f, v) => { const r = await api('POST', '/admin/versi
 FORMS.agentOwnership = async (f, v) => { await api('POST', '/admin/agents/' + f.dataset.id + '/ownership', { evidence: v.evidence }); await after('Ownership verified.'); };
 
 // ---------- admin ----------
-const ADMIN_TABS = [['queue', 'Queue and quality'], ['people', 'People'], ['email', 'Email desk'], ['assessments', 'Assessments'], ['tasks', 'Expert work'], ['work', 'Business work'], ['clients', 'Audits and pilots'], ['checks', 'Task Check'], ['frontier', 'Frontier tasks'], ['intake', 'Science task intake'], ['secure', 'Secure systems task intake'], ['ai', 'AI'], ['payments', 'Payments'], ['audit', 'Audit log']];
-VIEWS.admin = async (sub) => {
+const ADMIN_GROUPS = [['Cupel', [['queue', 'Queue and quality'], ['audit', 'Activity log'], ['payments', 'Payments'], ['ai', 'AI']]], ['People', [['people', 'People'], ['screening', 'Screening'], ['email', 'Email desk'], ['assessments', 'Assessments']]],
+  ['Task intake', [['secure', 'Secure systems task intake'], ['intake', 'Science task intake'], ['ideas', 'Idea checks'], ['frontier', 'Frontier tasks']]], ['Work', [['tasks', 'Expert work'], ['work', 'Business work'], ['clients', 'Audits and pilots'], ['checks', 'Task Check']]]];
+const ADMIN_TABS = ADMIN_GROUPS.flatMap((g) => g[1]);
+VIEWS.admin = async (sub, arg) => {
   const cur = ADMIN_TABS.find((t) => t[0] === sub) ? sub : 'queue';
-  const nav = '<div class="subnav">' + ADMIN_TABS.map((t) => '<a href="#admin/' + t[0] + '" aria-current="' + (t[0] === cur) + '">' + esc(t[1]) + '</a>').join('') + '</div>';
-  const body = await ADMIN[cur]();
+  const nav = '<div class="subnav groups">' + ADMIN_GROUPS.map(([g, ts]) => '<b>' + esc(g) + '</b><div>' + ts.map((t) => '<a href="#admin/' + t[0] + '" aria-current="' + (t[0] === cur) + '">' + esc(t[1]) + '</a>').join('') + '</div>').join('') + '</div>';
+  const body = await ADMIN[cur](arg);
   main('<div class="wrap">' + nav + body + '</div>');
 };
 const ADMIN = {};
@@ -1667,7 +1681,7 @@ ADMIN.email = async () => {
   const d = S.desk || (S.desk = { seg: 'not_started', tpl: 'next_step', subject: DESK_TPL.next_step[1], body: DESK_TPL.next_step[2] });
   const can = Boolean(st && st.configured); S.deskCan = can;
   S.deskPeople = people; S.deskCat = cat;
-  const meId = S.me.profile.id; const mail = (p) => p.email && p.id !== meId;
+  const meId = S.me.profile.id; const mail = (p) => p.email && p.id !== meId && (p.account_status || 'active') === 'active';
   const list = people.filter((p) => mail(p) && inSeg(p, d.seg));
   const segs = DESK_SEGS.map(([k, label]) => '<button type="button" class="bgchip' + (k === d.seg ? ' on' : '') + '" data-act="deskSeg" data-seg="' + k + '" aria-pressed="' + (k === d.seg) + '">' + esc(label) + ' (' + people.filter((p) => mail(p) && inSeg(p, k)).length + ')</button>').join('');
   const tpls = Object.entries(DESK_TPL).map(([k, t]) => '<button type="button" class="bgchip' + (k === d.tpl ? ' on' : '') + '" data-act="deskTpl" data-tpl="' + k + '" aria-pressed="' + (k === d.tpl) + '">' + esc(t[0]) + '</button>').join('');
@@ -1744,30 +1758,6 @@ ACTS.deskLogAll = async () => {
   const r = await api('POST', '/admin/emails/log', { user_ids: ps.map((p) => p.id), subject: S.desk.subject.trim(), template: S.desk.tpl });
   toast('Recorded as emailed: ' + r.recorded + '.'); await deskAgain();
 };
-ADMIN.people = async () => {
-  const [people, cat] = await Promise.all([api('GET', '/admin/people'), catalog()]);
-  const tpl = cat.templates.map((t) => opt(t.id, t.title + ' (' + t.code + ')')).join('');
-  // only the Lead makes or removes administrators, once there is a Lead; nobody changes the Lead's roles
-  const hasLead = people.some((p) => p.roles.includes('lead')); const adminsByMe = !hasLead || isLead(S.me);
-  const rows = people.map((p) => {
-    const isRev = p.roles.includes('reviewer'), isAdm = p.roles.includes('admin'), pLead = p.roles.includes('lead');
-    const roleBtns = pLead ? '<div class="muted" style="font-size:13.5px;margin-top:6px">Keeps every role. Takes no assessments.</div>' : '<div class="actions" style="margin-top:6px">' +
-      '<button class="btn sm quiet" data-act="role" data-user="' + esc(p.id) + '" data-role="reviewer" data-action="' + (isRev ? 'revoke' : 'grant') + '">' + (isRev ? 'Remove reviewer' : 'Make reviewer') + '</button>' +
-      (adminsByMe ? '<button class="btn sm quiet" data-act="role" data-user="' + esc(p.id) + '" data-role="admin" data-action="' + (isAdm ? 'revoke' : 'grant') + '"' + (isAdm ? '' : ' data-confirm="Give ' + esc(p.full_name) + ' full administrator access?"') + '>' + (isAdm ? 'Remove admin' : 'Make admin') + '</button>' : '') + '</div>';
-    return '<tr><td><b>' + esc(p.full_name) + '</b><div class="muted" style="font-size:13.5px">' + esc(p.email || '') + '</div><div class="muted" style="font-size:13px">Joined ' + fmtDate(p.created_at) + '</div></td>' +
-      '<td>' + (p.roles.length ? (pLead ? ['lead'].concat(p.roles.filter((r) => r !== 'lead')) : p.roles).map(stamp).join('') : '<span class="muted">none</span>') + roleBtns + '</td>' +
-      '<td>' + (p.background ? '<div class="muted" style="font-size:13.5px">Knows: ' + esc((BACKGROUNDS.find((b) => b[0] === p.background) || [0, p.background])[1]) + '</div>' : '') +
-      (p.last_emailed_at ? '<div class="muted" style="font-size:13px">Last emailed ' + fmtDate(p.last_emailed_at) + '</div>' : '') +
-      (p.not_started ? '<div><span class="stamp wait">Not started</span></div>' + (p.email ? '<a class="btn sm" data-nudge target="_blank" rel="noopener noreferrer" href="' + esc(nudgeHref(p, cat)) + '" style="margin-top:6px">Nudge by email</a>' : '') : '') +
-      (p.expert_status ? stamp(p.expert_status) + '<div>' + esc(p.headline) + '</div>' + (p.links || []).map((l) => '<div><a href="' + esc(l) + '" rel="noopener noreferrer" target="_blank" style="font-size:13.5px">' + esc(l) + '</a></div>').join('') + (p.hours_per_week != null ? '<div class="muted" style="font-size:13.5px">' + esc(p.hours_per_week) + ' hours a week</div>' : '') : p.not_started ? '' : '<span class="muted">not applied</span>') +
-      p.passports.map((x) => '<div>' + verifyLink(x.code) + ' ' + stamp(x.status) + passportStatusForm(x) + '</div>').join('') + '</td>' +
-      '<td>' + (p.expert_status ? '<form data-form="assign" data-expert="' + esc(p.id) + '"><select name="template" aria-label="Assessment">' + tpl + '</select><input type="date" name="due" aria-label="Due date" style="margin-top:6px"><p class="err" role="alert"></p><button class="btn sm" type="submit" style="margin-top:6px">Assign assessment</button></form>' : '') + '</td></tr>';
-  }).join('');
-  const waiting = people.filter((p) => p.not_started).length;
-  return '<div class="head"><div><h1>People</h1><p>Roles, applications and passports. Reviewers you appoint here can then be assigned to submissions.</p></div></div>' +
-    (waiting ? '<div class="notice" data-notstarted style="margin-bottom:14px"><b>' + waiting + (waiting === 1 ? ' person has' : ' people have') + ' signed up but not started yet.</b> "Nudge by email" opens a Gmail draft from you with their best-fit role and links; the <a href="#admin/email">Email desk</a> writes to many at once.</div>' : '') +
-    '<div class="tblwrap"><table class="tbl"><thead><tr><th>Person</th><th>Roles</th><th>Expert</th><th>Assess</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
-};
 ACTS.role = async (d) => { await api('POST', '/admin/roles', { user_id: d.user, role: d.role, action: d.action }); await after('Role updated.'); };
 FORMS.assign = async (f, v) => { await api('POST', '/admin/assignments', { expert_id: f.dataset.expert, template_id: v.template, due_at: v.due ? new Date(v.due + 'T23:59:00').toISOString() : null }); await after('Assessment assigned.'); };
 ADMIN.assessments = async () => {
@@ -1808,7 +1798,7 @@ function passportStatusForm(x) {
   if (!x.code || x.status === 'revoked' || String(x.code).startsWith('CPA-')) return '';
   const next = x.status === 'active' ? [['suspended', 'Suspend'], ['revoked', 'Revoke']] : [['active', 'Reinstate'], ['revoked', 'Revoke']];
   return '<details class="pstat"><summary style="font-size:13.5px">Change status</summary><form data-form="passportStatus" data-code="' + esc(x.code) + '" class="inline"><label class="fld" style="flex:0 0 150px">New status<select name="status">' +
-    next.map((n) => opt(n[0], n[1])).join('') + '</select></label><label class="fld">Reason (kept in the audit log)<input type="text" name="reason" required minlength="10" maxlength="1000" placeholder="For example: AI-generated work on task S-0012, second case"></label>' +
+    next.map((n) => opt(n[0], n[1])).join('') + '</select></label><label class="fld">Reason (kept in the activity log)<input type="text" name="reason" required minlength="10" maxlength="1000" placeholder="For example: AI-generated work on task S-0012, second case"></label>' +
     '<button class="btn sm" type="submit" data-confirm="Change this passport? Paid work in its field opens or closes for this person at once, and the public verification page shows the new status.">Save</button><p class="err" role="alert" style="flex-basis:100%"></p></form></details>';
 }
 // 2.6: the automatic grading panel under each assessment (filled after the tab renders)
@@ -1906,12 +1896,6 @@ ADMIN.checks = async () => {
     '<div class="actions"><button class="btn" type="submit">Save the limits</button></div></form>';
 };
 FORMS.checkCaps = async (f, v) => { await api('POST', '/admin/check-caps', { daily: Number(v.daily), visitor: Number(v.visitor) }); await after('Task Check limits saved.'); };
-ADMIN.audit = async () => {
-  const rows = await api('GET', '/admin/audit?limit=300');
-  return '<div class="head"><div><h1>Audit log</h1><p>Every sensitive action, newest first. Entries cannot be edited or deleted through the platform.</p></div></div><div class="tblwrap"><table class="tbl"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Record</th><th>Detail</th></tr></thead><tbody>' +
-    rows.map((r) => '<tr><td style="white-space:nowrap">' + fmtTime(r.at) + '</td><td>' + esc(r.actor_name || 'System') + '</td><td class="code">' + esc(r.action) + '</td><td>' + esc(r.entity) + ' <span class="code">' + esc(String(r.entity_id || '').slice(0, 14)) + '</span></td><td class="code" style="font-size:12.5px;max-width:380px;overflow-wrap:anywhere">' + esc(JSON.stringify(r.detail)) + '</td></tr>').join('') + '</tbody></table></div>';
-};
-
 // ---------- start ----------
 // ---------- business work (2.3): post work, follow it through Cupel's lifecycle, pay, receive and accept deliveries ----------
 // The lifecycle itself lives in the database (docs/v23-lifecycle.md); these screens show where each order and item is,
@@ -2942,8 +2926,8 @@ ACTS.tiFile = async (d) => {
 };
 ACTS.tiWithdraw = async (d) => { await api('POST', '/intake/tasks/' + d.id + '/withdraw'); await after('Withdrawn.'); };
 ACTS.tiShowUpload = async (d) => { const el = $('#tiv-' + d.id); if (el) el.hidden = !el.hidden; };
-VIEWS.intake = async () => {
-  const [x, other] = await Promise.all([api('GET', '/intake/mine'), api('GET', '/secure/rule').catch(() => null)]);
+VIEWS.intake = async (sub) => {
+  const [x, other, ideas] = await Promise.all([api('GET', '/intake/mine'), api('GET', '/secure/rule').catch(() => null), api('GET', '/ideas').catch(() => null)]);
   const rule = x.rule || {}; const tasks = x.tasks || [];
   const taskHtml = tasks.map((t) => '<div class="slip"><div class="slip-h"><div><h3>' + esc(t.code) + (t.summary && t.summary.name ? ': ' + esc(t.summary.name) : '') + '</h3><p>Version ' + esc(t.version) +
       (t.bundle ? ', ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files' : '') + ', submitted ' + fmtDate(t.submitted_at) + '. ' + (t.domain ? esc(t.domain) + '. ' : '') + 'Offer: ' + money(t.offer_cents || 0) + '.</p></div>' + tiStamp(t.status) + '</div>' + tiTrack(t) +
@@ -2960,10 +2944,10 @@ VIEWS.intake = async () => {
     '<div class="actions"><a class="btn seal" href="/intake" target="_blank" rel="noopener">Read the guide</a><a class="btn" href="/intake-sample-task.zip">Download the sample task</a><a class="btn" href="/intake-bundle-template.zip">Download the template</a></div></div>' +
     tiTiles(rule) + tiDomains(rule) +
     (rule.on === false ? '<div class="notice">Science task intake is closed for now. Tasks you already submitted keep their place.</div>' : '') +
-    (tasks.length ? '<h2>Your submitted tasks</h2>' + tiStatusBar(tasks, x.earned_cents) + tiBonusLine(x.bonus) + taskHtml : '') +
+    (tasks.length ? '<h2>Your submitted tasks</h2>' + tiStatusBar(tasks, x.earned_cents) + tiBonusLine(x.bonus) + taskHtml : '') + ideaSection('science', ideas, rule, sub === 'idea') +
     (rule.on === false ? '' : '<h2>' + (tasks.length ? 'Submit another task' : 'Submit a task') + '</h2><div class="two sub-two" id="submit-task">' + tiUploadForm(rule, null, null, null, other) + tiChecklist(rule) + '</div>') + '</div>');
   tiPollWhilePending(tasks, location.hash || '#intake');
-  subJump('intake');
+  subJump('intake'); ideaAfter('science', ideas, sub === 'idea');
 };
 
 // Admin: the inbox. The contributor's name shows here for payment only; it is never in the task.
@@ -3002,7 +2986,7 @@ ADMIN.intake = async () => {
     '<p class="muted">A new pay applies to tasks submitted after the change; a task already submitted is paid what was offered when it was submitted.</p>' +
     '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">Save</button></div></form></details>';
   const tasks = (x.tasks || []).map((t) => '<div class="slip" data-ti-status="' + esc(t.status) + '"><div class="slip-h"><div><h3>' + esc(t.code) + (t.summary && t.summary.name ? ': ' + esc(t.summary.name) : '') + '</h3><p>' +
-      esc(t.contributor ? t.contributor.name + ' <' + t.contributor.email + '>' : '') + ' (for payment only) · ' + (t.domain ? esc(t.domain) + ' · ' : '') + 'version ' + esc(t.version) +
+      (t.contributor ? personLink(t.contributor) + (t.contributor.email ? esc(' <' + t.contributor.email + '>') : '') : '') + ' (for payment only) · ' + (t.domain ? esc(t.domain) + ' · ' : '') + 'version ' + esc(t.version) +
       (t.bundle ? ' · ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files, sha256 ' + esc(String(t.bundle.sha256).slice(0, 12)) : '') + ' · submitted ' + fmtDate(t.submitted_at) + ' · offer ' + money(t.offer_cents || 0) + '</p></div>' + tiStamp(t.status) + '</div>' + tiTrack(t) +
     // the decision buttons first: In review, Accept, Reject
     '<div class="actions ti-decide">' +
@@ -3283,8 +3267,8 @@ ACTS.ssFile = async (d) => {
 };
 ACTS.ssWithdraw = async (d) => { await api('POST', '/secure/tasks/' + d.id + '/withdraw'); await after('Withdrawn.'); };
 ACTS.ssShowUpload = async (d) => { const el = $('#ssv-' + d.id); if (el) el.hidden = !el.hidden; };
-VIEWS.secure = async () => {
-  const [x, other] = await Promise.all([api('GET', '/secure/mine'), api('GET', '/intake/rule').catch(() => null)]);
+VIEWS.secure = async (sub) => {
+  const [x, other, ideas] = await Promise.all([api('GET', '/secure/mine'), api('GET', '/intake/rule').catch(() => null), api('GET', '/ideas').catch(() => null)]);
   SS_NEEDS = x.needs || { domains: {}, fields: {} };
   const rule = x.rule || {}; const tasks = x.tasks || []; const member = x.member || 'expert';
   const apart = member === 'suspended';   // 2.9.17: every other account may download the kit and submit
@@ -3307,10 +3291,10 @@ VIEWS.secure = async () => {
     ssTiles(rule) + '<p class="muted">Cupel\'s attempts use ' + ssModels(rule) + '. A separate offer from Science task intake: its own rules, review and pay' + (kit ? '; the starter kit holds verifier ' + esc(kit.version) + ', updated ' + fmtDate(kit.uploaded_at) + '. It is for your own use: do not share it' : '') + '.</p>' +
     (member === 'suspended' ? '<div class="notice">Your expert account is suspended, so it cannot download the starter kit or submit tasks.</div>'
       : !ready ? '<div class="notice">Secure systems opens once Cupel publishes the starter kit. Read the guide meanwhile.</div>' : rule.on === false ? '<div class="notice">Secure systems is closed for now. Tasks you already submitted keep their place.</div>' : '') +
-    (tasks.length ? '<h2>Your submitted tasks</h2>' + ssStatusBar(tasks, x.earned_cents) + taskHtml : '') +
+    (tasks.length ? '<h2>Your submitted tasks</h2>' + ssStatusBar(tasks, x.earned_cents) + taskHtml : '') + (apart ? '' : ideaSection('secure', ideas, rule, sub === 'idea')) +
     (open ? '<h2>' + (tasks.length ? 'Submit another task' : 'Submit a task') + '</h2><div class="two sub-two" id="submit-task">' + ssUploadForm(rule, null, null, other) + ssChecklist() + '</div>' : '') + '</div>');
   ssPollWhilePending(tasks, location.hash || '#secure');
-  subJump('secure');
+  subJump('secure'); ideaAfter('secure', ideas, sub === 'idea');
 };
 
 // Admin: the inbox, the settings and the starter kit. The expert's name shows here for payment only; it is never in the task.
@@ -3377,7 +3361,7 @@ ADMIN.secure = async () => {
     return 'Accept ' + t.code + '? ' + money(t.offer_cents || 0) + ' becomes the expert\'s earning at once.' + (w.length ? ' ' + w.join(' ') : '');
   };
   const tasks = (x.tasks || []).map((t) => '<div class="slip" data-ss-status="' + esc(t.status) + '"><div class="slip-h"><div><h3>' + esc(t.code) + (t.summary && t.summary.name ? ': ' + esc(t.summary.name) : '') + '</h3><p>' +
-      esc(t.contributor ? t.contributor.name + ' <' + t.contributor.email + '>' : '') + ' (for payment only) · version ' + esc(t.version) +
+      (t.contributor ? personLink(t.contributor) + (t.contributor.email ? esc(' <' + t.contributor.email + '>') : '') : '') + ' (for payment only) · version ' + esc(t.version) +
       (t.bundle ? ' · ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files, sha256 ' + esc(String(t.bundle.sha256).slice(0, 12)) : '') + ' · submitted ' + fmtDate(t.submitted_at) + ' · offer ' + money(t.offer_cents || 0) +
       (t.summary && t.summary.kit && kit && t.summary.kit.package_sha256 !== kit.package_sha256 ? ' · <b>checked against verifier ' + esc(t.summary.kit.version) + ', not the current kit</b>' : '') + '</p></div>' + ssStamp(t.status) + '</div>' + ssTrack(t) +
     '<div class="actions ti-decide">' +
@@ -3854,6 +3838,356 @@ function supRenderHead() {
 ACTS.supDone = async (d) => {
   const t = await api('POST', '/admin/support/' + d.id + '/done', { done: d.done === '1' });
   if (CHAT.data) CHAT.data.thread = t; supRenderHead(); toast(t.done ? 'Marked done. It opens again if they write.' : 'Open again.');
+};
+
+// ---------- 2.10: where the account stands: suspended or with screening questions to answer, only that page and Support open ----------
+const gated = (me) => { const a = (me && me.account) || {}; return a.status === 'suspended' ? 'suspended' : a.screening ? 'screening' : ''; };
+function closedPage(m) {
+  main('<div class="wrap gate"><h1>This account was closed</h1><p class="lede">' + esc(m || '') + ' Its personal details were erased, and it cannot be opened again.</p>' +
+    '<div class="actions"><button class="btn" data-act="signout">Sign out</button></div></div>');
+}
+VIEWS.gate = async () => {
+  const a = S.me.account || {};
+  if (a.status === 'suspended') {
+    return main('<div class="wrap gate"><p class="ti-kicker">Your account</p><h1>Your account is suspended</h1>' +
+      '<p class="lede">Since ' + fmtDate(a.at) + ', this account can only use Support. Your work and your records are kept as they are.</p>' +
+      '<div class="notice urgent"><b>The reason:</b> ' + esc(a.reason || 'Ask in Support.') + '</div>' +
+      '<p>If you think this is a mistake, or you have put it right, tell Cupel\'s team. They can open your account again.</p>' +
+      '<div class="actions"><a class="btn seal" href="#support">Write to Support</a></div></div>');
+  }
+  const x = await api('GET', '/screening');
+  if (!x.due) { S.me = null; return render(); }
+  S.screen = x.questions; const kept = store.get('cupel.draft.screening') || {};
+  const first = String(S.me.profile.full_name || '').trim().split(/\s+/)[0];
+  const card = (q, i) => {
+    const n = 'q:' + q.id; const kind = q.kind === 'multi' ? 'checkbox' : 'radio';
+    const body = q.kind === 'choice' || q.kind === 'multi'
+      ? '<div class="sub-chips" role="' + (q.kind === 'multi' ? 'group' : 'radiogroup') + '" aria-labelledby="l' + i + '">' + q.options.map((o) => '<label class="sub-chip"><input type="' + kind + '" name="' + esc(n) + '" value="' + esc(o) + '"' + (kind === 'radio' && q.required ? ' required' : '') + '><span>' + esc(o) + '</span></label>').join('') + '</div>'
+      : q.kind === 'long' ? '<textarea name="' + esc(n) + '" rows="5" maxlength="4000" aria-labelledby="l' + i + '"' + (q.required ? ' required minlength="80"' : '') + '>' + esc(kept[n] || '') + '</textarea>'
+      : '<input type="text" name="' + esc(n) + '" maxlength="' + (q.kind === 'link' ? 500 : 300) + '" aria-labelledby="l' + i + '"' + (q.kind === 'link' ? ' inputmode="url" placeholder="https://"' : '') + (q.required ? ' required' : '') + ' value="' + esc(kept[n] || '') + '">';
+    return '<fieldset class="sq" data-aud="' + esc(q.audience) + '"' + (q.key ? ' data-purpose' : '') + '><h2 id="l' + i + '">' + esc(q.label) + (q.required ? '' : ' <span class="muted">(optional)</span>') + '</h2>' + (q.help ? '<p class="muted">' + esc(q.help) + '</p>' : '') + body + '</fieldset>';
+  };
+  main('<div class="wrap gate"><p class="ti-kicker">Welcome' + (first ? ', ' + esc(first) : '') + '</p><h1>A few questions, then you are in</h1>' +
+    '<p class="lede">It takes about three minutes. Cupel opens the moment you send your answers. Only Cupel\'s team reads them.</p>' +
+    '<form data-form="screening" data-draft="screening">' + x.questions.map(card).join('') + '<p class="err" role="alert"></p>' +
+    '<div class="actions"><button class="btn seal" type="submit">Send and open Cupel</button><span class="muted">Stuck on something? <a href="#support">Ask in Support</a>.</span></div></form></div>');
+  screenShow();
+};
+// people who come to have work done answer only the questions for everyone; the others follow the first answer
+function screenShow() {
+  const f = document.querySelector('form[data-form="screening"]'); if (!f) return;
+  const p = f.querySelector('[data-purpose] input:checked'); const q = (S.screen || []).find((x) => x.key === 'purpose');
+  const hire = Boolean(p && q && q.options.indexOf(p.value) === 1);
+  f.querySelectorAll('fieldset.sq').forEach((s) => { const off = !s.hasAttribute('data-purpose') && (!p || (hire && s.dataset.aud === 'experts')); s.hidden = off; s.disabled = off; });
+}
+document.addEventListener('change', (e) => { if (e.target.closest && e.target.closest('form[data-form="screening"] [data-purpose]')) screenShow(); });
+FORMS.screening = async (f) => {
+  const d = new FormData(f); const answers = {};
+  for (const q of S.screen || []) { const n = 'q:' + q.id; if (q.kind === 'multi') { const a = d.getAll(n); if (a.length) answers[q.id] = a; } else if (d.get(n)) answers[q.id] = d.get(n); }
+  await api('POST', '/screening', { answers });
+  store.del('cupel.draft.screening'); await after('Thank you. Cupel is open.');
+};
+
+// ---------- 2.10: the Overview's first row: what each person comes for, one press away ----------
+const homeTile = (o) => '<a class="home-tile' + (o.cls ? ' ' + o.cls : '') + '" href="' + o.href + '"' + (o.act ? ' data-act="' + o.act + '"' : '') + '><span class="home-k">' + esc(o.k) + '</span><b>' + esc(o.big) + '</b><span class="home-t">' + esc(o.text) + '</span>' +
+  '<span class="home-s">' + (o.state ? '<span class="stamp ' + (o.tone || 'info') + '">' + esc(o.state) + '</span>' : '') + '<span class="home-go">' + esc(o.go) + '</span></span></a>';
+const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
+function homeTiles(me, h) {
+  const x = h.me || {}; const lane = (l, k, href, text) => homeTile({ k, href, big: money(l.pay_cents || 0).replace('.00', '') + ' per accepted task', text: l.on ? text : 'Closed for new tasks at the moment. Tasks you already sent keep their place.',
+    state: l.back && l.back.length ? plural(l.back.length, 'needs changes', 'need changes') : l.open ? l.open + ' in review' : l.accepted ? l.accepted + ' accepted' : '', tone: l.back && l.back.length ? 'act' : l.open ? 'info' : 'ok', cls: l.back && l.back.length ? 'hot' : '', go: l.back && l.back.length ? 'Read the notes' : l.on ? 'Submit a task' : 'Open' });
+  const sci = x.science || {}; const sec = x.secure || {}; const m = x.money || {}; const w = x.work || {}; const id = x.ideas || {}; const out = [];
+  if (me.orgs.length || x.purpose === 'hire') out.push(homeTile({ k: 'Business', href: '#client', big: 'Get work done', text: 'Post a task or a project, get a fixed quote, and accept work checked against your written requirements.', state: me.business_actions ? plural(me.business_actions, 'item needs you', 'items need you') : '', tone: 'act', go: 'Open Business' }));
+  if (x.purpose !== 'hire') {
+    out.push(lane(sci, 'Science task intake', '#intake', (sci.bonus_cents && sci.bonus_every ? money(sci.bonus_cents).replace('.00', '') + ' extra for every ' + sci.bonus_every + ' accepted. ' : '') + 'Research tasks the strongest models still get wrong.'));
+    out.push(lane(sec, 'Secure systems task intake', '#secure', 'C and C++ systems that are easy to make work and hard to make secure.'));
+    if (id.on !== false) out.push(homeTile({ k: 'Idea check', href: '#secure/idea', big: 'Ask before you build', text: 'Send your idea in a few answers. DeepSeek reads it within minutes, then Cupel says go, change or no.', state: (id.answers || []).length ? plural(id.answers.length, 'answer') + ' for you' : id.waiting ? id.waiting + ' waiting' : '', tone: (id.answers || []).length ? 'ok' : 'wait', go: 'Send an idea' }));
+    out.push(homeTile({ k: 'Expert work', href: '#tasks', big: w.paid ? plural(w.paid, 'paid task') + ' open to you' : w.starters ? plural(w.starters, 'free starter task') : 'New tasks each week', text: w.paid ? 'In your fields. Each shows its pay before you claim it.' : 'Three accepted in a field earn a passport, and paid work in that field opens.', state: me.tasks && me.tasks.live ? plural(me.tasks.live, 'task') + ' in hand' : '', tone: 'act', go: 'See the work' }));
+    out.push(homeTile({ k: 'Your money', href: '#tasks', act: 'homeMoney', big: money(m.available_cents || 0) + ' ready', text: m.requested_cents ? money(m.requested_cents) + ' is on its way to you.' : m.paid_cents ? money(m.paid_cents) + ' paid to you so far.' : 'Accepted work is added here. Ask for a payout by M-PESA or PayPal.', state: m.held_cents ? money(m.held_cents) + ' held' : '', tone: 'wait', go: 'Payouts' }));
+  }
+  const c = (me.chat && me.chat.unread) || 0; const s = (me.support && me.support.unread) || 0;
+  out.push(homeTile({ k: 'Talk to Cupel', href: s || !(me.chat && me.chat.member) ? '#support' : c ? '#chat' : '#support', big: s ? 'Cupel answered you' : 'Support and Chat', text: 'Ask Cupel\'s team in private, or join the other experts in the group chat.', state: s ? plural(s, 'new answer') : c ? plural(c, 'new message') + ' in Chat' : '', tone: s ? 'act' : 'info', go: s ? 'Read it' : c && me.chat.member ? 'Open Chat' : 'Open Support' }));
+  return '<div class="home-grid" data-home>' + out.join('') + '</div>';
+}
+function homeAdminTiles(a) {
+  const t = (k, href, n, one, many, text, go) => homeTile({ k, href, big: n ? plural(n, one, many) : 'All clear', text, cls: n ? 'hot' : 'calm', go });
+  return '<div class="home-grid" data-home-admin>' +
+    t('Secure systems task intake', '#admin/secure', a.secure, 'task waits', 'tasks wait', 'Record your attempts, then accept, return or reject.', 'Open the inbox') +
+    t('Science task intake', '#admin/intake', a.science, 'task waits', 'tasks wait', 'Read the instructions and the evidence, then decide.', 'Open the inbox') +
+    t('Idea checks', '#admin/ideas', a.ideas, 'idea waits', 'ideas wait', 'Go, change or no, before an expert builds it.', 'Answer ideas') +
+    t('Support', '#support', a.support, 'person waits', 'people wait', 'Private conversations with your people.', 'Open Support') +
+    t('New people', '#admin/screening', a.screening, 'new answer', 'new answers', plural(a.joined_7d || 0, 'person', 'people') + ' joined in the last 7 days.', 'Read the answers') +
+    t('Payouts', '#admin/tasks', a.payouts, 'payout to send', 'payouts to send', a.payout_cents ? money(a.payout_cents) + ' asked for.' : 'Nobody is waiting for money.', 'Open payouts') +
+    homeTile({ k: 'People', href: '#admin/people', big: plural(a.people || 0, 'account'), text: plural(a.active_7d || 0, 'person was', 'people were') + ' here in the last 7 days' + (a.suspended ? '; ' + a.suspended + ' suspended.' : '.'), cls: 'calm', go: 'Control panel' }) +
+    homeTile({ k: 'Activity log', href: '#admin/audit', big: 'Who did what', text: 'Every change on Cupel, by person, area and date.', cls: 'calm', go: 'Open the log' }) + '</div>';
+}
+ACTS.homeMoney = async () => { location.hash = '#tasks'; setTimeout(() => { const h = [...document.querySelectorAll('#main h2')].find((x) => /payout|paid/i.test(x.textContent)); if (h) h.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 900); };
+
+// ---------- 2.10: the idea check, inside Science task intake and Secure systems task intake ----------
+const IDEA_STATE = { new: ['Waiting for Cupel', 'wait'], go: ['Go: build it', 'ok'], change: ['Change it, then resend', 'act'], no: ['Not this one', 'off'], withdrawn: ['Withdrawn', 'off'] };
+const ideaStamp = (s) => { const x = IDEA_STATE[s] || [s, 'info']; return '<span class="stamp ' + x[1] + '">' + esc(x[0]) + '</span>'; };
+const IDEA_FORM = {
+  secure: [['what', 'What does the system do, and for whom?', 'An ordinary system a team would build. Two or three sentences.', 60, 1500], ['hard', 'What is the obvious design, and why is it insecure?', 'Say why a strong engineer would still build it that way. A weakness that follows from a stated limit is usually too easy.', 60, 1500],
+    ['check', 'Who is untrusted, and what attack will your checks run?', 'For example: a team whose right was taken back asks again.', 40, 1200], ['source', 'Where does the idea come from?', 'Your own work, a paper, a bug you saw. Say if any part of it was published or sent anywhere before.', 10, 800]],
+  science: [['what', 'What must the agent work out?', 'The research question, and the result it hands in, with its units.', 60, 1500], ['hard', 'Why does a strong model get it wrong?', 'Name the wrong path that looks right, and the decisions that must all be made well.', 60, 1500],
+    ['check', 'How will your tests check the answer?', 'What is compared, and why every correct method passes.', 40, 1200], ['source', 'Where do the data and the idea come from?', 'A simulator, a public dataset, your own work. Say if any part of it was published or sent anywhere before.', 10, 800]],
+};
+const ideaName = (k) => ({ what: 'What it is', hard: 'Why it is hard', check: 'How it is checked', source: 'Where it comes from', property: 'Property', field: 'Kind of system', domain: 'Domain' }[k] || k);
+const ideaVal = (k, v) => (k === 'property' ? ssProps[v] || v : k === 'field' ? (SS_FIELD.find((x) => x[0] === v) || [0, v])[1] : v);
+function ideaForm(lane, rule, i) {
+  const f = (i && i.fields) || {}; const sel = (name, label, list) => '<label class="fld">' + label + '<select name="' + name + '" required><option value="">Choose one</option>' + list.map(([v, l]) => opt(v, l, f[name] === v)).join('') + '</select></label>';
+  return '<form class="idea-form" data-form="idea" data-lane="' + lane + '"' + (i ? ' data-id="' + esc(i.id) + '"' : '') + '><div class="grid"><label class="fld wide">Name the idea<input type="text" name="title" minlength="5" maxlength="160" required value="' + esc(i ? i.title : '') + '" placeholder="' + (lane === 'secure' ? 'A label store shared by several teams' : 'Recovering a drifting calibration from two instruments') + '"></label>' +
+    (lane === 'secure' ? sel('property', 'Security property', Object.entries(ssProps)) + sel('field', 'Kind of system', SS_FIELD.map((x) => [x[0], x[1]])) : sel('domain', 'Domain', ((rule && rule.domains) || []).map((d) => [d, d]))) + '</div>' +
+    IDEA_FORM[lane].map(([k, l, help, min, max]) => '<label class="fld">' + esc(l) + '<textarea name="' + k + '" rows="' + (k === 'source' ? 2 : 4) + '" minlength="' + min + '" maxlength="' + max + '" required>' + esc(f[k] || '') + '</textarea><small>' + esc(help) + '</small></label>').join('') +
+    '<p class="err" role="alert"></p><div class="actions"><button class="btn seal">' + (i ? 'Send it again' : 'Send the idea') + '</button><span class="muted">Do not include confidential material.</span></div></form>';
+}
+function ideaReading(i, admin) {
+  const a = i.ai || {};
+  if (a.status === 'queued' || a.status === 'running') return '<div class="ti-ai pending"><b>DeepSeek is reading this idea.</b> ' + (admin ? 'You can answer without waiting for it.' : 'Its first reading appears here in a few minutes. Cupel answers after that.') + '</div>';
+  if (!a.verdict) return admin && i.status === 'new' ? '<div class="ti-ai"><b>No DeepSeek reading</b>' + (i.ai_error ? ': ' + esc(i.ai_error) : '') + '. <button class="linkish" data-act="ideaRerun" data-id="' + esc(i.id) + '">Ask DeepSeek</button></div>' : '';
+  const v = { go: ['Looks strong', 'ok'], change: ['Needs work', 'wait'], no: ['Does not fit', 'act'] }[a.verdict] || [a.verdict, 'info']; const list = (t, xs) => ((xs || []).length ? '<p><b>' + t + '</b></p><ul>' + xs.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '');
+  const r = i.ai_review || {};
+  return '<details class="ti-ai"' + (i.status === 'new' ? ' open' : '') + '><summary><b>DeepSeek\'s first reading</b> <span class="stamp ' + v[1] + '">' + esc(v[0]) + '</span></summary><p class="ti-ai-fb">' + esc(a.feedback || '') + '</p>' +
+    list('What is strong', a.strengths) + list('What to fix', a.problems) + list(admin ? 'Questions for the expert' : 'Questions for you', a.questions) + (admin ? '<p class="muted">Risk of being too easy: <b>' + esc(r.too_easy_risk || '?') + ' of 5</b>' + (r.originality_concern ? ' · may not be original' : '') + (r.checkable === false ? ' · hard to check fairly' : '') +
+      (i.ai_cost_cents ? ' · ' + money(i.ai_cost_cents) : '') + '</p>' + ((r.overlap || []).length ? '<div class="notice"><b>Close to other work (only you see this):</b><ul>' + r.overlap.map((o) => '<li><b>' + esc(o.code) + ':</b> ' + esc(o.why) + '</li>').join('') + '</ul></div>' : '') + (r.notes ? '<p class="muted"><b>For you:</b> ' + esc(r.notes) + '</p>' : '')
+      : i.status === 'new' ? '<p class="muted">This is advice from a model. Wait for Cupel\'s answer before you build.</p>' : '') + '</details>';
+}
+const ideaDl = (i) => '<dl class="idea-dl">' + ['domain', 'property', 'field', 'what', 'hard', 'check', 'source'].filter((k) => (i.fields || {})[k]).map((k) => '<div><dt>' + esc(ideaName(k)) + '</dt><dd>' + esc(ideaVal(k, i.fields[k])) + '</dd></div>').join('') + '</dl>';
+const ideaBody = (i) => '<details class="ti-box"><summary><b>The idea as sent</b></summary>' + ideaDl(i) + '</details>';
+function ideaSlip(i, lane, rule) {
+  return '<div class="slip ' + ({ go: 'st-ok', change: 'st-act', new: 'st-wait' }[i.status] || '') + '" data-idea="' + esc(i.status) + '"><div class="slip-h"><div><h3>' + esc(i.code) + ': ' + esc(i.title) + '</h3><p>' + (i.version > 1 ? 'Version ' + esc(i.version) + ', sent ' : 'Sent ') + fmtDate(i.submitted_at) + '</p></div>' + ideaStamp(i.status) + '</div>' +
+    (i.decided_at && i.status !== 'new' ? '<div class="notice' + (i.status === 'go' ? '' : ' next') + '"><b>' + ({ go: 'Cupel says go.', change: 'Cupel asks for a change.', no: 'Cupel will not take this one.' }[i.status] || '') + '</b> ' + esc(i.admin_note || (i.status === 'go' ? 'Build it, then submit the finished task below.' : '')) + '</div>' : '') +
+    ideaReading(i, false) + ideaBody(i) + (i.status === 'change' ? '<details class="idea-again"><summary>Change it and send it again</summary>' + ideaForm(lane, rule, i) + '</details>' : '') +
+    (['new', 'change'].includes(i.status) ? '<div class="actions"><button class="linkish" data-act="ideaWithdraw" data-id="' + esc(i.id) + '" data-confirm="Withdraw ' + esc(i.code) + '?">Withdraw</button></div>' : '') + '</div>';
+}
+function ideaSection(lane, x, rule, jump) {
+  if (!x) return ''; const mine = (x.ideas || []).filter((i) => i.lane === lane); const on = x.rule && x.rule.on;
+  if (!on && !mine.length) return '';
+  const old = mine.filter((i) => ['no', 'go'].includes(i.status) && i.seen); const now = mine.filter((i) => !old.includes(i));
+  return '<section id="idea" class="idea-sec"><h2>Check your idea first</h2><p class="muted idea-lead">Optional, and it can save you days. Send the idea in a few answers: ' + (x.rule.ai ? 'DeepSeek gives a first reading within minutes, then ' : '') + 'Cupel says go, change or no. A go is not a promise to buy the finished task: it still has to pass Cupel\'s attempts.</p>' +
+    now.map((i) => ideaSlip(i, lane, rule)).join('') + (on ? '<details class="slip st-info"' + (jump ? ' open' : '') + ' data-newidea><summary><b>Send an idea</b> <span class="muted">(about 5 minutes)</span></summary>' + ideaForm(lane, rule, null) + '</details>' : '<p class="muted">Idea checks are closed for now.</p>') +
+    (old.length ? '<details class="slip"><summary><b>Earlier ideas</b> <span class="muted">(' + old.length + ')</span></summary>' + old.map((i) => ideaSlip(i, lane, rule)).join('') + '</details>' : '') + '</section>';
+}
+// after the page is drawn: the answers count as seen, a waiting reading is polled for, and #intake/idea or #secure/idea opens here
+let ideaTimer = null;
+function ideaStop() { if (ideaTimer) { clearTimeout(ideaTimer); ideaTimer = null; } }
+function ideaAfter(lane, x, jump) {
+  ideaStop(); if (!x) return;
+  const mine = (x.ideas || []).filter((i) => i.lane === lane);
+  if (mine.some((i) => ['go', 'change', 'no'].includes(i.status) && !i.seen)) api('POST', '/ideas/seen', { lane }).catch(() => { /* shown again next time */ });
+  if (jump) { const el = document.getElementById('idea'); if (el) el.scrollIntoView({ block: 'start' }); }
+  const sig = (l) => l.map((i) => i.id + i.status + (i.ai || {}).status).join(); if (!mine.some((i) => ['queued', 'running'].includes((i.ai || {}).status))) return;
+  const at = location.hash; const before = sig(mine);
+  const tick = async () => {
+    ideaTimer = null; if (location.hash !== at) return;
+    const busy = document.hidden || (document.activeElement && document.activeElement.closest && document.activeElement.closest('form')) || [...document.querySelectorAll('#main input[type=file]')].some((i) => i.files && i.files.length);
+    if (!busy) { try { const y = await api('GET', '/ideas'); if (sig((y.ideas || []).filter((i) => i.lane === lane)) !== before && location.hash === at) return render(); } catch (e) { /* the next tick tries again */ } }
+    ideaTimer = setTimeout(tick, 12000);
+  };
+  ideaTimer = setTimeout(tick, 12000);
+}
+async function kickIdeaQueue() { try { const t = await token(); await fetch('/api-bg/idea-queue', { method: 'POST', headers: t ? { Authorization: 'Bearer ' + t } : {} }); } catch (e) { /* the sweep runs it within 5 minutes */ } }
+FORMS.idea = async (f, v) => {
+  const { title, ...fields } = v; const r = await api('POST', '/ideas', { lane: f.dataset.lane, title, fields, id: f.dataset.id || null });
+  kickIdeaQueue(); await after(r.code + ' sent.' + (r.ai && r.ai.status === 'queued' ? ' DeepSeek reads it now; Cupel answers next.' : ' Cupel answers next.'));
+};
+ACTS.ideaWithdraw = async (d) => { await api('POST', '/ideas/' + d.id + '/withdraw'); await after('Withdrawn.'); };
+
+ADMIN.ideas = async () => {
+  const x = await api('GET', '/admin/ideas'); const c = x.counts || {}; const r = x.rule || {}; const a = x.ai || {}; const f = S.ideaF || (c.new ? 'new' : 'all');
+  const total = ['new', 'go', 'change', 'no'].reduce((n, k) => n + (c[k] || 0), 0);
+  const chip = (k, l, n) => '<button type="button" class="ti-stat" data-act="ideaFilter" data-s="' + k + '" aria-pressed="' + (f === k) + '"><b>' + esc(n || 0) + '</b><span>' + esc(l) + '</span></button>';
+  const list = (x.ideas || []).filter((i) => f === 'all' || i.status === f);
+  const slip = (i) => '<div class="slip ' + (i.status === 'new' ? 'st-act' : i.status === 'go' ? 'st-ok' : '') + '" data-idea-code="' + esc(i.code) + '"><div class="slip-h"><div><h3>' + esc(i.code) + ': ' + esc(i.title) + '</h3><p>' + (i.lane === 'secure' ? 'Secure systems' : 'Science') + ' · ' + personLink(i.person) + ' · ' + (i.version > 1 ? 'version ' + esc(i.version) + ', ' : '') + 'sent ' + fmtTime(i.submitted_at) + '</p></div>' + ideaStamp(i.status) + '</div>' +
+    ideaDl(i) + ideaReading(i, true) +
+    ((i.history || []).length ? '<details class="ti-box"><summary><b>Earlier versions</b> <span class="muted">(' + i.history.length + ')</span></summary>' + i.history.map((h) => '<p><b>Version ' + esc(h.version) + ': ' + esc(h.title) + '</b></p><p class="muted">You asked: ' + esc(h.note || '') + '</p>').join('') + '</details>' : '') +
+    (i.status !== 'new' && i.admin_note ? '<p><b>You answered:</b> ' + esc(i.admin_note) + '</p>' : '') +
+    '<details' + (i.status === 'new' ? ' open' : '') + '><summary>' + (i.status === 'new' ? 'Your answer' : 'Change your answer') + '</summary><form data-form="ideaDecide" data-id="' + esc(i.id) + '"><label class="fld">Note to the expert<textarea name="note" rows="4" maxlength="2000" placeholder="Needed for a change or a no; optional for a go"></textarea></label>' +
+      (i.ai && i.ai.feedback ? '<button type="button" class="linkish" data-act="ideaUse" data-text="' + esc(i.ai.feedback) + '">Start from DeepSeek\'s words</button>' : '') + '<p class="err" role="alert"></p><div class="actions"><button class="btn sm seal" name="d" value="go">Go</button><button class="btn sm" name="d" value="change">Ask for a change</button><button class="btn sm quiet" name="d" value="no">No</button></div></form></details></div>';
+  return '<div class="head"><div><h1>Idea checks</h1><p>Experts send an idea before they build it. DeepSeek reads it first; you answer go, change or no. It is optional: a finished task is taken without one.</p></div></div><div class="ti-stats">' + chip('new', 'Waiting', c.new) + chip('go', 'Go', c.go) + chip('change', 'Change', c.change) + chip('no', 'No', c.no) + chip('all', 'All', total) + '</div>' +
+    '<p class="ti-ai-line">' + (a.on ? '<span class="stamp ok">DeepSeek reads every idea</span> This month ' + money(a.spent_month_cents || 0) + ' of a ' + money(a.cap_cents || 0) + ' cap.' : '<span class="stamp off">DeepSeek\'s reading is off</span> You answer from the idea alone.') + '</p>' +
+    '<details class="slip"><summary><b>Settings</b></summary><form data-form="ideaSettings"><div class="grid"><label class="fld">Idea checks<select name="on">' + opt('1', 'Open', r.on) + opt('0', 'Closed', !r.on) + '</select></label><label class="fld">DeepSeek reads each idea<select name="ai_on">' + opt('1', 'On', a.on) + opt('0', 'Off', !a.on) + '</select></label>' +
+    '<label class="fld">Monthly cap of the readings (USD)<input type="number" name="ai_cap" min="0" step="1" value="' + esc((a.cap_cents || 0) / 100) + '"></label><label class="fld">Ideas waiting per expert, per kind of task<input type="number" name="waiting" min="1" max="20" value="' + esc(r.waiting_max || 3) + '"></label></div><p class="err" role="alert"></p><div class="actions"><button class="btn sm">Save</button></div></form></details>' +
+    (list.length ? list.map(slip).join('') : empty(f === 'new' ? 'No idea is waiting for you.' : 'No ideas here yet.'));
+};
+ACTS.ideaFilter = async (d) => { S.ideaF = d.s; await VIEWS.admin('ideas'); };
+ACTS.ideaUse = async (d, b) => { const t = b.closest('form').querySelector('textarea'); t.value = d.text; t.focus(); };
+ACTS.ideaRerun = async (d) => { await api('POST', '/admin/ideas/' + d.id + '/ai-rerun'); kickIdeaQueue(); await after('DeepSeek reads it now.'); };
+FORMS.ideaDecide = async (f, v, intent) => { const r = await api('POST', '/admin/ideas/' + f.dataset.id + '/decide', { decision: intent, note: v.note }); await after(r.code + ': ' + ({ go: 'go', change: 'change asked for', no: 'no' }[intent]) + '. The expert sees it on their Overview.'); };
+FORMS.ideaSettings = async (f, v) => { await api('PATCH', '/admin/ideas', { on: v.on === '1', ai_on: v.ai_on === '1', ai_cap_cents: Math.round(Number(v.ai_cap || 0) * 100), waiting_max: Number(v.waiting || 3) }); await after('Settings saved.'); };
+
+// ---------- 2.10: the control panel: everyone's account, one page per person ----------
+const personLink = (p) => (p && p.id ? '<a href="#admin/people/' + esc(p.id) + '">' + esc(p.name || 'Someone') + '</a>' : esc((p && p.name) || 'Someone'));
+const bgName = (k) => (BACKGROUNDS.find((b) => b[0] === k) || [0, k])[1];
+const accStamp = (s) => (s === 'suspended' ? '<span class="stamp act">Suspended</span>' : s === 'deleted' ? '<span class="stamp off">Deleted</span>' : '<span class="stamp ok">Active</span>');
+const agoText = (iso) => { if (!iso) return 'not seen yet'; const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 15 ? 'here now' : sinceText(iso); };
+const PEOPLE_F = [['all', 'Everyone', () => true], ['new', 'New answers', (p) => p.screening === 'new'], ['experts', 'Sent tasks', (p) => p.tasks > 0], ['idle', 'Not started', (p) => p.not_started], ['suspended', 'Suspended', (p) => p.account_status === 'suspended'], ['team', 'Team', (p) => p.roles.length > 0], ['deleted', 'Deleted', (p) => p.account_status === 'deleted']];
+ADMIN.people = async (id) => {
+  if (id) return personPage(id);
+  const [people, cat] = await Promise.all([api('GET', '/admin/people'), catalog()]);
+  const live = people.filter((p) => p.account_status !== 'deleted'); const f = S.peopleF || 'all';
+  const rows = people.map((p) => {
+    const roles = p.roles.includes('lead') ? ['lead'] : p.roles; const shown = PEOPLE_F.filter((x) => (x[0] === 'deleted' || p.account_status !== 'deleted') && x[2](p)).map((x) => x[0]).join(' ');
+    return '<tr data-person data-in="' + esc(shown) + '" data-words="' + esc((p.full_name + ' ' + (p.email || '')).toLowerCase()) + '"><td><a class="p-name" href="#admin/people/' + esc(p.id) + '">' + esc(p.full_name) + '</a><div class="muted p-s">' + esc(p.email || 'no email') + '</div><div class="muted p-s">Joined ' + fmtDate(p.created_at) + '</div></td>' +
+      '<td>' + accStamp(p.account_status) + roles.map(stamp).join('') + '<div class="muted p-s">' + (p.account_status === 'deleted' ? 'Closed ' + fmtDate(p.status_at) : p.last_seen_at ? 'Last here: ' + esc(agoText(p.last_seen_at)) : 'Not seen since 2.10') + '</div>' + (p.screening === 'new' ? '<span class="stamp info">New answers</span>' : p.screening === 'waiting' ? '<div class="muted p-s">Has not answered the questions</div>' : '') + '</td>' +
+      '<td>' + (p.tasks ? '<div>' + plural(p.tasks, 'task') + '</div>' : '') + (p.owed_cents ? '<div class="num">' + money(p.owed_cents) + ' ready to request</div>' : '') + (p.background ? '<div class="muted p-s">Knows: ' + esc(bgName(p.background)) + '</div>' : '') +
+      (p.expert_status ? stamp(p.expert_status) : '') + p.passports.map((x) => '<div class="p-s">' + verifyLink(x.code) + ' ' + stamp(x.status) + '</div>').join('') + (p.last_emailed_at ? '<div class="muted p-s">Last emailed ' + fmtDate(p.last_emailed_at) + '</div>' : '') +
+      (p.not_started && p.account_status === 'active' ? '<div><span class="stamp wait">Not started</span></div>' + (p.email ? '<a class="btn sm quiet" data-nudge target="_blank" rel="noopener noreferrer" href="' + esc(nudgeHref(p, cat)) + '">Nudge by email</a>' : '') : '') + '</td>' +
+      '<td class="p-open"><a class="btn sm" href="#admin/people/' + esc(p.id) + '" aria-label="Open ' + esc(p.full_name) + '">Open</a></td></tr>';
+  }).join('');
+  const waiting = live.filter((p) => p.not_started && p.account_status === 'active').length;
+  setTimeout(peopleShow, 0);
+  return '<div class="head"><div><h1>People</h1><p>Every account on Cupel. Open one to read their answers, see their work and money, write to them, or suspend, reactivate or delete the account.</p></div></div>' +
+    (waiting ? '<div class="notice" data-notstarted style="margin-bottom:14px"><b>' + waiting + (waiting === 1 ? ' person has' : ' people have') + ' signed up but not started yet.</b> "Nudge by email" opens a Gmail draft from you with their best-fit role and links; the <a href="#admin/email">Email desk</a> writes to many at once.</div>' : '') +
+    '<div class="p-tools"><label class="fld"><span class="vh">Find a person</span><input type="search" name="peopleQ" placeholder="Find by name or email" value="' + esc(S.peopleQ || '') + '"></label><div class="bgchips">' +
+    PEOPLE_F.map(([k, l, fn]) => { const n = (k === 'deleted' ? people : live).filter(fn).length; return n || k === 'all' || k === f ? '<button type="button" class="bgchip' + (k === f ? ' on' : '') + '" data-act="peopleF" data-f="' + k + '" aria-pressed="' + (k === f) + '">' + esc(l) + ' (' + n + ')</button>' : ''; }).join('') + '</div></div>' +
+    '<div class="tblwrap"><table class="tbl p-tbl"><thead><tr><th>Person</th><th>Account</th><th>Work</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div><p class="muted" id="peopleNone" hidden>Nobody matches.</p>';
+};
+function peopleShow() {
+  const f = S.peopleF || 'all'; const q = String(S.peopleQ || '').trim().toLowerCase(); let n = 0;
+  document.querySelectorAll('#main tr[data-person]').forEach((r) => { const on = r.dataset.in.split(' ').includes(f) && (!q || r.dataset.words.includes(q)); r.hidden = !on; if (on) n++; });
+  const el = document.getElementById('peopleNone'); if (el) el.hidden = n > 0;
+}
+document.addEventListener('input', (e) => { if (e.target.name === 'peopleQ') { S.peopleQ = e.target.value; peopleShow(); } });
+ACTS.peopleF = async (d) => { S.peopleF = d.f; document.querySelectorAll('[data-act="peopleF"]').forEach((b) => { const on = b.dataset.f === d.f; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); peopleShow(); };
+
+const PT = { intake: ['Science task', '#admin/intake'], secure: ['Secure systems task', '#admin/secure'], frontier: ['Frontier task', '#admin/frontier'], ideas: ['Idea', '#admin/ideas'], tasks: ['Expert work', '#admin/tasks'] };
+const ptStamp = (t) => (t.kind === 'secure' ? ssStamp(t.status) : t.kind === 'intake' ? tiStamp(t.status) : t.kind === 'ideas' ? ideaStamp(t.status) : t.kind === 'tasks' ? tStamp(t.status) : stamp(t.status));
+async function personPage(id) {
+  const [p, cat] = await Promise.all([api('GET', '/admin/people/' + encodeURIComponent(id)), catalog()]); S.person = p;
+  const a = p.account; const gone = a.status === 'deleted'; const m = p.money || {}; const first = String(p.full_name).trim().split(/\s+/)[0]; const owed = (m.available_cents || 0) + (m.held_cents || 0);
+  const lead = p.roles.includes('lead'); const isAdm = p.roles.includes('admin'); const isRev = p.roles.includes('reviewer'); const self = p.id === S.me.profile.id;
+  const tellBox = '<label class="check"><input type="checkbox" name="notify"' + (p.email_ready && p.email ? ' checked' : ' disabled') + '> Email them this' + (p.email_ready ? '' : ' (the email service is not connected)') + '</label>';
+  const facts = '<dl class="facts"><div><dt>Email</dt><dd>' + (p.email ? '<a href="mailto:' + esc(p.email) + '">' + esc(p.email) + '</a>' : 'none') + '</dd></div><div><dt>Joined</dt><dd>' + fmtDate(p.created_at) + '</dd></div><div><dt>Last here</dt><dd>' + esc(gone ? 'closed' : agoText(a.last_seen_at)) + '</dd></div>' + (p.background ? '<div><dt>Knows best</dt><dd>' + esc(bgName(p.background)) + '</dd></div>' : '') +
+    (p.orgs.length ? '<div><dt>Business</dt><dd>' + p.orgs.map((o) => esc(o.name) + ' (' + esc(o.role) + ')').join(', ') + '</dd></div>' : '') + '</dl>';
+  const sc = p.screening; const purpose = { work: 'Came to do paid work', hire: 'Came to have work done', both: 'Came for both' };
+  const answers = sc ? '<section class="p-sec"><h2>Their answers</h2><p class="muted">' + esc(purpose[sc.purpose] || '') + '. Answered ' + fmtTime(sc.at) + '. ' + (sc.read ? 'Read.' : '<button class="linkish" data-act="screenRead" data-id="' + esc(p.id) + '">Mark as read</button>') + '</p>' + screenAnswers(sc.answers) + '</section>'
+    : p.screening_due ? '<section class="p-sec"><h2>Their answers</h2><p class="muted">They have not answered the screening questions yet, so only Support is open to them.</p></section>' : '';
+  const tasks = '<section class="p-sec"><h2>Their work</h2>' + (p.tasks.length ? '<div class="tblwrap"><table class="tbl"><tbody>' + p.tasks.map((t) => '<tr><td>' + esc(PT[t.kind][0]) + '<div class="muted p-s">' + fmtDate(t.at) + '</div></td><td><a href="' + PT[t.kind][1] + '">' + esc(t.kind === 'tasks' ? t.name : t.code) + '</a>' + (t.kind !== 'tasks' && t.name ? '<div class="muted p-s">' + esc(t.name) + '</div>' : '') + '</td><td>' + ptStamp(t) + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="muted">Nothing sent or claimed yet.</p>') + '</section>';
+  const e = p.expert; const expert = e || p.passports.length ? '<section class="p-sec"><h2>Expert record</h2>' + (e ? '<p>' + stamp(e.status) + ' ' + esc(e.headline || '') + (e.hours_per_week != null ? ' <span class="muted">' + esc(e.hours_per_week) + ' hours a week</span>' : '') + '</p>' + (e.links || []).map((l) => '<div><a href="' + esc(l) + '" rel="noopener noreferrer" target="_blank">' + esc(l) + '</a></div>').join('') : '') +
+    p.passports.map((x) => '<div class="p-pass">' + verifyLink(x.code) + ' ' + stamp(x.status) + ' <span class="muted">' + esc(x.domain) + ', ' + esc(x.level === 'senior' ? 'Senior' : 'Verified') + '</span>' + passportStatusForm(x) + '</div>').join('') +
+    (e && !gone && !lead ? '<details class="p-assign"><summary>Assign an assessment</summary><form data-form="assign" data-expert="' + esc(p.id) + '"><div class="grid"><label class="fld">Assessment<select name="template">' + cat.templates.map((t) => opt(t.id, t.title + ' (' + t.code + ')')).join('') + '</select></label><label class="fld">Due date<input type="date" name="due"></label></div><p class="err" role="alert"></p><button class="btn sm" type="submit">Assign assessment</button></form></details>' : '') + '</section>' : '';
+  const acts = '<section class="p-sec"><h2>Recent activity</h2>' + (p.activity.length ? actList(p.activity, true) + '<p><a href="#admin/audit/' + esc(p.id) + '">All activity by or about ' + esc(gone ? 'this account' : first) + '</a></p>' : '<p class="muted">Nothing yet.</p>') + '</section>';
+  const state = '<div class="p-card"><h3>Account</h3>' + (a.status === 'suspended' ? '<p>Suspended ' + fmtDate(a.at) + (a.by ? ' by ' + esc(a.by) : '') + '. They can sign in, read the reason and use Support.</p><p class="notice">' + esc(a.reason) + '</p>' : gone ? '<p>Closed ' + fmtDate(a.at) + (a.by ? ' by ' + esc(a.by) : '') + '. Personal details were erased; pay records, work already handed in and the activity log are kept.</p><p class="muted">Reason: ' + esc(a.reason) + '</p>' : '<p>Active. ' + (self ? 'This is your own account.' : lead ? 'The Lead\'s account cannot be suspended or deleted.' : p.may_change ? '' : 'Only the Lead can change an administrator\'s account.') + '</p>') +
+    (p.may_change ? (a.status === 'suspended'
+      ? '<form data-form="accReactivate" data-id="' + esc(p.id) + '"><label class="fld">Note to them (optional)<input type="text" name="note" maxlength="1000"></label>' + tellBox + '<p class="err" role="alert"></p><button class="btn sm seal">Reactivate the account</button></form>'
+      : '<details><summary>Suspend this account</summary><form data-form="accSuspend" data-id="' + esc(p.id) + '"><label class="fld">Reason<textarea name="reason" rows="3" minlength="10" maxlength="1000" required></textarea><small>They read this. Everything but Support closes to them at once; you can reactivate at any time.</small></label>' + tellBox + '<p class="err" role="alert"></p><button class="btn sm" data-confirm="Suspend ' + esc(p.full_name) + '? They are locked out of everything but Support at once.">Suspend</button></form></details>') : '') + '</div>';
+  const write = gone || self ? '' : '<div class="p-card"><h3>Write to ' + esc(first) + '</h3><details open><summary>Support message</summary><form data-form="accSupport" data-id="' + esc(p.id) + '"><label class="fld"><span class="vh">Message</span><textarea name="body" rows="4" maxlength="2000" required placeholder="They see it under Support"></textarea></label><p class="err" role="alert"></p><div class="actions"><button class="btn sm">Send in Support</button>' + (p.support ? '<a href="#support/' + esc(p.support) + '">Open the conversation</a>' : '') + '</div></form></details>' +
+    (p.email ? '<details><summary>Email</summary>' + (p.email_opt_out_at ? '<p class="muted">They unsubscribed from Cupel\'s emails on ' + fmtDate(p.email_opt_out_at) + '. Write in Support instead.</p>' : '<form data-form="accEmail" data-id="' + esc(p.id) + '"><label class="fld">Subject<input type="text" name="subject" maxlength="300" required></label><label class="fld">Message<textarea name="body" rows="6" minlength="10" required>' + esc('Hi ' + first + ',\n\n\n\n' + S.me.profile.full_name + '\nCupel') + '</textarea></label><p class="err" role="alert"></p><div class="actions">' +
+      (p.email_ready ? '<button class="btn sm" name="d" value="send" data-confirm="Email ' + esc(p.full_name) + ' from Cupel now?">Send from Cupel</button>' : '') + '<button class="btn sm quiet" name="d" value="gmail">Open in Gmail</button></div></form>') + '</details>' : '') +
+    (p.emails.length ? '<details><summary>Emails sent (' + p.emails.length + ')</summary><ul class="p-mails">' + p.emails.map((x) => '<li>' + fmtDate(x.at) + ': ' + esc(x.subject) + (x.auto ? ' (automatic)' : '') + (x.status === 'failed' ? ' <b>failed</b>' : '') + '</li>').join('') + '</ul></details>' : '') + '</div>';
+  const cash = '<div class="p-card"><h3>Money</h3><dl class="p-money"><div><dt>Earned</dt><dd class="num">' + money(m.earned_cents || 0) + '</dd></div><div><dt>Ready to request</dt><dd class="num">' + money(m.available_cents || 0) + '</dd></div>' + (m.held_cents ? '<div><dt>Held</dt><dd class="num">' + money(m.held_cents) + '</dd></div>' : '') + (m.requested_cents ? '<div><dt>Payout asked for</dt><dd class="num"><a href="#admin/tasks">' + money(m.requested_cents) + '</a></dd></div>' : '') + '<div><dt>Paid out</dt><dd class="num">' + money(m.paid_cents || 0) + '</dd></div></dl></div>';
+  const mayAdm = isLead(S.me) || !p.has_lead; const roleBtn = (role, has, label) => '<button class="btn sm quiet" data-act="role" data-user="' + esc(p.id) + '" data-role="' + role + '" data-action="' + (has ? 'revoke' : 'grant') + '"' + (role === 'admin' && !has ? ' data-confirm="Give ' + esc(p.full_name) + ' full administrator access?"' : '') + '>' + label + '</button>';
+  const roles = gone ? '' : '<div class="p-card"><h3>Roles</h3><p>' + (p.roles.length ? (lead ? ['lead'].concat(p.roles.filter((r) => r !== 'lead')) : p.roles).map(stamp).join('') : '<span class="muted">No roles</span>') + '</p>' + (lead ? '<p class="muted">Keeps every role. Takes no assessments.</p>' : '<div class="actions">' + roleBtn('reviewer', isRev, isRev ? 'Remove reviewer' : 'Make reviewer') + (mayAdm ? roleBtn('admin', isAdm, isAdm ? 'Remove admin' : 'Make admin') : '') + '</div>') + '</div>';
+  const del = p.may_change ? '<details class="p-card p-danger"><summary>Delete this account</summary><form data-form="accDelete" data-id="' + esc(p.id) + '"><p>Closes it for good and ends their sign-in. This cannot be undone.</p><ul><li><b>Erased:</b> name, email, payout details, answers, profile links, Support messages, email history.</li><li><b>Kept:</b> earnings and payouts, work already handed in, the activity log.</li><li><b>Ended:</b> tasks still waiting are withdrawn, held work goes back to the pool, passports are revoked.</li></ul>' +
+    (m.requested_cents ? '<p class="notice urgent">A payout of ' + money(m.requested_cents) + ' is waiting. <a href="#admin/tasks">Pay it or turn it down</a> first.</p>' : '') + (owed ? '<label class="check"><input type="checkbox" name="settled" required> Cupel owes them ' + money(owed) + '. I will settle it outside Cupel.</label>' : '') +
+    '<label class="fld">Reason<textarea name="reason" rows="2" minlength="10" maxlength="1000" required></textarea><small>They get this in the email, and the activity log keeps it: leave out names and addresses.</small></label><label class="fld">Type DELETE to confirm<input type="text" name="confirm" required autocomplete="off" pattern="DELETE"></label>' + tellBox + '<p class="err" role="alert"></p><button class="btn sm seal">Delete the account</button></form></details>' : '';
+  return '<div class="head"><div><p class="ti-kicker"><a href="#admin/people">People</a></p><h1>' + esc(p.full_name) + '</h1><p>' + accStamp(a.status) + '</p></div></div>' + (S.personNote && S.personNote.id === p.id ? '<div class="notice urgent"><b>Their sign-in still exists:</b> ' + esc(S.personNote.text) + '. Until then, signing in shows them only that the account was closed.</div>' : '') + facts + '<div class="person"><div>' + answers + tasks + expert + acts + '</div><aside>' + state + write + cash + roles + del + '</aside></div>';
+}
+const said = (r) => (r.emailed ? ' They were told by email.' : r.email_note ? ' No email: ' + r.email_note + '.' : '');
+FORMS.accSuspend = async (f, v) => { const r = await api('POST', '/admin/people/' + f.dataset.id + '/suspend', { reason: v.reason, notify: v.notify === 'on' }); await after('Suspended.' + said(r)); };
+FORMS.accReactivate = async (f, v) => { const r = await api('POST', '/admin/people/' + f.dataset.id + '/reactivate', { note: v.note, notify: v.notify === 'on' }); await after('Reactivated.' + said(r)); };
+FORMS.accDelete = async (f, v) => {
+  if (v.confirm !== 'DELETE') throw new Error('Type DELETE to confirm.');
+  const r = await api('POST', '/admin/people/' + f.dataset.id + '/delete', { reason: v.reason, confirm: v.confirm, settled: v.settled === 'on', notify: v.notify === 'on' });
+  S.personNote = r.signin_removed ? null : { id: f.dataset.id, text: r.signin_note || 'remove the sign-in by hand in Netlify, Identity' };   // stays on the page: the owner may have to act
+  await after('Account deleted.' + said(r));
+};
+FORMS.accSupport = async (f, v) => { await api('POST', '/admin/people/' + f.dataset.id + '/support', { body: v.body }); await after('Sent. They see it under Support.'); };
+FORMS.accEmail = async (f, v, intent) => {
+  const p = S.person;
+  if (intent === 'gmail') { window.open(gmailUrl({ to: p.email, subject: v.subject, body: v.body }), '_blank', 'noopener'); return; }
+  const r = await api('POST', '/admin/emails/send', { messages: [{ user_id: f.dataset.id, subject: v.subject, body: v.body }], template: 'custom' });
+  if (r.failed) throw new Error('Not sent: ' + (r.errors[0] || 'the email service refused it')); if (!r.sent) throw new Error('Not sent: they unsubscribed from Cupel\'s emails.');
+  await after('Email sent.');
+};
+
+// ---------- 2.10: screening: the owner's side ----------
+const screenAnswers = (list) => '<dl class="sa">' + (list || []).map((x) => '<div><dt>' + esc(x.label) + '</dt><dd>' + (Array.isArray(x.value) ? esc(x.value.join(', ')) : x.kind === 'link' ? '<a href="' + esc(/^https?:\/\//i.test(x.value) ? x.value : '#') + '" target="_blank" rel="noopener noreferrer nofollow">' + esc(x.value) + '</a>' : esc(x.value)) + '</dd></div>').join('') + '</dl>';
+const SQ_KIND = [['choice', 'Pick one'], ['multi', 'Pick many'], ['short', 'Short text'], ['long', 'Long text'], ['link', 'A link']];
+function questionForm(q) {
+  const fixed = q && q.key === 'purpose';
+  return '<form data-form="screenQ"' + (q ? ' data-id="' + esc(q.id) + '"' : '') + '><div class="grid"><label class="fld wide">Question<input type="text" name="label" maxlength="300" required value="' + esc(q ? q.label : '') + '"></label><label class="fld wide">Hint under it (optional)<input type="text" name="help" maxlength="400" value="' + esc(q ? q.help : '') + '"></label>' +
+    (fixed ? '' : '<label class="fld">Kind of answer<select name="kind">' + SQ_KIND.map(([k, l]) => opt(k, l, q && q.kind === k)).join('') + '</select></label><label class="fld">Who is asked<select name="audience">' + opt('experts', 'People who come to work', !q || q.audience === 'experts') + opt('everyone', 'Everyone', q && q.audience === 'everyone') + '</select></label>') +
+    '<label class="fld wide">Choices, one per line' + (fixed ? ' (three, in this order: expert, business, both)' : ' (for "Pick one" and "Pick many")') + '<textarea name="options" rows="4">' + esc(q ? (q.options || []).join('\n') : '') + '</textarea></label></div>' +
+    (fixed ? '' : '<label class="check"><input type="checkbox" name="required"' + (!q || q.required ? ' checked' : '') + '> Must be answered</label><label class="check"><input type="checkbox" name="active"' + (!q || q.active ? ' checked' : '') + '> In use</label>') + '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">' + (q ? 'Save the question' : 'Add the question') + '</button>' +
+    (q && !fixed ? '<button type="button" class="btn sm quiet" data-act="screenMove" data-id="' + esc(q.id) + '" data-up="1">Move up</button><button type="button" class="btn sm quiet" data-act="screenMove" data-id="' + esc(q.id) + '" data-up="0">Move down</button><button type="button" class="linkish" data-act="screenDrop" data-id="' + esc(q.id) + '" data-confirm="Remove this question? Answers already given are kept.">Remove</button>' : '') + '</div></form>';
+}
+ADMIN.screening = async () => {
+  const x = await api('GET', '/admin/screening'); const fresh = x.answers.filter((a) => !a.read); const old = x.answers.filter((a) => a.read); const P = { work: 'To work', hire: 'To have work done', both: 'Both' };
+  const card = (a) => '<div class="slip' + (a.read ? '' : ' st-info') + '" data-answer="' + esc(a.name) + '"><div class="slip-h"><div><h3>' + personLink({ id: a.user_id, name: a.name }) + '</h3><p>' + esc(a.email || '') + ' · ' + esc(P[a.purpose] || '') + ' · ' + fmtTime(a.at) + '</p></div>' + (a.read ? '' : '<button class="btn sm quiet" data-act="screenRead" data-id="' + esc(a.user_id) + '">Mark as read</button>') + '</div>' + (a.read ? '<details><summary>Answers</summary>' + screenAnswers(a.answers) + '</details>' : screenAnswers(a.answers)) + '</div>';
+  return '<div class="head"><div><h1>Screening questions</h1><p>New people answer these once, right after their first sign-in. Cupel then opens to them straight away. People who were already here are not asked.</p></div></div>' +
+    '<div class="slip ' + (x.on ? 'st-ok' : 'st-wait') + '" data-screening="' + (x.on ? 'on' : 'off') + '"><div class="slip-h"><div><h3>Screening is ' + (x.on ? 'on' : 'off') + '</h3><p>' + (x.on ? 'Asked of everyone who joined after ' + fmtTime(x.from) + '.' + (x.waiting ? ' ' + plural(x.waiting, 'person has', 'people have') + ' not answered yet.' : '') : 'New people go straight in, with no questions.') + '</p></div><button class="btn sm' + (x.on ? ' quiet' : ' seal') + '" data-act="screenOn" data-on="' + (x.on ? '0' : '1') + '">' + (x.on ? 'Switch off' : 'Switch on') + '</button></div></div>' +
+    '<h2>New answers</h2>' + (fresh.length ? fresh.map(card).join('') : empty('No new answers.')) + (old.length ? '<details class="slip"><summary><b>Read</b> <span class="muted">(' + old.length + ')</span></summary>' + old.map(card).join('') + '</details>' : '') +
+    '<h2>The questions</h2><div class="sq-list">' + x.questions.map((q) => '<details class="sq-row' + (q.active ? '' : ' off') + '" data-q="' + esc(q.id) + '"><summary><span><b>' + esc(q.label) + '</b><span class="muted">' + esc((SQ_KIND.find((k) => k[0] === q.kind) || [0, q.kind])[1]) + ' · ' + (q.audience === 'everyone' ? 'everyone' : 'people who come to work') + (q.required ? '' : ' · optional') + (q.active ? '' : ' · not in use') + '</span></span></summary>' + questionForm(q) + '</details>').join('') + '</div><details class="slip st-info"><summary><b>Add a question</b></summary>' + questionForm(null) + '</details>';
+};
+ACTS.screenOn = async (d) => { await api('PATCH', '/admin/screening', { on: d.on === '1' }); await after(d.on === '1' ? 'Screening is on for people who join from now.' : 'Screening is off.'); };
+ACTS.screenRead = async (d) => { await api('POST', '/admin/screening/answers/' + d.id + '/read'); await after('Marked as read.'); };
+ACTS.screenMove = async (d) => { await api('POST', '/admin/screening/questions/' + d.id + '/move', { up: d.up === '1' }); await after('Moved.'); };
+ACTS.screenDrop = async (d) => { await api('POST', '/admin/screening/questions/' + d.id + '/remove'); await after('Question removed.'); };
+FORMS.screenQ = async (f, v) => {
+  const b = { kind: v.kind || 'choice', label: v.label, help: v.help || '', options: lines(v.options), audience: v.audience || 'experts', required: v.required === 'on', active: v.active === 'on' };
+  await api(f.dataset.id ? 'PUT' : 'POST', '/admin/screening/questions' + (f.dataset.id ? '/' + f.dataset.id : ''), b); await after(f.dataset.id ? 'Question saved.' : 'Question added.');
+};
+
+// ---------- 2.10: the activity log, in plain words ----------
+const ACT_AREA = { people: 'Accounts and people', intake: 'Task intake', work: 'Expert work', assessments: 'Assessments and passports', business: 'Business', money: 'Money', messages: 'Chat, Support and email', settings: 'Settings', agents: 'Agents', other: 'Other' };
+const ACT_TEXT = {
+  'account.join': 'joined Cupel', 'account.suspend': 'suspended {who}', 'account.reactivate': 'reactivated {who}', 'account.delete': 'deleted an account', 'screening.submit': 'answered the screening questions', 'screening.settings': 'changed the screening switch', 'screening.question': 'changed a screening question',
+  'role.grant': 'gave {who} the role {role}', 'role.revoke': 'took the role {role} from {who}', 'role.bootstrap_admin': 'became an administrator', 'role.lead_locked': 'became the Lead of Cupel', 'expert.apply': 'sent their expert details',
+  'secure.submit': 'submitted {code}', 'secure.withdraw': 'withdrew {code}', 'secure.accept': 'accepted {code}', 'secure.return': 'returned {code} for changes', 'secure.reject': 'rejected {code}', 'secure.in_review': 'put {code} in review', 'secure.reopen': 'put {code} back in review', 'secure.attempts': 'recorded attempts on {code}', 'secure.attempt_removed': 'removed an attempt from {code}', 'secure.validation': 'recorded Cupel\'s own runs of {code}', 'secure.ai_review': 'DeepSeek checked {code}', 'secure.ai_rerun': 'asked DeepSeek to check {code} again', 'secure.settings': 'changed the Secure systems settings', 'secure.needs': 'changed where Cupel needs tasks', 'secure.kit': 'published the starter kit',
+  'intake.submit': 'submitted {code}', 'intake.withdraw': 'withdrew {code}', 'intake.accept': 'accepted {code}', 'intake.return': 'returned {code} for changes', 'intake.reject': 'rejected {code}', 'intake.in_review': 'put {code} in review', 'intake.reopen': 'put {code} back in review', 'intake.trials': 'recorded trials on {code}', 'intake.trial_removed': 'removed a trial from {code}', 'intake.bonus': 'a bonus was earned with {code}', 'intake.ai_review': 'DeepSeek checked {code}', 'intake.ai_rerun': 'asked DeepSeek to check {code} again', 'intake.settings': 'changed the Science task settings',
+  'idea.submit': 'sent the idea {code}', 'idea.withdraw': 'withdrew the idea {code}', 'idea.go': 'said go to {code}', 'idea.change': 'asked for a change to {code}', 'idea.no': 'said no to {code}', 'idea.settings': 'changed the idea check settings',
+  'frontier.submit': 'submitted {code}', 'frontier.withdraw': 'withdrew {code}', 'frontier.accept': 'accepted {code}', 'frontier.return': 'returned {code}', 'frontier.reject': 'rejected {code}', 'frontier.review': '{code} was reviewed', 'frontier.trials': 'recorded trials on {code}',
+  'task.claimed': 'claimed a task', 'task.released': 'gave a task back', 'task.taken_back': 'took a task back', 'task.submitted': 'handed in work', 'task.reviewed': 'reviewed handed-in work', 'task.auto_reviewed': 'handed-in work was reviewed', 'task.created': 'wrote a task', 'task.edited': 'edited a task', 'task.claim_expired': 'a held task ran out of time', 'task.terms_accepted': 'accepted the terms for paid work', 'task.payout_requested': 'asked for a payout', 'task.payout_paid': 'paid a payout', 'task.payout_rejected': 'turned down a payout', 'payout.details_saved': 'saved how they want to be paid',
+  'assessment.start': 'started an assessment', 'assessment.preflight': 'confirmed the preflight steps', 'assessment.submit': 'handed in an assessment', 'assessment.assign': 'assigned an assessment', 'assessment.decide': 'decided an assessment', 'assessment.remove': 'removed an assessment', 'assessment.held': 'an assessment was held for you', 'review.assign': 'assigned reviewers', 'review.submit': 'submitted a review', 'review.adjudicate': 'settled a disagreement between reviewers', 'passport.issue': 'issued a passport', 'passport.issued_by_starter_tasks': 'earned a passport with starter tasks', 'passport.active': 'reinstated a passport', 'passport.suspended': 'suspended a passport', 'passport.revoked': 'revoked a passport',
+  'org.create': 'opened a business account', 'org.member_add': 'added a member to a business', 'business.create': 'opened a business account', 'business.profile': 'changed a business profile', 'business.terms_accepted': 'accepted the business terms', 'project.request': 'asked for a project', 'project.staff': 'added an expert to a project', 'project.unstaff': 'removed an expert from a project', 'quote.propose': 'sent a quote', 'quote.accept': 'accepted a quote', 'quote.decline': 'declined a quote', 'deliverable.submit': 'delivered work', 'work.create': 'started a work request', 'work.submit': 'sent a work request', 'work.quote': 'quoted a work request', 'work.quote_accept': 'accepted a quote', 'work.cancel': 'cancelled work', 'work.appeal': 'filed an appeal',
+  'invoice.issue': 'issued an invoice', 'invoice.void': 'voided an invoice', 'payment.verified': 'a payment was verified', 'payment.unmatched': 'a payment arrived without an invoice', 'payment.refunded': 'a payment was refunded', 'payment.claim': 'reported a payment', 'payment.claim_rejected': 'turned down a reported payment', 'payment.admin_confirmed': 'confirmed a payment',
+  'chat.edit': 'edited a message', 'chat.remove': 'removed a message', 'chat.settings': 'changed the chat settings', 'support.done': 'marked a Support conversation done', 'support.reopen': 'opened a Support conversation again', 'email.recorded': 'recorded an email', 'email.opt_out': 'unsubscribed from Cupel\'s emails', 'email.auto_nudge': 'changed the automatic nudges',
+  'task.replaced_by_global': 'a starter task was replaced by a newer one', 'task.repriced': 'the pay of tasks was updated', 'task.difficulty_required_all': 'paid tasks now need a difficulty test', 'task.difficulty_required': 'a task now needs a difficulty test', 'task.difficulty_started': 'started a difficulty test', 'task.difficulty_done': 'a difficulty test finished', 'task.difficulty_stopped': 'stopped a difficulty test', 'task.difficulty_settled': 'settled a difficulty test', 'task.difficulty_override': 'let a task through without the difficulty test', 'task.ai_test_started': 'tested a task with AI', 'task.starter_set': 'changed the starter tasks', 'task.solution_saved': 'saved a hidden solution', 'task.solution_removed': 'removed a hidden solution', 'task.review_overturned': 'overturned a review', 'task.claim_expire_failed': 'a held task could not be released', 'settings.difficulty_test': 'changed the difficulty test settings', 'assessment.version_archived': 'an older assessment was archived', 'assessment.auto': 'changed automatic grading', 'assessment.overturn': 'overturned an assessment',
+  'work.edit': 'edited a work request', 'work.return': 'returned a work request', 'work.decline': 'declined a work request', 'work.revision_requested': 'asked for a revision', 'work.fee': 'changed the business fee', 'frontier.settings': 'changed the frontier task settings', 'frontier.brief_post': 'posted a brief', 'frontier.brief_edit': 'edited a brief', 'frontier.sale': 'recorded a sale', 'frontier.task_edit': 'edited {code}', 'frontier.trial_removed': 'removed a trial from {code}',
+  'agent.version_add': 'added an agent version', 'agent.approval': 'approved an agent version', 'agent.incident': 'reported an agent incident', 'agent.security_review': 'reviewed an agent\'s security', 'agent.ownership_verified': 'verified who owns an agent', 'payment.partial_refund': 'a payment was partly refunded', 'payment.refund_unknown': 'a refund arrived for an unknown payment',
+  'ai.settings': 'changed the AI settings', 'check.caps': 'changed the Task Check limits', 'task.settings': 'changed the expert work settings', 'agent.register': 'registered an agent', 'agent.emergency_stop': 'stopped an agent', 'agent.run_record': 'recorded an agent run', 'agent.passport_issue': 'issued an agent passport',
+};
+const ACT_SELF = /^(DeepSeek|a |an |the pay |paid tasks now|handed-in work was|\{code\} was)/;   // the sentence names its own subject
+function actSentence(r) {
+  const d = r.detail || {}; const t = ACT_TEXT[r.action]; const who = r.subject_id && r.subject_name ? personLink({ id: r.subject_id, name: r.subject_name }) : esc(r.subject_name || 'someone');
+  const name = r.actor_id ? personLink({ id: r.actor_id, name: r.actor_name || 'Someone' }) : 'Cupel';
+  if (!t) { const [a, ...b] = r.action.split('.'); return (r.actor_id ? '<b>' + name + '</b> ' : '') + esc((a + ': ' + b.join(' ')).replace(/_/g, ' ')) + (d.code ? ' ' + esc(d.code) : ''); }
+  const s = t.split(/(\{\w+\})/).map((x) => (x === '{who}' ? '<b>' + who + '</b>' : x === '{role}' ? esc(d.role || '') : x === '{code}' ? '<b>' + esc(d.code || 'a task') + '</b>' : esc(x))).join('');
+  return ACT_SELF.test(t) && !r.actor_id ? s.replace(/^./, (c) => c.toUpperCase()) : ACT_SELF.test(t) ? s.replace(/^./, (c) => c.toUpperCase()) + ' (' + name + ')' : '<b>' + name + '</b> ' + s;
+}
+function actExtra(r) {
+  const d = r.detail || {}; const bits = [];
+  if (d.title || d.name) bits.push(esc(d.title || d.name)); if (d.version && !/^(secure\.kit)$/.test(r.action)) bits.push('version ' + esc(d.version)); if (d.verdict) bits.push('said ' + esc(d.verdict)); if (d.applied) bits.push('now ' + esc(String(d.applied).replace(/_/g, ' ')));
+  for (const k of ['pay_cents', 'amount_cents', 'bonus_cents', 'owed_cents']) if (Number(d[k])) bits.push(money(d[k]) + (k === 'owed_cents' ? ' owed' : ''));
+  if (d.subject) bits.push('"' + esc(d.subject) + '"'); if (d.question) bits.push(esc(d.change || '') + ': ' + esc(d.question)); if (typeof d.on === 'boolean') bits.push(d.on ? 'on' : 'off');
+  const why = d.reason || d.note; return (bits.length ? '<span>' + bits.join(' · ') + '</span>' : '') + (why ? '<span class="log-why">"' + esc(String(why).slice(0, 400)) + '"</span>' : '');
+}
+function actList(rows, compact) {
+  let day = ''; const out = [];
+  for (const r of rows) {
+    const d = new Date(r.at).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }); if (d !== day) { day = d; out.push('<li class="log-day">' + esc(d) + '</li>'); }
+    const x = actExtra(r);
+    out.push('<li class="log-row a-' + esc(r.area) + '" data-action="' + esc(r.action) + '"><time datetime="' + esc(r.at) + '">' + new Date(r.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + '</time><div><p>' + actSentence(r) + '</p>' + (x ? '<p class="log-x">' + x + '</p>' : '') +
+      '</div>' + (compact ? '' : '<details><summary>Record</summary><pre class="ti-pre">' + esc(r.action + '\n' + r.entity + ' ' + (r.entity_id || '') + '\n' + JSON.stringify(r.detail, null, 1)) + '</pre></details>') + '</li>');
+  }
+  return '<ol class="acts">' + out.join('') + '</ol>';
+}
+const actQuery = (f, before) => { const p = new URLSearchParams({ limit: '60' }); for (const k of ['person', 'area', 'q']) if (f[k]) p.set(k, f[k]); if (f.from) p.set('from', new Date(f.from + 'T00:00:00').toISOString()); if (f.to) p.set('to', new Date(new Date(f.to + 'T00:00:00').getTime() + 86400000).toISOString()); if (before) p.set('before', before); return '/admin/activity?' + p; };
+ADMIN.audit = async (person) => {
+  const f = S.actF || (S.actF = {}); if (person !== undefined && person !== '') f.person = person; else if (location.hash === '#admin/audit' && S.actFrom === 'person') f.person = '';
+  S.actFrom = person ? 'person' : '';
+  const [x, people] = await Promise.all([api('GET', actQuery(f)), api('GET', '/admin/people')]); S.actRows = x.rows;
+  return '<div class="head"><div><h1>Activity log</h1><p>Who did what, and when, newest first. Entries cannot be edited or deleted.</p></div></div><form class="act-f" data-form="actFilter"><label class="fld">Words<input type="search" name="q" maxlength="100" value="' + esc(f.q || '') + '" placeholder="SYS-0002, a name, a reason"></label>' +
+    '<label class="fld">Person<select name="person">' + opt('', 'Everyone') + people.map((p) => opt(p.id, p.full_name + (p.email ? ' (' + p.email + ')' : ''), p.id === f.person)).join('') + '</select></label><label class="fld">Area<select name="area">' + opt('', 'All areas') + Object.entries(ACT_AREA).map(([k, l]) => opt(k, l, k === f.area)).join('') + '</select></label>' +
+    '<label class="fld">From<input type="date" name="from" value="' + esc(f.from || '') + '"></label><label class="fld">To<input type="date" name="to" value="' + esc(f.to || '') + '"></label><div class="actions"><button class="btn sm">Show</button>' + (Object.values(f).some(Boolean) ? '<button type="button" class="linkish" data-act="actClear">Clear</button>' : '') + '</div><p class="err" role="alert"></p></form>' +
+    '<div id="actBox">' + (x.rows.length ? actList(x.rows) : empty('Nothing matches.')) + '</div>' + (x.more ? '<div class="actions"><button class="btn" data-act="actMore">Show older</button></div>' : '');
+};
+FORMS.actFilter = async (f, v) => { S.actF = { q: v.q.trim(), person: v.person, area: v.area, from: v.from, to: v.to }; S.actFrom = ''; if (location.hash !== '#admin/audit') { location.hash = '#admin/audit'; return; } await VIEWS.admin('audit'); };
+ACTS.actClear = async () => { S.actF = {}; S.actFrom = ''; if (location.hash !== '#admin/audit') { location.hash = '#admin/audit'; return; } await VIEWS.admin('audit'); };
+ACTS.actMore = async (d, b) => {
+  const x = await api('GET', actQuery(S.actF || {}, S.actRows[S.actRows.length - 1].id)); S.actRows = S.actRows.concat(x.rows);
+  document.getElementById('actBox').innerHTML = actList(S.actRows); if (!x.more) b.parentElement.remove();
 };
 
 async function boot() {

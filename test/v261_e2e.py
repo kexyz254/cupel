@@ -63,12 +63,13 @@ try:
         check('every task is open to the Lead with no passport', 'You are the Lead of Cupel' in tk and 'Paid expert work is for passport holders' not in tk and 'Needs a passport' not in tk, tk[:500])
         other = person(); signup(other, 'Wanjiru Admin', 'wanjiru@cupel.test')
         go(own, '#admin/people')
-        row = own.locator('tr:has-text("admin@cupel.test")')
+        own.click('tr:has-text("admin@cupel.test") a.p-name'); own.wait_for_selector('.person'); row = own.locator('.person')   # 2.10: each person has a page
         check('on People the Lead keeps every role, with no buttons to change them', 'Keeps every role' in row.inner_text() and row.locator('button[data-act="role"]').count() == 0)
-        own.locator('tr:has-text("wanjiru@cupel.test") button[data-role="admin"]').click(); toast(own, 'Role updated')
+        go(own, '#admin/people'); own.click('tr:has-text("wanjiru@cupel.test") a.p-name'); own.wait_for_selector('.person'); own.click('button[data-role="admin"]'); toast(own, 'Role updated')
         go(other, '#admin/people'); go(other, '#admin/people')   # the second load picks up the new role
-        orow = other.locator('tr:has-text("admin@cupel.test")'); wrow = other.locator('tr:has-text("wanjiru@cupel.test")')
-        check('another administrator cannot change the Lead or make administrators', orow.locator('button').count() == 0 and other.locator('button[data-role="admin"]').count() == 0 and wrow.locator('button[data-role="reviewer"]').count() == 1)
+        other.click('tr:has-text("admin@cupel.test") a.p-name'); other.wait_for_selector('.person'); a = other.locator('button[data-act="role"], form[data-form="accSuspend"], form[data-form="accDelete"]').count()
+        go(other, '#admin/people'); other.click('tr:has-text("wanjiru@cupel.test") a.p-name'); other.wait_for_selector('.person')
+        check('another administrator cannot change the Lead or make administrators', a == 0 and other.locator('button[data-role="admin"]').count() == 0 and other.locator('button[data-role="reviewer"]').count() == 1)
         own.screenshot(path=str(OUT / 'v261_lead_people.png'), full_page=True)
         check('no page errors', not errors, errors[:5])
 finally:

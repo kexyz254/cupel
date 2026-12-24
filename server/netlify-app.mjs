@@ -9,6 +9,7 @@ import { makeMailer } from './mail.mjs';
 import { makeFrontier } from './frontier.mjs';
 import { makeIntakeReviewer } from './intake-review.mjs';
 import { makeSecureReviewer } from './secure-review.mjs';
+import { makeIdeaReviewer } from './idea-review.mjs';
 import { makeDifficulty } from './difficulty.mjs';
 
 let api;
@@ -31,6 +32,10 @@ export function getApi() {
       intakeReviewer: makeIntakeReviewer({ deepseekKey: env.DEEPSEEK_API_KEY, deepseekBaseUrl: env.DEEPSEEK_BASE_URL, deepseekModel: env.CUPEL_INTAKE_REVIEW_MODEL || env.DEEPSEEK_MODEL || 'deepseek-v4-pro' }),
       // 2.9.14: Secure systems: DeepSeek reviews each submission on its own queue, switch and cap, on when DEEPSEEK_API_KEY is set
       secureReviewer: makeSecureReviewer({ deepseekKey: env.DEEPSEEK_API_KEY, deepseekBaseUrl: env.DEEPSEEK_BASE_URL, deepseekModel: env.CUPEL_SECURE_REVIEW_MODEL || env.DEEPSEEK_MODEL || 'deepseek-v4-pro' }),
+      // 2.10: the idea check: DeepSeek reads an expert's idea before they build it, on when DEEPSEEK_API_KEY is set
+      ideaReviewer: makeIdeaReviewer({ deepseekKey: env.DEEPSEEK_API_KEY, deepseekBaseUrl: env.DEEPSEEK_BASE_URL, deepseekModel: env.CUPEL_IDEA_REVIEW_MODEL || env.DEEPSEEK_MODEL || 'deepseek-v4-pro' }),
+      // 2.10: deleting an account also ends its sign-in. Netlify gives the function its own admin token for this site's Identity users.
+      identity: { async deleteUser(id) { const { admin } = await import('@netlify/identity'); await admin.deleteUser(id); } },
       // 2.9.4: the frontier difficulty test: Claude (ANTHROPIC_API_KEY) and GPT (OPENAI_API_KEY, optional) attempt a task as agents; Claude grades
       difficulty: makeDifficulty({ anthropicKey: env.ANTHROPIC_API_KEY, anthropicBase: env.ANTHROPIC_BASE_URL, openaiKey: env.OPENAI_API_KEY, openaiBase: env.OPENAI_BASE_URL,
         openaiTier: env.CUPEL_OPENAI_TIER || '' }),

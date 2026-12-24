@@ -518,3 +518,50 @@ details.slip p{margin:8px 0 0}
   main .ti-bar{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media (max-width:699px){.tabrow.more{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent)}}
+
+/* 2.10: the Overview's first row */
+.home-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(17rem,100%),1fr));gap:12px;margin:20px 0 8px}
+.home-tile{display:flex;flex-direction:column;gap:4px;background:var(--sheet);border:1px solid var(--line);border-top:4px solid var(--guil);border-radius:8px;padding:14px 16px 12px;text-decoration:none;color:var(--ink);transition:border-color .15s}
+.home-tile:hover{border-color:var(--ink)} .home-tile.hot{border-top-color:var(--seal)} .home-tile.calm{border-top-color:var(--line)} .home-tile.hot:hover,.home-tile.calm:hover{border-top-color:var(--ink)}
+.home-k{font-size:13.5px;font-weight:650;color:var(--muted)}
+.home-tile b{font-size:20px;font-weight:760;font-stretch:88%;line-height:1.2}
+.home-tile.calm b{color:var(--muted)} .home-t{font-size:14.5px;color:var(--muted);line-height:1.45}
+.home-s{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:auto;padding-top:10px}
+.home-go{margin-left:auto;font-size:14.5px;font-weight:650;text-decoration:underline;text-underline-offset:3px}
+
+/* 2.10: one thing to do before Cupel opens (screening), or none (suspended, closed) */
+.gate{max-width:46rem} .gate h1{margin:4px 0 8px} .gate .lede{color:var(--muted);font-size:17px;margin:0 0 18px}
+fieldset.sq{border:0;border-top:1px solid var(--line);margin:0;padding:20px 0 18px;min-width:0} fieldset.sq h2{font-size:18.5px;margin:0 0 4px} fieldset.sq > .muted{margin:0 0 10px;font-size:14.5px} fieldset.sq h2 + .sub-chips,fieldset.sq h2 + input,fieldset.sq h2 + textarea{margin-top:10px}
+fieldset.sq[hidden]{display:none}
+
+/* 2.10: the idea check */
+.idea-sec{scroll-margin-top:66px} .idea-lead{max-width:72ch} .idea-form{margin-top:12px;display:flex;flex-direction:column;gap:14px} .idea-form .actions{margin-top:0}
+.idea-dl{margin:10px 0;display:grid;gap:10px} .idea-dl dt{font-size:13.5px;font-weight:650;color:var(--muted)} .idea-dl dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.idea-again{margin-top:12px}
+@media (min-width:700px){.idea-sec{scroll-margin-top:14px}}
+
+/* 2.10: the control panel */
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.p-tools{display:flex;gap:12px 18px;align-items:center;flex-wrap:wrap;margin:14px 0 4px} .p-tools .fld{flex:1 1 15rem;max-width:22rem} input[type=search]{width:100%;border:1.5px solid var(--line);background:#fff;border-radius:6px;padding:9px 11px;font:inherit;color:var(--ink)}
+input[type=search]:focus{border-color:var(--ink);outline:none}
+.p-name{font-weight:650} .p-s{font-size:13.5px;overflow-wrap:anywhere} .p-open{text-align:right} .p-tbl td .stamp{margin:3px 6px 5px 0} .p-tbl .btn{margin-top:4px}
+.person{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(16rem,1fr);gap:28px;align-items:start;margin-top:8px}
+.p-sec{border-top:1px solid var(--line);padding:6px 0 10px;margin-top:14px} .p-sec h2{margin:12px 0 8px;font-size:20px} .p-pass{margin:8px 0} .p-assign{margin-top:10px}
+.p-card{display:block;background:var(--sheet);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:14px 0} .p-card h3{margin:0 0 4px} .p-card p{font-size:15px} .p-card form{display:flex;flex-direction:column;gap:10px;margin:10px 0 4px;align-items:flex-start} .p-card form .fld{width:100%} .p-card form p{margin:0}
+.p-card .err:empty{display:none} .p-card details{border-top:1px solid var(--line);padding-top:8px;margin-top:10px} .p-card summary{cursor:pointer;font-weight:620;font-size:15px}
+.p-money{margin:4px 0 0} .p-money div{display:flex;justify-content:space-between;gap:12px;padding:4px 0} .p-money dt{color:var(--muted);font-size:14.5px} .p-money dd{margin:0;font-weight:620}
+.p-danger{border-color:color-mix(in srgb,var(--seal) 45%,var(--line))} .p-danger > summary{color:var(--seal)} .p-danger ul{margin:0;padding-left:18px;font-size:14.5px} .p-danger li{margin:3px 0} .p-mails{margin:8px 0 0;padding-left:18px;font-size:14px}
+.sa{margin:8px 0;display:grid;gap:10px} .sa dt{font-size:13.5px;color:var(--muted)} .sa dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.sq-list{border:1px solid var(--line);border-radius:8px;background:var(--sheet)} .sq-row{border-top:1px solid var(--line);padding:11px 16px} .sq-row:first-child{border-top:0} .sq-row summary{cursor:pointer} .sq-row summary > span{display:inline-flex;flex-direction:column;vertical-align:top;max-width:calc(100% - 24px)} .sq-row summary .muted{font-size:13.5px} .sq-row form{margin:12px 0 6px} .sq-row.off b{color:var(--muted)}
+
+/* 2.10: the activity log */
+.act-f{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(11.5rem,100%),1fr));gap:12px 14px;align-items:end;margin:16px 0 6px} .act-f .actions{margin:0 0 4px} .act-f .err{grid-column:1/-1;margin:0} .act-f input,.act-f select{height:42px}
+.acts{list-style:none;margin:8px 0;padding:0} .log-day{font-weight:680;font-size:15px;padding:16px 0 6px;border-bottom:1px solid var(--line)}
+.log-row{display:grid;grid-template-columns:5.2rem minmax(0,1fr) auto;gap:2px 10px;padding:9px 0;border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent)} .log-row time{color:var(--muted);font-size:14px;line-height:1.7;font-variant-numeric:tabular-nums}
+.log-row p{margin:0;overflow-wrap:anywhere} .log-x{color:var(--muted);font-size:14.5px} .log-x .log-why{display:block} .log-row details{font-size:13px;color:var(--muted);line-height:1.8} .log-row summary{cursor:pointer;width:max-content;margin-left:auto} .log-row details[open]{grid-column:2/-1;grid-row:2} .log-row details[open] summary{margin-left:0}
+@media (max-width:1120px){.person{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:640px){.log-row{grid-template-columns:minmax(0,1fr) auto} .log-row time{grid-column:1/-1} .log-row details[open]{grid-column:1/-1;grid-row:auto} .p-tbl th:nth-child(3),.p-tbl td:nth-child(3){display:none}}
+
+/* 2.10: Admin's pages in four groups */
+.subnav.groups{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;align-items:baseline;margin-bottom:14px} .subnav.groups > b{font-size:13.5px;font-weight:650;color:var(--muted)} .subnav.groups > div{display:flex;flex-wrap:wrap;gap:6px}
+@media (max-width:640px){.subnav.groups{gap:8px 10px} .subnav.groups > b{font-size:12.5px;max-width:3.6rem;line-height:1.2} .subnav.groups > div{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none} .subnav.groups a{white-space:nowrap}}

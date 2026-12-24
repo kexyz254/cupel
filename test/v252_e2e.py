@@ -106,18 +106,18 @@ try:
         # ---- the owner suspends and reinstates a passport from People ----
         psql("insert into app.expert_profiles(user_id, status) select id, 'verified' from app.profiles where email = 'lerato@cupel.test' on conflict (user_id) do nothing")
         psql("insert into app.passports(public_code, expert_id, domain_id, weighted_score, level, expires_at, basis) select 'CP-E2E2520001', id, 'software-engineering', 3.5, 'verified', now() + interval '1 year', 'starter_tasks' from app.profiles where email = 'lerato@cupel.test'")
-        go(own, '#admin/people')
-        row = own.locator('tr:has-text("Lerato Learner")')
+        go(own, '#admin/people'); own.click('tr:has-text("Lerato Learner") a.p-name'); own.wait_for_selector('.person')   # 2.10: each person has a page
+        row = own.locator('.person')
         row.locator('summary:has-text("Change status")').click()
         row.locator('form[data-form="passportStatus"] select[name="status"]').select_option('suspended')
         row.locator('form[data-form="passportStatus"] input[name="reason"]').fill('AI-generated work on task S-0012, second case')
         row.locator('form[data-form="passportStatus"] button[type="submit"]').click(); toast(own, 'Passport updated')
         check('the owner suspends a starter passport from People, with the reason kept', psql("select status || '|' || status_reason from app.passports where public_code = 'CP-E2E2520001'") == 'suspended|AI-generated work on task S-0012, second case'
-              and 'Suspended' in own.inner_text('tr:has-text("Lerato Learner")'))
+              and 'Suspended' in own.inner_text('.p-pass'))
         own.screenshot(path=str(OUT / 'v252_people_passport.png'), full_page=False)
         lr.goto(BASE + '/app'); lr.wait_for_selector('#tabrow a', timeout=10000); settle(lr)
         check('the learner sees the passport suspended on their overview', 'CP-E2E2520001' in lr.inner_text('#main') and 'Suspended' in lr.inner_text('#main'), lr.inner_text('#main')[:300])
-        row = own.locator('tr:has-text("Lerato Learner")'); row.locator('summary:has-text("Change status")').click()
+        row = own.locator('.person'); row.locator('summary:has-text("Change status")').click()
         row.locator('form[data-form="passportStatus"] select[name="status"]').select_option('active')
         row.locator('form[data-form="passportStatus"] input[name="reason"]').fill('Appeal upheld: the work was explained on a call.')
         row.locator('form[data-form="passportStatus"] button[type="submit"]').click(); toast(own, 'Passport updated')
