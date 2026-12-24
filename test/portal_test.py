@@ -64,11 +64,14 @@ try:
         # admin appoints reviewers and assigns an assessment
         go(admin, '#admin/people')
         for em in ['r1@cupel.test', 'r2@cupel.test']:
-            admin.click(f'tr:has-text("{em}") button:has-text("Make reviewer")'); toast(admin, 'Role updated')
-        row = admin.locator('tr:has-text("eli@expert.test")')
+            go(admin, '#admin/people'); admin.click(f'tr:has-text("{em}") a.p-name'); admin.wait_for_selector('.person')   # 2.10: each person has a page
+            admin.click('button:has-text("Make reviewer")'); toast(admin, 'Role updated')
+        go(admin, '#admin/people'); admin.click('tr:has-text("eli@expert.test") a.p-name'); admin.wait_for_selector('.person'); admin.click('.p-assign summary')
+        row = admin.locator('.person')
         sel = row.locator('select[name="template"]'); opts = sel.locator('option').all_inner_texts(); sci = [o for o in opts if 'sci-tasks' in o][0]; sel.select_option(label=sci)
         row.locator('button:has-text("Assign assessment")').click(); toast(admin, 'Assessment assigned')
         admin.screenshot(path=str(OUT / 'portal_admin_people.png'), full_page=True)
+        go(admin, '#admin/people')
         check('both reviewers now hold the role', admin.locator('tr:has-text("r1@cupel.test") .stamp:has-text("Reviewer")').count() == 1)
 
         # expert writes the assessment; drafts survive a reload
@@ -155,8 +158,10 @@ try:
         admin.screenshot(path=str(OUT / 'portal_agents.png'), full_page=True)
 
         # audit and quality
-        go(admin, '#admin/audit'); txt = admin.inner_text('#main')
-        check('the audit log shows the whole chain', all(a in txt for a in ['assessment.submit', 'review.submit', 'passport.issue', 'quote.accept', 'project.staff', 'invoice.issue', 'agent.run_record']))
+        go(admin, '#admin/audit')
+        while admin.locator('button[data-act="actMore"]').count(): admin.click('button[data-act="actMore"]'); admin.wait_for_timeout(300)
+        seen = {x.get_attribute('data-action') for x in admin.locator('li.log-row').all()}
+        check('the activity log shows the whole chain', all(a in seen for a in ['assessment.submit', 'review.submit', 'passport.issue', 'quote.accept', 'project.staff', 'invoice.issue', 'agent.run_record']))
         go(admin, '#admin/queue'); check('quality metrics are counted from records', 'Assessments decided' in admin.inner_text('#main'))
         admin.screenshot(path=str(OUT / 'portal_admin_queue.png'), full_page=True)
 

@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@netlify/database": "latest",
+    "@netlify/identity": "^2.0.1",
     "pg": "^8.13.0"
   }
 }

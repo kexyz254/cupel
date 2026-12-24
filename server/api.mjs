@@ -14,6 +14,7 @@ import { DOMAINS as FRONTIER_DOMAINS, costCents } from './frontier.mjs';
 import { keyHits, outcomeOf as attemptOutcome } from './difficulty.mjs';
 import { bundleChecks, MAX_BUNDLE_BYTES } from './bundle.mjs';
 import { intakeChecks, intakeFile, normModel, MAX_INTAKE_BYTES, DEFAULT_RULE as INTAKE_RULE } from './intake.mjs';
+import { accountRoutes, runIdeas } from './accounts.mjs';
 import { secureChecks, secureFile, readKit, KitError, MAX_SECURE_BYTES, choicesMatch, nameMatches, PROPERTIES, FIELDS } from './secure.mjs';
 
 // jsonb parameters are always sent as JSON text: node-postgres would turn a JS array into a Postgres array literal
@@ -60,14 +61,14 @@ export const v = {
 };
 
 // ---------- the API ----------
-export function createApi({ db, paypal, ai = null, mailer = null, frontier = null, difficulty = null, intakeReviewer = null, secureReviewer = null, config = {}, log = console }) {
+export function createApi({ db, paypal, ai = null, mailer = null, frontier = null, difficulty = null, intakeReviewer = null, secureReviewer = null, ideaReviewer = null, identity = null, config = {}, log = console }) {
   const adminEmails = new Set((config.adminEmails || []).map((e) => e.trim().toLowerCase()).filter(Boolean));
   // 2.6.1: the Lead of Cupel is locked on the first sign-in from this address; it never reaches the browser
   const leadEmail = String(config.leadEmail || [...adminEmails][0] || '').trim().toLowerCase();
   const ensured = new Map(); // sub -> email, per warm function instance
   const routes = [];
   const route = (method, pattern, access, handler, opts = {}) => routes.push({
-    method, access, handler, maxBody: opts.maxBody || MAX_BODY, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'),
+    method, access, handler, open: opts.open === true, maxBody: opts.maxBody || MAX_BODY, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'),
   });
 
   const asUser = (ctx, fn) => db.asUser(ctx.user.sub, fn);
@@ -101,6 +102,23 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
       [user.sub, user.name, user.email, adminEmails.has(user.email), leadEmail !== '' && user.email === leadEmail]));
     ensured.set(user.sub, user.email);
   }
+
+  // 2.10: every signed-in request asks where the account stands. Active with nothing to answer is remembered for 20 seconds; the other answers are
+  // asked for each time, so a reactivated person (or one who just answered the screening questions) gets in at once.
+  const openUntil = new Map();
+  const forget = (id) => { openUntil.delete(String(id).toLowerCase()); };
+  async function gate(sub) {
+    if ((openUntil.get(sub) || 0) > Date.now()) return { status: 'active', screening: false };
+    let g;
+    try { g = await db.asService((tx) => tx.value('select app.account_gate($1::uuid)', [sub])); }
+    // the moment of a deploy: this code can answer before its database update has run, when no account can be suspended yet
+    catch (e) { if (e && e.code === '42883') return { status: 'active', screening: false }; throw e; }
+    if (g && g.status === 'active' && !g.screening) { if (openUntil.size > 5000) openUntil.clear(); openUntil.set(sub, Date.now() + 20_000); }
+    return g;
+  }
+  const refusal = (g) => (g.status === 'deleted' ? { status: 403, body: { error: 'This account was closed.', code: 'closed' } }
+    : g.status === 'suspended' ? { status: 403, body: { error: 'Your account is suspended. Write to Support if you think this is a mistake.', code: 'suspended' } }
+    : { status: 403, body: { error: 'Answer a few questions first, then Cupel opens.', code: 'screening' } });
 
   async function recordPayment(invoiceNumber, cap, raw, actorSub = null) {
     return db.asService((tx) => tx.value('select app.record_verified_payment($1::text, $2::text, $3::bigint, $4::text, $5::jsonb)',
@@ -152,7 +170,7 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
   });
 
   // ===== signed-in: everyone =====
-  route('GET', '/me', 'user', (ctx) => asUser(ctx, (tx) => tx.value(`select json_build_object(
+  route('GET', '/me', 'user', async (ctx) => ({ ...(await asUser(ctx, (tx) => tx.value(`select json_build_object(
     'profile', (select json_build_object('id', id, 'full_name', full_name, 'email', email, 'created_at', created_at, 'background', background) from app.profiles where id = app.uid()),
     'roles', (select coalesce(json_agg(role order by role), '[]') from app.platform_roles where user_id = app.uid()),
     'expert', (select row_to_json(e) from (select headline, links, hours_per_week, status, updated_at from app.expert_profiles where user_id = app.uid()) e),
@@ -170,7 +188,7 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     'tasks', app.my_task_summary(),
     'business_actions', app.my_business_actions(),
     'business_due', app.my_business_due()
-  )`)));
+  )`))), account: ctx.gate }), { open: true });
 
   route('PATCH', '/me', 'user', async (ctx) => {
     const b = ctx.body; const hasName = b.full_name !== undefined; const hasBg = b.background !== undefined;
@@ -338,12 +356,13 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     return tx.value(`select coalesce(json_agg(x order by x.created_at desc), '[]') from (
       select p.id, p.full_name, p.email, p.created_at, p.background, app.not_started(p.id) as not_started,
         (select max(l.at) from app.email_log l where l.user_id = p.id and l.status in ('drafted', 'sent')) as last_emailed_at, p.email_opt_out_at,
+        ac.status as account_status, ac.status_at, ac.last_seen_at, ac.screening, ac.tasks, ac.owed_cents,
         (select coalesce(json_agg(role order by role), '[]') from app.platform_roles r where r.user_id = p.id) as roles,
         e.status as expert_status, e.headline, e.links, e.hours_per_week,
         (select coalesce(json_agg(json_build_object('code', pp.public_code, 'level', pp.level, 'status', pp.status, 'domain_id', pp.domain_id, 'expires_at', pp.expires_at)), '[]')
            from app.passports pp where pp.expert_id = p.id) as passports,
         (select coalesce(json_agg(json_build_object('id', o.id, 'name', o.name, 'role', m.role)), '[]') from app.org_members m join app.organizations o on o.id = m.org_id where m.user_id = p.id) as orgs
-      from app.profiles p left join app.expert_profiles e on e.user_id = p.id order by p.created_at desc limit 500) x`);
+      from app.profiles p left join app.expert_profiles e on e.user_id = p.id left join app.admin_accounts() ac on ac.user_id = p.id order by p.created_at desc limit 1000) x`);
   }));
 
   // 2.7.1 email desk: record who the administrator emailed from their own mail (nothing is sent from Cupel)
@@ -875,16 +894,16 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     return asUser(ctx, (tx) => tx.value('select app.chat_people($1::text)', [s2]));
   });
   // the Chat and Support tabs' counts, for the minute-by-minute refresh
-  route('GET', '/me/counts', 'user', async (ctx) => asUser(ctx, (tx) => tx.value("select jsonb_build_object('chat', app.chat_me(), 'support', app.support_me())")));
+  route('GET', '/me/counts', 'user', async (ctx) => asUser(ctx, (tx) => tx.value("select jsonb_build_object('chat', app.chat_me(), 'support', app.support_me())")), { open: true });
   // ---------- 2.9.11: support: a private conversation between each person and Cupel's team ----------
   const feedArgs = (ctx) => { const q = ctx.query || {}; return [isoTime(q.since, 'since'), isoTime(q.before, 'before')]; };
-  route('GET', '/support', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.support_feed(null, $1::timestamptz, $2::timestamptz)', feedArgs(ctx))));
-  route('GET', '/support/unread', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.support_me()')));
+  route('GET', '/support', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.support_feed(null, $1::timestamptz, $2::timestamptz)', feedArgs(ctx))), { open: true });
+  route('GET', '/support/unread', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.support_me()')), { open: true });
   route('POST', '/support/messages', 'user', async (ctx) => {
     const body = chatText(ctx.body.body); const rt = replyTo(ctx.body.reply_to);
     return asUser(ctx, (tx) => tx.value('select app.support_post(null, $1::text, $2::uuid)', [body, rt]));
-  });
-  route('POST', '/support/read', 'user', async (ctx) => { await asUser(ctx, (tx) => tx.value('select app.support_read(null)')); return { ok: true }; });
+  }, { open: true });
+  route('POST', '/support/read', 'user', async (ctx) => { await asUser(ctx, (tx) => tx.value('select app.support_read(null)')); return { ok: true }; }, { open: true });
   route('GET', '/admin/support', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.support_inbox()')));
   route('GET', '/admin/support/:id', 'user', async (ctx) => {
     const id = v.uuid(ctx.params.id, 'support chat');
@@ -2243,6 +2262,9 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     return { status: 500, body: { error: 'something went wrong on the server' } };
   }
 
+  // 2.10: the control panel, the activity log, screening, the idea check and the Overview's data
+  accountRoutes({ route, asUser, svc, v, bad, J, mailer, identity, site, signature: config.mailSignature || null, forget, log });
+
   // The Test with AI run, called only from the background function (it can take minutes). It never throws: a failure is
   // recorded on the test, so the platform does not retry and pay for the attempt twice.
   async function runAiTest(user, testId) {
@@ -2393,11 +2415,12 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     runFrontierQueue,
     runIntakeQueue,
     runSecureQueue,
+    runIdeaQueue: (o) => runIdeas({ svc, reviewer: ideaReviewer, log, J }, o),
     runNudges,
     runTaskChecks,
     checkKick,
     routes: () => routes.map((r) => `${r.method} ${r.re.source}`),
-    async handle({ method, path, query = {}, headers = {}, rawBody = '', user = null }) {
+    async handle({ method, path, query = {}, headers = {}, rawBody = '', user = null, live = false }) {
       try {
         const [rawPath, qs] = String(path || '').split('?');
         if (qs) query = { ...Object.fromEntries(new URLSearchParams(qs)), ...(query || {}) };
@@ -2416,6 +2439,8 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
         }
         if (match.r.access === 'user' && !who) return { status: 401, body: { error: 'sign in required' } };
         if (who) await ensureProfile(who);
+        let g = null;
+        if (who && match.r.access === 'user') { g = await gate(who.sub); if (g.status === 'deleted' || ((g.status !== 'active' || g.screening) && !match.r.open)) return refusal(g); }
 
         let body = {};
         if (method !== 'GET' && rawBody && match.r.method !== 'GET' && p !== '/paypal/webhook' && !(p === '/unsubscribe' && !/^\s*\{/.test(rawBody))) {
@@ -2423,7 +2448,7 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
           if (!body || typeof body !== 'object' || Array.isArray(body)) return { status: 400, body: { error: 'the request body must be a JSON object' } };
         }
         const lower = {}; for (const [k, val] of Object.entries(headers || {})) lower[k.toLowerCase()] = val;
-        const out = await match.r.handler({ user: who, body, query: query || {}, params: match.params, headers: lower, rawBody });
+        const out = await match.r.handler({ user: who, body, query: query || {}, params: match.params, headers: lower, rawBody, gate: g, live });
         return { status: 200, body: out === undefined ? { ok: true } : out };
       } catch (e) {
         return mapError(e);

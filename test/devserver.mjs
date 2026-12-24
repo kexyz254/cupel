@@ -6,6 +6,7 @@
 import { combineReviews } from '../server/frontier.mjs';
 import { readBundleText } from '../server/bundle.mjs';
 import { normalizeIntake } from '../server/intake-review.mjs';
+import { normalizeIdea } from '../server/idea-review.mjs';
 import { normalizeSecure, readSecureText } from '../server/secure-review.mjs';
 import http from 'node:http';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -143,7 +144,13 @@ const fakeDifficulty = process.env.CUPEL_FAKE_DIFFICULTY === '1' ? { providers: 
     return { state: { phase: 'grade', turns: 1 }, next_seconds: 0, cost_cents: run.provider === 'openai' ? 180 : 95, usage: { input_tokens: 40000, output_tokens: 12000, turns: 1 },
       result: { kind: 'answer', attempt: { files: [{ path: easy ? 'test_answer.py' : 'answer.md', content: 'Stand-in attempt by ' + run.model + ' for ' + run.task.code }], note: 'stand-in note', finish: 'submitted' } } };
   } } : null;
-const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, mailer: fakeMailer, frontier: fakeFrontier, difficulty: fakeDifficulty, intakeReviewer: fakeIntake, secureReviewer: fakeSecure, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' }, siteUrl: 'http://127.0.0.1:' + PORT, mailSecret: 'test-mail-secret' }, log: { error: (...a) => console.error(...a), warn() {} } });
+// CUPEL_FAKE_IDEA=1 (2.10): a stand-in for DeepSeek's reading of an idea: "limit" in the hard part reads as too easy, anything else as strong
+const fakeIdea = process.env.CUPEL_FAKE_IDEA === '1' ? { configured: true, model: 'stand-in-deepseek', async review(job) {
+  const easy = /limit/i.test(job.idea.fields.hard || '');
+  return { review: normalizeIdea({ verdict: easy ? 'change' : 'go', safety: 'ok', fit: true, clear: true, checkable: true, originality_concern: false, too_easy_risk: easy ? 5 : 2, strengths: ['An ordinary system several teams would share.'], problems: easy ? ['The weakness follows from a limit the brief states.'] : [], questions: ['What does a team see right after its access is removed?'],
+    feedback: easy ? 'A solver reads the limit and plans for it. Build the danger on who shares the data instead.' : 'A strong idea: the fast cache looks right and forgets who may read.', overlap: job.others.slice(0, 1).map((o) => ({ code: o.code, why: 'Also a store of labels.' })), notes: 'Stand-in note for Cupel.' }, new Set(job.others.map((o) => o.code))),
+    run: { model: 'stand-in-deepseek', input_tokens: 900, output_tokens: 300, cost_cents: 1, ms: 5 } }; } } : null;
+const api = createApi({ ideaReviewer: fakeIdea, db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, mailer: fakeMailer, frontier: fakeFrontier, difficulty: fakeDifficulty, intakeReviewer: fakeIntake, secureReviewer: fakeSecure, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' }, siteUrl: 'http://127.0.0.1:' + PORT, mailSecret: 'test-mail-secret' }, log: { error: (...a) => console.error(...a), warn() {} } });
 
 // headers per path, parsed the way Netlify reads _headers (exact paths and trailing /* wildcards)
 const blocks = []; let cur = null;
@@ -234,6 +241,9 @@ http.createServer(async (req, res) => {
     }
     if (path === '/__test/secure-seen') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeSecure ? fakeSecure.seen : [])); }
     if (path === '/__test/intake-seen') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeIntake ? fakeIntake.seen : [])); }
+    if (path === '/api-bg/idea-queue' && req.method === 'POST') {   // 2.10: DeepSeek's reading of an idea runs before answering, so tests see it at once
+      await api.runIdeaQueue({}); res.writeHead(202); return res.end();
+    }
     if (path === '/api-bg/difficulty' && req.method === 'POST') {   // 2.9.4: the difficulty worker runs before answering, so tests see the verdict at once
       if (bearer(req)) await api.runDifficulty();
       res.writeHead(202); return res.end();
@@ -253,7 +263,7 @@ http.createServer(async (req, res) => {
     }
     if (path.startsWith('/api/')) {
       const u = bearer(req);
-      const out = await api.handle({ method: req.method, path: path.slice(4), query: Object.fromEntries(url.searchParams), headers: req.headers, rawBody: body, user: u ? { sub: u.id, email: u.email, user_metadata: { full_name: u.name } } : null });
+      const out = await api.handle({ method: req.method, path: path.slice(4), query: Object.fromEntries(url.searchParams), headers: req.headers, rawBody: body, user: u ? { sub: u.id, email: u.email, user_metadata: { full_name: u.name } } : null, live: process.env.CUPEL_FAKE_MAIL === '1' });
       res.writeHead(out.status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); return res.end(JSON.stringify(out.body));
     }
     if (req.method === 'POST' && path === '/') { res.writeHead(200); return res.end('ok'); } // Netlify Forms stand-in
