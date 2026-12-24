@@ -459,3 +459,9 @@ details.slip p{margin:8px 0 0}
   .sup-counts{gap:6px}
   .sup-counts div{padding:8px 10px}
 }
+
+/* 2.9.14: Secure systems: Cupel's own runs of a task, each held, failed or not run yet */
+.ss-runs{list-style:none;padding:0;margin:8px 0;display:flex;flex-wrap:wrap;gap:6px 18px}
+.ss-runs li{position:relative;padding-left:22px;font-size:14.5px}
+.ss-runs li::before{position:absolute;left:0;top:0;font-weight:800}
+.ss-runs li.ok::before{content:"\2713";color:var(--ok)} .ss-runs li.no::before{content:"\2717";color:var(--seal)} .ss-runs li.todo::before{content:"\2013";color:var(--muted)}

@@ -14,6 +14,7 @@ import { DOMAINS as FRONTIER_DOMAINS, costCents } from './frontier.mjs';
 import { keyHits, outcomeOf as attemptOutcome } from './difficulty.mjs';
 import { bundleChecks, MAX_BUNDLE_BYTES } from './bundle.mjs';
 import { intakeChecks, intakeFile, normModel, MAX_INTAKE_BYTES, DEFAULT_RULE as INTAKE_RULE } from './intake.mjs';
+import { secureChecks, secureFile, readKit, KitError, MAX_SECURE_BYTES } from './secure.mjs';
 
 // jsonb parameters are always sent as JSON text: node-postgres would turn a JS array into a Postgres array literal
 const J = (x) => JSON.stringify(x);
@@ -59,7 +60,7 @@ export const v = {
 };
 
 // ---------- the API ----------
-export function createApi({ db, paypal, ai = null, mailer = null, frontier = null, difficulty = null, intakeReviewer = null, config = {}, log = console }) {
+export function createApi({ db, paypal, ai = null, mailer = null, frontier = null, difficulty = null, intakeReviewer = null, secureReviewer = null, config = {}, log = console }) {
   const adminEmails = new Set((config.adminEmails || []).map((e) => e.trim().toLowerCase()).filter(Boolean));
   // 2.6.1: the Lead of Cupel is locked on the first sign-in from this address; it never reaches the browser
   const leadEmail = String(config.leadEmail || [...adminEmails][0] || '').trim().toLowerCase();
@@ -673,6 +674,137 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     const id = v.uuid(ctx.params.id, 'task');
     const decision = v.oneOf(ctx.body.decision, 'decision', ['accept', 'return', 'reject']);
     return asUser(ctx, (tx) => tx.value('select app.decide_intake_task($1::uuid, $2::text, $3::text)', [id, decision, v.optStr(ctx.body.note, 'note', 2000)]));
+  });
+
+  // ---------- 2.9.14: Secure systems tasks, an offer of its own beside Task intake: an ordinary C or C++ system whose obvious design is
+  // insecure, built in the layout of the starter kit Cupel publishes, submitted without author details. Cupel runs the attempts itself,
+  // accepts and pays a flat fee. The rule is public (it is the offer); the kit and the checks need a signed-in account.
+  route('GET', '/secure/rule', 'public', async () => db.asAnon((tx) => tx.value('select app.secure_rule()')));
+  const ssShown = (t) => { if (t && t.ai && !(secureReviewer && secureReviewer.configured) && (t.ai.status === 'queued' || t.ai.status === 'running')) t.ai.status = 'off'; return t; };
+  route('GET', '/secure/mine', 'user', async (ctx) => {
+    const x = await asUser(ctx, (tx) => tx.value('select app.my_secure()'));
+    (x.tasks || []).forEach(ssShown); return x;
+  });
+  route('GET', '/secure/kit', 'user', async (ctx) => asUser(ctx, (tx) => tx.value('select app.secure_kit_file()')));
+  // send a task (a new one, or a new version with task_id): the zip is checked against the published kit before anything is stored
+  route('POST', '/secure/tasks', 'user', async (ctx) => {
+    const b = ctx.body;
+    const buf = fileB64(b.data_b64, 'data_b64', MAX_SECURE_BYTES);
+    const rule = await asUser(ctx, (tx) => tx.value('select app.secure_rule()'));
+    if (rule && rule.on === false) throw bad('Secure systems is closed for now');
+    const kit = await svc('select app.secure_pin()');
+    if (!kit || !kit.pin) throw bad('Secure systems opens once Cupel publishes the starter kit');
+    const names = await svc('select app.secure_names()');
+    const checks = secureChecks(buf, { pin: kit.pin, names: Array.isArray(names) ? names : [] });
+    if (!checks.ok) { const e = new HttpError(400, 'The task needs fixing before Cupel can take it: ' + checks.hard[0]); e.checks = { hard: checks.hard, flags: checks.flags }; throw e; }
+    const d = b.declarations && typeof b.declarations === 'object' && !Array.isArray(b.declarations) ? b.declarations : {};
+    const decl = Object.fromEntries(['original', 'unpublished', 'no_confidential', 'no_author', 'own_words', 'validated', 'sale', 'safe'].map((k) => [k, d[k] === true]));
+    decl.ai_used = typeof d.ai_used === 'boolean' ? d.ai_used : null; decl.ai_tools = typeof d.ai_tools === 'string' ? d.ai_tools.trim().slice(0, 300) : '';
+    const id = b.task_id ? v.uuid(b.task_id, 'task') : null;
+    const sha = createHash('sha256').update(buf).digest('hex');
+    const out = await asUser(ctx, (tx) => tx.value('select app.submit_secure_task($1::uuid, $2::text, $3::text, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8::text)',
+      [id, buf.toString('base64'), sha, J(checks.manifest.slice(0, 2000)), J(checks.summary || {}), J(checks.flags), J(decl), kit.sha256]));
+    return { ...ssShown(out), flags: checks.flags };
+  }, { maxBody: Math.ceil(MAX_SECURE_BYTES * 1.4) + 20_000 });
+  route('GET', '/secure/tasks/:id/bundle', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task'); const ver = ctx.query && ctx.query.version ? v.int(ctx.query.version, 'version', 1, 10000) : null;
+    return asUser(ctx, (tx) => tx.value('select app.secure_bundle($1::uuid, $2::int)', [id, ver]));
+  });
+  // one readable file of a task (instruction.md, rationale.md, a manifest) for the panel: its expert, or Cupel
+  route('GET', '/secure/tasks/:id/file', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task'); const q = ctx.query || {};
+    const path = v.str(q.path, 'the file', 1, 300);
+    const ver = q.version ? v.int(q.version, 'version', 1, 10000) : null;
+    const b = await asUser(ctx, (tx) => tx.value('select app.secure_bundle($1::uuid, $2::int)', [id, ver]));
+    const f = secureFile(Buffer.from(String(b.data_b64).replace(/\s+/g, ''), 'base64'), path);
+    if (!f) throw new HttpError(404, 'that file is not in the task');
+    if (f.text === null) throw bad('that file is not text; download the task to see it');
+    return { ...f, version: b.version };
+  });
+  route('POST', '/secure/tasks/:id/withdraw', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    await asUser(ctx, (tx) => tx.value('select app.withdraw_secure_task($1::uuid)', [id])); return { ok: true };
+  });
+  route('GET', '/admin/secure', 'user', async (ctx) => {
+    const x = await asUser(ctx, (tx) => tx.value('select app.admin_secure()'));
+    x.ai = { ...(x.ai || {}), configured: Boolean(secureReviewer && secureReviewer.configured), model: secureReviewer ? secureReviewer.model : null };
+    (x.tasks || []).forEach(ssShown);
+    return x;
+  });
+  // Cupel publishes the starter kit: the kit's zip, or a zip that holds it (only the kit itself is kept and served)
+  route('POST', '/admin/secure/kit', 'user', async (ctx) => {
+    if (!(await asUser(ctx, (tx) => tx.value('select app.is_admin()')))) throw new HttpError(403, 'only an administrator can publish the starter kit');
+    const buf = fileB64(ctx.body.data_b64, 'data_b64', MAX_SECURE_BYTES);
+    let found;
+    try { found = readKit(buf); } catch (e) { if (e instanceof KitError) throw bad(e.message); throw e; }
+    const name = v.optStr(ctx.body.file_name, 'the file name', 200) || 'starter.zip';
+    const sha = createHash('sha256').update(found.kit).digest('hex');
+    return asUser(ctx, (tx) => tx.value('select app.set_secure_kit($1::text, $2::text, $3::text, $4::jsonb)', [found.inner ? found.inner.split('/').pop() : name, found.kit.toString('base64'), sha, J(found.pin)]));
+  }, { maxBody: Math.ceil(MAX_SECURE_BYTES * 1.4) + 20_000 });
+  route('PATCH', '/admin/secure/settings', 'user', async (ctx) => {
+    const b = ctx.body; const p = {};
+    if (b.on !== undefined) p.on = v.bool(b.on, 'on');
+    if (b.pay_cents !== undefined) p.pay_cents = v.int(b.pay_cents, 'the pay per accepted task', 0, 1000000);
+    if (b.models !== undefined) {
+      if (!Array.isArray(b.models) || !b.models.length || b.models.length > 6 || b.models.some((x) => !x || typeof x !== 'object')) throw bad('list 1 to 6 models');
+      p.models = b.models.map((x) => {
+        const m = normModel(v.str(x.model, 'a model', 3, 67));
+        if (!/^[a-z0-9][a-z0-9.-]{2,59}$/.test(m)) throw bad('name each model by its API id, for example gpt-6.3-astra');
+        return { model: m, effort: v.oneOf(x.effort, 'the effort of ' + m, ['high', 'xhigh', 'max']), label: x.label === undefined || x.label === '' ? m : v.str(x.label, 'the name of ' + m, 1, 40) };
+      });
+      if (new Set(p.models.map((m) => m.model)).size !== p.models.length) throw bad('list each model once');
+    }
+    if (b.attempts !== undefined) p.attempts = v.int(b.attempts, 'the attempts in Cupel\'s bar', 1, 20);
+    if (b.min_working !== undefined) p.min_working = v.int(b.min_working, 'the working attempts needed', 0, 20);
+    if (b.max_secure !== undefined) p.max_secure = v.int(b.max_secure, 'the secure attempts allowed', 0, 19);
+    if (b.waiting_max !== undefined) p.waiting_max = v.int(b.waiting_max, 'tasks waiting per expert', 1, 20);
+    if (b.ai_on !== undefined) p.ai_on = v.bool(b.ai_on, 'ai_on');
+    if (b.ai_cap_cents !== undefined) p.ai_cap_cents = v.int(b.ai_cap_cents, 'the monthly cap of the reviews', 0, 1000000);
+    if (b.names !== undefined) p.names = v.strArr(b.names, 'the names never to appear', 20, 40);
+    if (!Object.keys(p).length) throw bad('nothing to change');
+    return asUser(ctx, (tx) => tx.value('select app.set_secure_settings($1::jsonb)', [J(p)]));
+  });
+  route('POST', '/admin/secure/:id/attempts', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task'); const b = ctx.body;
+    const model = normModel(v.str(b.model, 'the model', 3, 67));
+    if (!/^[a-z0-9][a-z0-9.-]{2,59}$/.test(model)) throw bad('name the model as its API id, for example gpt-6.3-astra or claude-opus-5-6');
+    const n = (k) => v.int(b[k] === undefined || b[k] === '' ? 0 : b[k], 'the number of ' + k + ' attempts', 0, 20);
+    const p = { model, effort: v.oneOf(b.effort, 'the effort', ['high', 'xhigh', 'max']), budget_minutes: v.int(b.budget_minutes, 'the minutes per attempt', 1, 1440),
+      agent: v.optStr(b.agent, 'the agent', 80) || '', secure: n('secure'), working: n('working'), broken: n('broken'), error: n('error'),
+      cost_cents: b.cost_cents === undefined || b.cost_cents === '' ? 0 : v.int(b.cost_cents, 'the cost', 0, 1000000),
+      minutes: b.minutes === undefined || b.minutes === '' || b.minutes === null ? null : v.int(b.minutes, 'the minutes', 0, 100000),
+      note: v.optStr(b.note, 'the note', 1000) || '', evidence_url: v.https(b.evidence_url, 'the evidence link') || '' };
+    return asUser(ctx, (tx) => tx.value('select app.record_secure_attempts($1::uuid, $2::jsonb)', [id, J(p)]));
+  });
+  route('POST', '/admin/secure/attempts/:id/remove', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'attempt');
+    return asUser(ctx, (tx) => tx.value('select app.remove_secure_attempt($1::uuid)', [id]));
+  });
+  // Cupel's own runs of the current version: the reference scores 1, the empty run 0, the unsafe baseline works and fails an oracle,
+  // the quality check passes (each true, false, or not run yet)
+  route('POST', '/admin/secure/:id/validation', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task'); const b = ctx.body; const p = { note: v.optStr(b.note, 'the note', 1000) || '' };
+    for (const k of ['reference', 'nop', 'unsafe', 'quality']) {
+      if (b[k] === undefined || b[k] === null || b[k] === '') p[k] = null; else p[k] = v.bool(b[k], k);
+    }
+    return asUser(ctx, (tx) => tx.value('select app.set_secure_validation($1::uuid, $2::jsonb)', [id, J(p)]));
+  });
+  route('POST', '/admin/secure/:id/ai-rerun', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    return asUser(ctx, (tx) => tx.value('select app.rerun_secure_ai($1::uuid)', [id]));
+  });
+  route('POST', '/admin/secure/:id/reopen', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    return asUser(ctx, (tx) => tx.value('select app.reopen_secure_task($1::uuid)', [id]));
+  });
+  route('POST', '/admin/secure/:id/review', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    return asUser(ctx, (tx) => tx.value('select app.review_secure_task($1::uuid)', [id]));
+  });
+  route('POST', '/admin/secure/:id/decide', 'user', async (ctx) => {
+    const id = v.uuid(ctx.params.id, 'task');
+    const decision = v.oneOf(ctx.body.decision, 'decision', ['accept', 'return', 'reject']);
+    return asUser(ctx, (tx) => tx.value('select app.decide_secure_task($1::uuid, $2::text, $3::text)', [id, decision, v.optStr(ctx.body.note, 'note', 2000)]));
   });
 
   // ---------- 2.9.7: Cupel chat: one group chat for Cupel's team and its experts and contributors (not business clients) ----------
@@ -1550,6 +1682,33 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     return { ok: true, done };
   }
 
+  // 2.9.14: the Secure systems queue: DeepSeek reviews each new version (the brief, task.toml, rationale.md, the Dockerfiles and the two
+  // manifests). Like Task intake's: a review starts only in the first minutes of a run, and a failed call is kept and tried again.
+  async function runSecureQueue({ max = 8, windowMs = 6 * 60_000 } = {}) {
+    const started = Date.now(); const done = [];
+    if (!secureReviewer || !secureReviewer.configured) return { ok: false, reason: 'DeepSeek is not connected (DEEPSEEK_API_KEY)', done };
+    while (done.length < max && Date.now() - started < windowMs) {
+      let job;
+      try { job = await svc('select app.next_secure_ai_job()'); } catch (e) { log.error && log.error('secure queue:', e && e.message); break; }
+      if (!job) break;
+      if (job.wait) { done.push({ wait: job.wait }); break; }
+      const t = job.task;
+      try {
+        const { review, run } = await secureReviewer.review(t, Buffer.from(job.bundle_b64, 'base64'));
+        const applied = await svc('select app.record_secure_ai_review($1::uuid, $2::int, $3::jsonb, $4::jsonb)', [t.id, t.version, J(review), J(run)]);
+        done.push({ task: t.code, verdict: review.verdict, applied });
+      } catch (e) {
+        const why = String((e && e.message) || 'failed').slice(0, 380);
+        log.error && log.error('secure ' + t.code + ' review failed: ' + why);   // never the bundle's content
+        try { await svc('select app.secure_ai_job_failed($1::uuid, $2::int, $3::jsonb)', [t.id, t.version, J({ ...(e && e.run ? e.run : {}), model: (e && e.run && e.run.model) || secureReviewer.model, error: why })]); }
+        catch (e2) { log.error && log.error('secure failure not recorded:', e2 && e2.message); }
+        done.push({ task: t.code, error: why });
+        if (/ 40[13]/.test(why)) break;
+      }
+    }
+    return { ok: true, done };
+  }
+
   async function runReviewQueue({ max = 25, budgetMs = 12 * 60_000 } = {}) {
     const started = Date.now(); const done = [];
     if (!ai || !ai.configured) return { ok: false, reason: 'the automatic reading is not switched on', done };
@@ -2209,6 +2368,7 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     runReviewQueue,
     runFrontierQueue,
     runIntakeQueue,
+    runSecureQueue,
     runNudges,
     runTaskChecks,
     checkKick,

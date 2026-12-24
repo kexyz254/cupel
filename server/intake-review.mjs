@@ -134,7 +134,10 @@ export function normalizeIntake(j) {
   return r;
 }
 
-export function makeIntakeReviewer({ deepseekKey = '', deepseekBaseUrl = '', deepseekModel = 'deepseek-v4-pro', fetchImpl = (...a) => fetch(...a), timeoutMs = 600_000, budget = 200_000 } = {}) {
+// 2.9.14: one DeepSeek call that records a review through a tool, shared by Task intake and Secure systems: the tool is offered with
+// tool_choice auto (DeepSeek refuses a forced tool choice while it thinks), JSON in the text is read too, and a reply without a result is
+// asked for once more. { review: normalize(result) + extra, run }; a failure carries what it cost in err.run.
+export function makeToolReviewer({ deepseekKey = '', deepseekBaseUrl = '', deepseekModel = 'deepseek-v4-pro', fetchImpl = (...a) => fetch(...a), timeoutMs = 600_000, system, tool, normalize } = {}) {
   const base = String(deepseekBaseUrl || 'https://api.deepseek.com/anthropic').replace(/\/+$/, '');
   async function send(body) {
     const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -151,22 +154,18 @@ export function makeIntakeReviewer({ deepseekKey = '', deepseekBaseUrl = '', dee
   return {
     configured: Boolean(deepseekKey),
     model: deepseekModel,
-    // { review, run }; a failure carries what it cost in err.run
-    async review(task, bundleBuf) {
-      const bundle = readBundleText(bundleBuf, budget, { visibleOnly: true });
-      const prompt = intakePrompt(task, bundle);
+    async run(prompt, extra = {}) {
       const started = Date.now(); const usage = { input_tokens: 0, output_tokens: 0 }; let model = deepseekModel; let cost = 0; let last = null;
       for (let attempt = 0; attempt < 2; attempt++) {
         let j;
-        // DeepSeek refuses a forced tool choice while it thinks: the tool is offered with tool_choice auto, and JSON in the text is read too
-        try { j = await send({ model: deepseekModel, max_tokens: 32000, system: INTAKE_REVIEWER, tools: [INTAKE_TOOL], tool_choice: { type: 'auto' }, messages: [{ role: 'user', content: prompt }] }); }
+        try { j = await send({ model: deepseekModel, max_tokens: 32000, system, tools: [tool], tool_choice: { type: 'auto' }, messages: [{ role: 'user', content: prompt }] }); }
         catch (e) { e.run = { model, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cost_cents: cost, ms: Date.now() - started }; throw e; }
         model = j.model || deepseekModel;
         const u = j.usage || {};
         usage.input_tokens += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0); usage.output_tokens += u.output_tokens || 0;
         cost += costCents(model, u);
         const content = Array.isArray(j.content) ? j.content : [];
-        const tu = content.filter((c) => c && c.type === 'tool_use' && c.name === INTAKE_TOOL.name).pop();
+        const tu = content.filter((c) => c && c.type === 'tool_use' && c.name === tool.name).pop();
         let obj = tu && tu.input && typeof tu.input === 'object' && Object.keys(tu.input).length ? tu.input : null;
         if (!obj) {
           const txt = content.filter((c) => c && c.type === 'text').map((c) => c.text).join('\n').replace(/```(?:json)?/gi, '');
@@ -174,12 +173,25 @@ export function makeIntakeReviewer({ deepseekKey = '', deepseekBaseUrl = '', dee
           if (a >= 0 && b > a) { try { obj = JSON.parse(txt.slice(a, b + 1)); } catch { obj = null; } }
         }
         if (obj) {
-          const review = { ...normalizeIntake(obj), model, provider: 'deepseek', files_read: bundle.files.length, withheld: bundle.withheld };
+          const review = { ...normalize(obj), model, provider: 'deepseek', ...extra };
           return { review, run: { model, ...usage, cost_cents: cost, ms: Date.now() - started } };
         }
         last = new Error('the DeepSeek review did not record a result' + (j.stop_reason === 'max_tokens' ? ' (it ran out of output space)' : ''));
       }
       last.run = { model, ...usage, cost_cents: cost, ms: Date.now() - started }; throw last;
+    },
+  };
+}
+
+export function makeIntakeReviewer({ deepseekKey = '', deepseekBaseUrl = '', deepseekModel = 'deepseek-v4-pro', fetchImpl = (...a) => fetch(...a), timeoutMs = 600_000, budget = 200_000 } = {}) {
+  const r = makeToolReviewer({ deepseekKey, deepseekBaseUrl, deepseekModel, fetchImpl, timeoutMs, system: INTAKE_REVIEWER, tool: INTAKE_TOOL, normalize: normalizeIntake });
+  return {
+    configured: r.configured,
+    model: r.model,
+    // { review, run }; a failure carries what it cost in err.run
+    async review(task, bundleBuf) {
+      const bundle = readBundleText(bundleBuf, budget, { visibleOnly: true });
+      return r.run(intakePrompt(task, bundle), { files_read: bundle.files.length, withheld: bundle.withheld });
     },
   };
 }

@@ -13,6 +13,8 @@ export default async () => {
   try { await fetch(site + '/api-bg/frontier-queue', { method: 'POST', headers: { 'x-cupel-sweep': t } }); } catch { /* the next sweep tries again */ }
   // 2.9.9: and Task intake (DeepSeek's review of each submission, and any review due for another try)
   try { await fetch(site + '/api-bg/intake-queue', { method: 'POST', headers: { 'x-cupel-sweep': t } }); } catch { /* the next sweep tries again */ }
+  // 2.9.14: and Secure systems (DeepSeek's review of each submission, on its own queue)
+  try { await fetch(site + '/api-bg/secure-queue', { method: 'POST', headers: { 'x-cupel-sweep': t } }); } catch { /* the next sweep tries again */ }
   // 2.9.4: and the frontier difficulty test (collects finished turns, sends the next ones, grades the work)
   try { await fetch(site + '/api-bg/difficulty', { method: 'POST', headers: { 'x-cupel-sweep': t } }); } catch { /* the next sweep tries again */ }
 };
