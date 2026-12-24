@@ -99,6 +99,18 @@ try:
         ad.click('form[data-form="ssNeeds"] button.btn'); ad.wait_for_timeout(1000); settle(ad)
         go(ex, '#secure'); ex.check(f + 'input[name=domain][value=injection]', force=True)
         check('Cupel changes the levels and the form follows', 'Well stocked' in ex.locator(f + '.sub-chip').first.inner_text() and 'High need' in ex.inner_text(f + '[data-fieldneed=filesystems]') and ex.locator(f + '[data-fieldneed] .need').count() == 1)
+        for w in [760, 1024, 1366]:
+            ad.set_viewport_size({'width': w, 'height': 800}); go(ad, '#overview')
+            box = ad.locator('#tabrow a[href="#admin"]').bounding_box()
+            m = ad.locator('#main').bounding_box(); ov = ad.locator('#tabrow a[href="#overview"]').bounding_box()
+            check(f'2.9.16: the tabs run down the left at {w} px, Admin in sight, the page beside them', box['x'] < 30 and abs(box['x'] - ov['x']) < 2 and box['y'] + box['height'] <= 800 and box['y'] > ov['y'] and
+                  m['x'] >= box['x'] + box['width'] and ad.evaluate('document.documentElement.scrollWidth') <= w, (box, m))
+        ad.set_viewport_size({'width': 760, 'height': 800}); go(ad, '#secure'); ad.screenshot(path=str(OUT / 'v2916_tabs.png')); ad.set_viewport_size({'width': 1366, 'height': 800}); go(ad, '#admin/secure'); ad.screenshot(path=str(OUT / 'v2916_wide.png'))
+        ad.set_viewport_size({'width': 390, 'height': 844}); go(ad, '#overview')
+        check('on a phone the bar shows that more tabs follow', ad.evaluate("document.getElementById('tabrow').classList.contains('more')"))
+        go(ad, '#admin'); ad.wait_for_timeout(300); box = ad.locator('#tabrow a[href="#admin"]').bounding_box()
+        check('...and brings the open tab into sight', box['x'] >= 0 and box['x'] + box['width'] <= 392, box)
+        ad.set_viewport_size({'width': 1280, 'height': 900})
         ph = person(390, 844)
         ph.goto(BASE + '/app'); ph.evaluate("([s]) => localStorage.setItem('cupel.session', s)", [ex.evaluate("localStorage.getItem('cupel.session')")])
         for h in ['#secure', '#intake']:
