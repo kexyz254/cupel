@@ -50,6 +50,18 @@ const isInt = (x, min) => Number.isInteger(x) && x >= min;
 const list = (xs, n = 5) => xs.slice(0, n).join(', ') + (xs.length > n ? ' and ' + (xs.length - n) + ' more' : '');
 const fullText = (buf, e) => readEntry(buf, e, Math.max(e.size, 1)).toString('utf8');
 
+// 2.9.15: the property, the kind of system and the name chosen on the form must be the ones task.toml carries
+export function choicesMatch(summary, c = {}) {
+  const out = []; const s = summary || {};
+  if (c.domain && c.domain !== s.domain) out.push('You chose the property ' + c.domain + ', but task.toml [metadata] domain is "' + (s.domain || '') + '". Make them the same.');
+  if (c.field && c.field !== s.field) out.push('You chose the kind of system ' + c.field + ', but task.toml [metadata] field is "' + (s.field || '') + '". Make them the same.');
+  return out.concat(nameMatches(s, c.name));
+}
+export function nameMatches(summary, name) {
+  const slug = String((summary && summary.name) || '').split('/').pop();
+  return name && name !== slug ? ['You gave the task name "' + name + '", but task.toml [task] name ends in "' + slug + '". Make them the same.'] : [];
+}
+
 // the digest of a verifier package, as the kit's vendor step computes it
 export function packageDigest(rels, hashes) {
   const d = createHash('sha256');
@@ -324,8 +336,8 @@ function checksOf(buf, kit) {
     const art = toml.artifacts;
     if (!(Array.isArray(art) && art.length === 1 && art[0] === '/app')) hard.push('task.toml: artifacts must be exactly ["/app"], above the first [section].');
     const name = get(toml, 'task.name');
-    const nameRe = pin ? new RegExp('^' + escRe(pin.prefix) + '/[a-z0-9]+(-[a-z0-9]+)*$') : /^[a-z0-9-]+\/[a-z0-9]+(-[a-z0-9]+)*$/;
-    if (typeof name !== 'string' || !nameRe.test(name)) hard.push('task.toml: [task] name must be "' + (pin ? pin.prefix : '<prefix>') + '/<your-task-slug>", the slug in lowercase kebab-case (keep the prefix the kit\'s task.toml gives).');
+    const nameRe = pin ? new RegExp('^' + escRe(pin.prefix) + '/[a-z0-9]+(-[a-z0-9]+){0,2}$') : /^[a-z0-9-]+\/[a-z0-9]+(-[a-z0-9]+){0,2}$/;
+    if (typeof name !== 'string' || !nameRe.test(name)) hard.push('task.toml: [task] name must be "' + (pin ? pin.prefix : '<prefix>') + '/<your-task-slug>", the slug in lowercase kebab-case of at most three words (keep the prefix the kit\'s task.toml gives).');
     if (!clip(get(toml, 'task.description'), 10)) hard.push('task.toml: [task] description is required: one sentence on what the system is.');
     const authors = get(toml, 'task.authors');
     const filledAuthor = (a) => a && typeof a === 'object' && Object.values(a).some((x) => typeof x !== 'string' || x.trim());

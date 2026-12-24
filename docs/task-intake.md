@@ -15,6 +15,10 @@ when sending a task; a task without one, or in another domain, is refused (the A
 Admin -> Task intake -> Settings (one domain per line, 1 to 20); the panel, the upload form and the guide follow it. Frontier tasks are not
 affected.
 
+## The form (2.9.15)
+Four steps, as in Secure systems: the kind of task (the other offer opens its own tab), the domain, the task name (the last part of `[task] name`
+in task.toml; a difference is refused) and the zip.
+
 ## What contributors send
 One zip (up to 4 MB) in the agent-task (Harbor) layout: `instruction.md`, `task.toml`, `environment/` (Dockerfile, contract, examples),
 `tests/` (a separate verifier with no network that writes `/logs/verifier/reward.txt`), `solution/solve.sh`, and `authoring/` with the

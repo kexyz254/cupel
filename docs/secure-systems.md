@@ -31,7 +31,7 @@ Every upload is checked against the kit (`secureChecks`), reading the zip withou
 - the vendored verifier: every pinned file present and unchanged (each differing file is named), nothing extra, no bytecode; `tests/test.sh`
   exactly the kit's (Windows line endings are named); `grading.json` from this verifier and fresh (`taskTomlSha256` is task.toml's); no
   Python file, start-up hook or package at the top of `tests/`;
-- task.toml: schema 1.4, `artifacts = ["/app"]`, `[task] name` with the kit's prefix and a kebab-case slug, a description; author fields
+- task.toml: schema 1.4, `artifacts = ["/app"]`, `[task] name` with the kit's prefix and a kebab-case slug of at most three words, a description; author fields
   empty (`authors`, `author_name`, `author_email`, `relevant_experience`) and no email anywhere; domain (8 properties), field (9 kinds of
   system), subfield, category `Security`, subcategory, language `c`/`cpp`, secondary properties, CWEs, obvious design, synthetic twist,
   open-source references (each with `tests/oss/<name>/solve.sh`) or a 12-word reason why none is close, tags, expert hours, the three
@@ -63,6 +63,12 @@ security checklist in the brief, a pilot placeholder, apt hygiene, different bas
 without clang, compiler-rt, strace or python3, tests that reach `/app`, `reward.json`, email addresses, and any mention of Cupel.
 
 ## Submitting
+The form has four steps (2.9.15, the same in Task intake): the kind of task (the other offer opens its own tab), the domain and field, the
+task name, and the zip. The domain, field and name must be the ones task.toml carries; a difference is listed with the check's other
+problems. The name is at most three hyphen-separated words. Beside each property and each kind of system a bar shows how full the pool is
+(High need, Room for more, Well stocked). Cupel sets these in Admin -> Secure systems -> Where Cupel needs tasks
+(`task_settings.secure_needs`, migration 0051); a kind of system's level belongs to a property, and a pair without a level shows no bar.
+
 The expert ticks eight declarations (own work; unpublished; nothing confidential; no author details; instruction.md in their own words,
 without AI; validated locally; sold outright to Cupel if accepted; attacks only the task's own system) and says whether AI tools helped
 elsewhere. A suspended expert cannot submit. Up to 3 tasks wait at once (Settings). A byte-identical zip is refused. The fee offered at

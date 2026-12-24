@@ -52,6 +52,7 @@ try:
             pg.goto(last_link(email, 'signup')); pg.wait_for_selector('#tabrow a', timeout=10000); settle(pg)
         def upload(pg, path, task=None):
             f = 'form[data-form="secureUpload"]' + ('[data-task="' + task + '"] ' if task else ':not([data-task]) ')
+            pg.check(f + 'input[name=domain][value=confinement]', force=True); pg.check(f + 'input[name=field][value=filesystems]', force=True); pg.fill(f + 'input[name=name]', 'tag-store')
             pg.set_input_files(f + 'input[name=zip]', str(path))
             for cb in pg.locator(f + 'fieldset input[type=checkbox]').all(): cb.check()
             pg.check(f + 'input[name=ai_used][value=no]')
