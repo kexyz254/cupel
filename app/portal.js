@@ -206,6 +206,15 @@ function renderWho() {
     w.innerHTML = '<a href="/verify">Verify a passport</a>' + (location.pathname.startsWith('/verify') ? ' <a class="btn sm" href="/app">Sign in</a>' : '');
   }
 }
+// 2.9.16: on a phone the bar scrolls: the open tab is brought into sight, and the edge fades while more tabs follow
+function tabsMore(show) {
+  const r = $('#tabrow'); if (!r) return;
+  const cur = show && r.querySelector('a[aria-selected="true"]');
+  if (cur && r.scrollWidth > r.clientWidth) r.scrollLeft = cur.offsetLeft - r.offsetLeft - (r.clientWidth - cur.offsetWidth) / 2;
+  r.classList.toggle('more', r.scrollLeft + r.clientWidth < r.scrollWidth - 4);
+}
+document.addEventListener('scroll', (e) => { if (e.target && e.target.id === 'tabrow') tabsMore(false); }, true);
+window.addEventListener('resize', () => tabsMore(false));
 const VIEWS = {};
 // renders never overlap: a request made while one is running waits and runs once afterwards
 let rendering = null; let again = false;
@@ -236,6 +245,7 @@ async function renderNow() {
   const cur = tab === 'start' || tab === 'order' ? tab : ts.find((x) => x[0] === tab) ? tab : 'overview';
   $('#tabrow').innerHTML = ts.map((x) => '<a href="#' + x[0] + '" role="tab" aria-selected="' + (x[0] === cur || (cur === 'start' && x[0] === 'expert') || (cur === 'order' && x[0] === 'client')) + '">' + esc(x[1]) + (x[3] ? '<span class="count at" title="You were tagged">' + esc(x[3]) + '</span>' : '') + (x[2] ? '<span class="count">' + x[2] + '</span>' : '') + '</a>').join('');
   $('#tabs').classList.remove('hide');
+  tabsMore(true);
   main('<div class="wrap loading">Loading</div>');
   try { await VIEWS[cur](sub); } catch (e) { main(errBox(e)); }
 }

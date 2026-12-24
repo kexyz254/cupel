@@ -497,3 +497,24 @@ details.slip p{margin:8px 0 0}
 .sub-drop:has(input:focus-visible){outline:3px solid var(--guil);outline-offset:2px}
 .ss-needs select{font-size:13px;padding:4px 6px;min-width:8.2rem} .ss-needs th{white-space:nowrap}
 @media (max-width:900px){.sub-two{grid-template-columns:1fr}}
+
+/* 2.9.16: the tabs run down the left side; a phone keeps one row that scrolls, fading where more tabs follow */
+@media (min-width:700px){
+  body:has(#tabs:not(.hide)){display:grid;grid-template-columns:14rem minmax(0,1fr);grid-template-rows:auto 1fr}
+  header.bar{grid-column:1/-1} body:has(#tabs:not(.hide)) header.bar .wrap{max-width:none}
+  nav.tabs{grid-column:1;grid-row:2;align-self:start;height:100vh;overflow-y:auto;border-bottom:0;border-right:1px solid var(--line);background:var(--sheet);backdrop-filter:none}
+  .tabrow{flex-direction:column;gap:2px;max-width:none;margin:0;padding:18px 10px 24px;overflow:visible}
+  .tabrow a{display:flex;align-items:center;gap:8px;padding:9px 12px;border:0;border-left:3px solid transparent;border-radius:0 7px 7px 0;white-space:normal;line-height:1.3}
+  .tabrow a:hover{background:var(--plate)}
+  .tabrow a[aria-selected="true"]{border-left-color:var(--seal);background:var(--plate)}
+  .tabrow .count{margin-left:auto;flex:none} .tabrow .count + .count{margin-left:0}
+  body:has(#tabs:not(.hide)) > main{grid-column:2;grid-row:2;min-width:0}
+  .sub-two{scroll-margin-top:14px}
+}
+@media (min-width:700px) and (max-width:1120px){
+  body:has(#tabs:not(.hide)){grid-template-columns:11.5rem minmax(0,1fr)}
+  .tabrow{padding:14px 6px 20px} .tabrow a{font-size:14.5px;padding:8px 9px}
+  main .wrap{padding:0 18px} main .two,main .sub-two{grid-template-columns:1fr}
+  main .ti-bar{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:699px){.tabrow.more{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent)}}
