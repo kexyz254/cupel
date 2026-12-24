@@ -520,7 +520,7 @@ details.slip p{margin:8px 0 0}
 @media (max-width:699px){.tabrow.more{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent)}}
 
 /* 2.10: the Overview's first row */
-.home-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(17rem,100%),1fr));gap:12px;margin:20px 0 8px}
+.home-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(15rem,100%),1fr));gap:12px;margin:20px 0 8px}
 .home-tile{display:flex;flex-direction:column;gap:4px;background:var(--sheet);border:1px solid var(--line);border-top:4px solid var(--guil);border-radius:8px;padding:14px 16px 12px;text-decoration:none;color:var(--ink);transition:border-color .15s}
 .home-tile:hover{border-color:var(--ink)} .home-tile.hot{border-top-color:var(--seal)} .home-tile.calm{border-top-color:var(--line)} .home-tile.hot:hover,.home-tile.calm:hover{border-top-color:var(--ink)}
 .home-k{font-size:13.5px;font-weight:650;color:var(--muted)}
