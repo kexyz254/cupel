@@ -64,7 +64,7 @@ try:
         tiles = gd.inner_text('.tiles'); t = gd.inner_text('main')
         check('the guide\'s tiles: $100 flat, 5 attempts by Cupel, at least 2 of 5 working, at most 1 of 5 secure', all(x in tiles for x in ['$100', 'per accepted task, flat', '5 attempts', '2 of 5', '1 of 5']), tiles)
         check('it says it opens once Cupel publishes the kit, and names the attempt models', gd.is_visible('#soon') and not gd.is_visible('#closed') and 'GPT-6.3 Astra or Claude Opus 5.6 at xhigh effort' in t, t[:600])
-        check('it keeps the offer apart from Task intake and its bonus', 'A separate offer from Task intake' in t and 'Task intake\'s bonus counts Task intake tasks only' in t and '+$20' not in tiles)
+        check('it keeps the offer apart from Task intake and its bonus', 'A separate offer from Science task intake' in t and 'The bonus in Science task intake counts science tasks only' in t and '+$20' not in tiles)
         check('the guide names neither the client nor its program', not names_client(gd.content()))
         gd.screenshot(path=str(OUT / 'v2914_guide.png'), full_page=False)
 
@@ -102,13 +102,13 @@ try:
         err = ex.inner_text('form[data-form="secureUpload"]:not([data-task]) .err')
         check('a task that names the kit\'s verifier is refused', 'Never name "acme"' in err and 'solution/src/tagd.c' in err, err[:400])
         go(ex, '#secure')
-        upload(ex, TMP / 'task-1.zip')
+        upload(ex, TMP / 'task-1.zip'); go(ex, '#secure')   # drawn again once the stand-in review is in
         s1 = slip_of(ex, 'SYS-0001')
         check('a good task is taken, and DeepSeek passes it into review', s1.count() == 1 and 'In review' in s1.inner_text() and 'Passed' in s1.locator('.ti-ai').inner_text() and 'Offer: $100.00' in s1.inner_text(), s1.inner_text()[:600])
         check('its status bar: submitted, DeepSeek passed, in review now', track(s1)[:3] == ['done', 'done', 'now'], track(s1))
         check('DeepSeek read the brief, task.toml, rationale.md, the Dockerfiles and the manifests, nothing else', json.load(urllib.request.urlopen(BASE + '/__test/secure-seen'))[0] ==
               ['instruction.md', 'task.toml', 'rationale.md', 'environment/Dockerfile', 'tests/Dockerfile', 'tests/functional/groups.toml', 'tests/oracles.toml'])
-        upload(ex, TMP / 'task-changes.zip')
+        upload(ex, TMP / 'task-changes.zip'); go(ex, '#secure')   # drawn again once the stand-in review is in
         s2 = slip_of(ex, 'SYS-0002')
         check('another is returned with DeepSeek\'s notes, and may get a new version', 'Returned' in s2.inner_text() and 'put the exact limit in **Interface.**' in s2.inner_text() and
               s2.locator('button[data-act="ssShowUpload"]').count() == 1, s2.inner_text()[:600])
@@ -139,7 +139,7 @@ try:
         check('the bar: 1 accepted, $100.00 earned', ex.inner_text('#main .ti-bar div.ok b >> nth=0') == '1' and ex.inner_text('#main .ti-bar div.ok b >> nth=1') == '$100.00')
 
         # ===== too easy =====
-        upload(ex, TMP / 'task-3.zip')
+        upload(ex, TMP / 'task-3.zip'); go(ex, '#secure')   # drawn again once the stand-in review is in
         go(ad, '#admin/secure')
         c3 = slip_of(ad, 'SYS-0003')
         c3.locator('summary:has-text("Record Cupel\'s attempts")').click()

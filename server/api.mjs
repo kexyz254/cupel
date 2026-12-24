@@ -569,7 +569,7 @@ export function createApi({ db, paypal, ai = null, mailer = null, frontier = nul
     const b = ctx.body;
     const buf = fileB64(b.data_b64, 'data_b64', MAX_INTAKE_BYTES);
     const rule = await asUser(ctx, (tx) => tx.value('select app.intake_rule()'));
-    if (rule && rule.on === false) throw bad('Task intake is closed for now');
+    if (rule && rule.on === false) throw bad('Science task intake is closed for now');
     const checks = intakeChecks(buf, { ...INTAKE_RULE, ...(rule || {}) });
     const nm = checks.summary ? nameMatches(checks.summary, taskName(b.name)) : [];   // 2.9.15: the name given on the form
     if (nm.length) { checks.hard.push(...nm); checks.ok = false; }

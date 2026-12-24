@@ -60,6 +60,8 @@ try:
         ad.set_input_files('form[data-form="ssKit"] input[name=zip]', str(TMP / 'kit.zip')); ad.click('form[data-form="ssKit"] button.btn'); ad.wait_for_timeout(1200); settle(ad)
         ex = person(); signup(ex, 'Amina Expert', 'amina@cupel.test'); go(ex, '#secure')
         f = 'form[data-form="secureUpload"]:not([data-task]) '
+        tabs = ex.inner_text('#tabrow')
+        check('the two tabs are named for their kinds of task', 'Science task intake' in tabs and 'Secure systems task intake' in tabs and 'secure systems task intake' in ex.inner_text('.ti-kicker').lower(), tabs)
         heads = [h.inner_text().replace('\n', ' ').strip() for h in ex.locator(f + '.sub-step h4').all()]
         check('four numbered steps: kind of task, domain and field, task name, bundle zip', heads == ['1 Kind of task', '2 Domain and field', '3 Task name', '4 Bundle zip'], heads)
         check('step 1: Secure systems chosen, Science tasks beside it with its own pay', '$100.00' in ex.inner_text(f + '.sub-card.on') and '$80.00' in ex.inner_text(f + 'button.sub-card') and '$20.00 bonus' in ex.inner_text(f + 'button.sub-card'))
@@ -80,7 +82,7 @@ try:
         check('...and the choices can be put right without filling the form again', ex.locator(f + '[data-fieldneed] .need').count() == 0)
         ex.click(f + 'button.btn'); ex.wait_for_timeout(1500); settle(ex)
         check('the task is taken', slip_of(ex, 'SYS-0001').count() == 1 and psql("select status from app.secure_tasks") == 'in_review')
-        upload(ex, TMP / 'task-changes.zip')
+        upload(ex, TMP / 'task-changes.zip'); go(ex, '#secure')
         s2 = slip_of(ex, 'SYS-0002'); s2.locator('button[data-act="ssShowUpload"]').click()
         nf = s2.locator('form[data-form="secureUpload"]')
         check('a new version starts from the last choices, in three steps', nf.locator('input[name=domain]:checked').input_value() == 'confinement' and nf.locator('input[name=field]:checked').input_value() == 'filesystems' and

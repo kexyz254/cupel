@@ -15,6 +15,8 @@ when sending a task; a task without one, or in another domain, is refused (the A
 Admin -> Task intake -> Settings (one domain per line, 1 to 20); the panel, the upload form and the guide follow it. Frontier tasks are not
 affected.
 
+The tab, the admin page and the guide are called **Science task intake** since 2.9.15 (Task intake before); the addresses are the same.
+
 ## The form (2.9.15)
 Four steps, as in Secure systems: the kind of task (the other offer opens its own tab), the domain, the task name (the last part of `[task] name`
 in task.toml; a difference is refused) and the zip.

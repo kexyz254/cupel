@@ -6,6 +6,8 @@ is insecure, with a secure reference, an unsafe baseline, hidden functional grou
 only: the author fields stay empty. Cupel runs the task and its own attempts, accepts or rejects it, and pays a flat fee per accepted task
 ($100 by default, no bonus). Cupel owns an accepted task, fills in the author fields and submits it under its own name.
 
+The tab, the admin page and the guide are called **Secure systems task intake** (2.9.15).
+
 The client and its program are never named in Cupel: not in the code, the pages or the docs. Their names reach experts only through the
 starter kit, which never enters the repository. `test/v2914_test.mjs` checks every file of the release for them (by hash).
 
