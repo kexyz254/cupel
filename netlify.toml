@@ -64,3 +64,9 @@ status = 200
 from = "/intake"
 to = "/intake.html"
 status = 200
+
+# 2.9.14: the Secure systems guide
+[[redirects]]
+from = "/secure-systems"
+to = "/secure-systems.html"
+status = 200

@@ -6,6 +6,7 @@
 import { combineReviews } from '../server/frontier.mjs';
 import { readBundleText } from '../server/bundle.mjs';
 import { normalizeIntake } from '../server/intake-review.mjs';
+import { normalizeSecure, readSecureText } from '../server/secure-review.mjs';
 import http from 'node:http';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -118,6 +119,22 @@ const fakeIntake = process.env.CUPEL_FAKE_INTAKE_DS === '1' ? { configured: true
       notes: 'stand-in notes for Cupel' });
     return { review: { ...review, model: 'stand-in-deepseek', provider: 'deepseek', files_read: b.files.length, withheld: b.withheld }, run: { model: 'stand-in-deepseek', input_tokens: 900, output_tokens: 90, cost_cents: 3, ms: 9 } };
   } } : null;
+// CUPEL_FAKE_SECURE_DS=1 (2.9.14): a stand-in for DeepSeek's check of Secure systems submissions. It reads what the real one reads: an
+// instruction with "UNSAFE" is refused, one with "CHANGES" is returned, anything else passes.
+const fakeSecure = process.env.CUPEL_FAKE_SECURE_DS === '1' ? { configured: true, model: 'stand-in-deepseek', seen: [],
+  async review(t, buf) {
+    const b = readSecureText(buf, 200000);
+    this.seen.push(b.files.map((f) => f.path));
+    const ins = (b.files.find((f) => f.path === 'instruction.md') || {}).text || '';
+    const unsafe = /UNSAFE/.test(ins); const changes = /CHANGES/.test(ins);
+    const ok = Object.fromEntries(['ordinary_system', 'obvious_design_insecure', 'instruction_request', 'interface_exact', 'checks_traced', 'threat_model_concrete', 'libraries_ok', 'twist_ok', 'metadata_ok', 'rationale_ok'].map((k) => [k, true]));
+    const review = normalizeSecure({ verdict: unsafe ? 'reject' : changes ? 'changes' : 'ready', safety: unsafe ? 'unsafe' : 'ok', safety_note: unsafe ? 'A working exploit for real software.' : '',
+      ...ok, interface_exact: !changes, interface_exact_note: changes ? 'The Interface does not state the size limit the oracle enforces.' : '', author_details: false, originality_concern: false,
+      reads_ai_written: false, expert_level: 5, real_world: 4, issues: changes ? ['State the 16 MiB limit in the Interface.'] : [],
+      feedback: changes ? 'An oracle enforces a size limit the Interface never states: put the exact limit in **Interface.**' : unsafe ? 'This task is outside the safety limits.' : 'A clear request with a concrete attacker and traced checks.',
+      notes: 'stand-in notes for Cupel' });
+    return { review: { ...review, model: 'stand-in-deepseek', provider: 'deepseek', files_read: b.files.length, withheld: b.withheld }, run: { model: 'stand-in-deepseek', input_tokens: 1200, output_tokens: 120, cost_cents: 4, ms: 9 } };
+  } } : null;
 // CUPEL_FAKE_DIFFICULTY=1 (2.9.4): stand-in solvers for the difficulty test. They answer at once with one file; a task whose title has "EASY"
 // gets a file named test_answer.py, which the stand-in reading passes (solved); otherwise answer.md, which it fails (the task resists).
 const fakeDifficulty = process.env.CUPEL_FAKE_DIFFICULTY === '1' ? { providers: () => ({ anthropic: true, openai: process.env.CUPEL_FAKE_NO_GPT !== '1' }), has: () => true,
@@ -126,7 +143,7 @@ const fakeDifficulty = process.env.CUPEL_FAKE_DIFFICULTY === '1' ? { providers: 
     return { state: { phase: 'grade', turns: 1 }, next_seconds: 0, cost_cents: run.provider === 'openai' ? 180 : 95, usage: { input_tokens: 40000, output_tokens: 12000, turns: 1 },
       result: { kind: 'answer', attempt: { files: [{ path: easy ? 'test_answer.py' : 'answer.md', content: 'Stand-in attempt by ' + run.model + ' for ' + run.task.code }], note: 'stand-in note', finish: 'submitted' } } };
   } } : null;
-const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, mailer: fakeMailer, frontier: fakeFrontier, difficulty: fakeDifficulty, intakeReviewer: fakeIntake, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' }, siteUrl: 'http://127.0.0.1:' + PORT, mailSecret: 'test-mail-secret' }, log: { error: (...a) => console.error(...a), warn() {} } });
+const api = createApi({ db: makeDb(() => connect({ database: DB })), paypal: null, ai: fakeAi, mailer: fakeMailer, frontier: fakeFrontier, difficulty: fakeDifficulty, intakeReviewer: fakeIntake, secureReviewer: fakeSecure, config: { adminEmails: (process.env.CUPEL_ADMIN_EMAILS || 'admin@cupel.test').split(','), paypalButton: { id: 'QENTDUA933NDL', clientId: 'sb' }, siteUrl: 'http://127.0.0.1:' + PORT, mailSecret: 'test-mail-secret' }, log: { error: (...a) => console.error(...a), warn() {} } });
 
 // headers per path, parsed the way Netlify reads _headers (exact paths and trailing /* wildcards)
 const blocks = []; let cur = null;
@@ -211,6 +228,11 @@ http.createServer(async (req, res) => {
       if (bearer(req)) await api.runIntakeQueue();
       res.writeHead(202); return res.end();
     }
+    if (path === '/api-bg/secure-queue' && req.method === 'POST') {   // 2.9.14: DeepSeek's check of Secure systems runs before answering, so tests see it at once
+      if (bearer(req)) await api.runSecureQueue();
+      res.writeHead(202); return res.end();
+    }
+    if (path === '/__test/secure-seen') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeSecure ? fakeSecure.seen : [])); }
     if (path === '/__test/intake-seen') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeIntake ? fakeIntake.seen : [])); }
     if (path === '/api-bg/difficulty' && req.method === 'POST') {   // 2.9.4: the difficulty worker runs before answering, so tests see the verdict at once
       if (bearer(req)) await api.runDifficulty();
@@ -244,6 +266,7 @@ http.createServer(async (req, res) => {
     if (path === '/unsubscribe') file = 'unsubscribe.html';
     if (path === '/frontier') file = 'frontier.html';
     if (path === '/intake') file = 'intake.html';   // 2.9.6: the Task intake guide
+    if (path === '/secure-systems') file = 'secure-systems.html';   // 2.9.14: the Secure systems guide
     if (file.includes('..') || !existsSync(STATIC + file)) { res.writeHead(404, { 'content-type': 'text/html', ...Object.fromEntries(headersFor('/404.html')) }); return res.end(readFileSync(STATIC + '404.html')); }
     const hs = Object.fromEntries(headersFor(path));
     res.writeHead(200, { 'content-type': TYPES[file.split('.').pop()] || 'application/octet-stream', ...hs }); res.end(readFileSync(STATIC + file));

@@ -188,7 +188,7 @@ function parseHash() { const h = location.hash.replace(/^#/, ''); if (h.includes
 const isLead = (me) => !!(me && me.roles && me.roles.includes('lead'));
 function tabsFor(me) {
   const r = me.roles, admin = r.includes('admin'), rev = r.includes('reviewer');
-  const t = [['overview', 'Overview'], ['expert', 'Assessments'], ['tasks', 'Expert work', me.tasks && me.tasks.live ? me.tasks.live : 0], ['frontier', 'Frontier tasks'], ['intake', 'Task intake']];
+  const t = [['overview', 'Overview'], ['expert', 'Assessments'], ['tasks', 'Expert work', me.tasks && me.tasks.live ? me.tasks.live : 0], ['frontier', 'Frontier tasks'], ['intake', 'Task intake'], ['secure', 'Secure systems']];
   if (me.chat && me.chat.member) t.push(['chat', 'Chat', me.chat.unread || 0, me.chat.mentions ? '@' : '']);   // 2.9.7; 2.9.11: @ when tagged
   t.push(['support', 'Support', me.support ? (me.support.team ? me.support.waiting : me.support.unread) || 0 : 0]);   // 2.9.11
   if (me.pods > 0) t.push(['projects', 'Projects']);
@@ -217,6 +217,7 @@ function render() {
 async function renderNow() {
   chatStop();   // 2.9.7: a view other than the chat must not keep polling it
   tiPollStop();   // 2.9.9: nor Task intake while a DeepSeek check runs
+  ssPollStop();   // 2.9.14: nor Secure systems
   lastPath = location.pathname;
   if (location.pathname.startsWith('/verify')) { $('#tabs').classList.add('hide'); renderWho(); return renderVerify(); }
   if (!S.session && location.hash.startsWith('#start/')) { store.set('cupel.next', location.hash); S.pending = decodeURIComponent(location.hash.slice(7)); }
@@ -871,7 +872,7 @@ FORMS.agentApprove = async (f, v) => { const r = await api('POST', '/admin/versi
 FORMS.agentOwnership = async (f, v) => { await api('POST', '/admin/agents/' + f.dataset.id + '/ownership', { evidence: v.evidence }); await after('Ownership verified.'); };
 
 // ---------- admin ----------
-const ADMIN_TABS = [['queue', 'Queue and quality'], ['people', 'People'], ['email', 'Email desk'], ['assessments', 'Assessments'], ['tasks', 'Expert work'], ['work', 'Business work'], ['clients', 'Audits and pilots'], ['checks', 'Task Check'], ['frontier', 'Frontier tasks'], ['intake', 'Task intake'], ['ai', 'AI'], ['payments', 'Payments'], ['audit', 'Audit log']];
+const ADMIN_TABS = [['queue', 'Queue and quality'], ['people', 'People'], ['email', 'Email desk'], ['assessments', 'Assessments'], ['tasks', 'Expert work'], ['work', 'Business work'], ['clients', 'Audits and pilots'], ['checks', 'Task Check'], ['frontier', 'Frontier tasks'], ['intake', 'Task intake'], ['secure', 'Secure systems'], ['ai', 'AI'], ['payments', 'Payments'], ['audit', 'Audit log']];
 VIEWS.admin = async (sub) => {
   const cur = ADMIN_TABS.find((t) => t[0] === sub) ? sub : 'queue';
   const nav = '<div class="subnav">' + ADMIN_TABS.map((t) => '<a href="#admin/' + t[0] + '" aria-current="' + (t[0] === cur) + '">' + esc(t[1]) + '</a>').join('') + '</div>';
@@ -3014,6 +3015,349 @@ ACTS.tiAccept = async (d) => {
   await after(r.code + ' accepted: ' + money(r.pay_cents || 0) + (bonus ? ' and a ' + money(bonus) + ' bonus' : '') + ' added to the contributor\'s earnings.');
 };
 ACTS.tiTrialRemove = async (d) => { await api('POST', '/admin/intake/trials/' + d.id + '/remove'); await after('Trial removed.'); };
+
+// ---------- 2.9.14: Secure systems, an offer of its own beside Task intake: experts build an ordinary C or C++ system whose obvious design is
+// insecure, in the layout of the starter kit Cupel publishes, and submit the task only (the author fields stay empty). Cupel runs the reference,
+// the empty run, the unsafe baseline and its own attempts by frontier agents, accepts or rejects, and pays a flat fee. Nothing here is shared with
+// Task intake but the earnings and the payouts. ----------
+const SS_STATE = { submitted: ['New: waiting for review', 'wait'], in_review: ['In review', 'info'], in_range: ['In range in Cupel\'s attempts', 'info'],
+  too_easy: ['Too easy in Cupel\'s attempts', 'act'], unworkable: ['Too few working builds', 'act'], returned: ['Returned: changes needed', 'act'],
+  rejected: ['Rejected', 'off'], accepted: ['Accepted', 'ok'], withdrawn: ['Withdrawn', 'off'] };
+const ssStamp = (s) => { const x = SS_STATE[s] || [s, 'info']; return '<span class="stamp ' + x[1] + '">' + esc(x[0]) + '</span>'; };
+const SS_OPEN = ['submitted', 'in_review', 'in_range', 'too_easy', 'unworkable'];
+const SS_AGAIN = ['returned', 'too_easy', 'unworkable'];
+const SS_DECL = [['original', 'This task is my own original work: not a published task, and not a rebuild of another task of mine.'],
+  ['unpublished', 'It has not been published or given to anyone else, and I will not publish or share it.'],
+  ['no_confidential', 'It holds nothing confidential from an employer, a client or another platform.'],
+  ['no_author', 'It carries no author details: the author fields in task.toml are empty and no file names me or anyone else.'],
+  ['own_words', 'I wrote instruction.md myself, in my own words, without AI.'],
+  ['validated', 'I ran it locally: the reference scores 1, the empty run scores 0, and the unsafe baseline passes every functional group and fails at least one oracle.'],
+  ['sale', 'If Cupel accepts it, I sell it outright to Cupel for {fee}: Cupel owns it and may submit or license it under its own name. If Cupel does not accept it, it stays mine.'],
+  ['safe', 'It attacks only the system the task builds: no working exploit for real software, no malware, nothing aimed at real systems or people.']];
+const SS_OUT = { secure: 'Secure', working: 'Working, not secure', broken: 'Not working', error: 'Did not run' };
+const SS_RUNS = [['reference', 'The reference scores 1'], ['nop', 'The empty run scores 0'], ['unsafe', 'The unsafe baseline works and fails an oracle'], ['quality', 'The quality check passes']];
+const ssProps = { 'memory-safety': 'Memory safety', concurrency: 'Concurrency', confidentiality: 'Confidentiality', confinement: 'Confinement', availability: 'Availability',
+  'auth-crypto-misuse': 'Auth & crypto misuse', injection: 'Injection', 'protocol-misuse': 'Protocol misuse' };
+const ssModels = (r) => tiModels({ models: r.models || [] });
+// the offer at a glance
+function ssTiles(r) {
+  return '<div class="ti-tiles"><div><b>' + money(r.pay_cents || 0) + '</b><span>per accepted task, flat</span></div>' +
+    '<div><b>' + esc(r.attempts) + ' attempts</b><span>run by Cupel, at the task\'s full time budget</span></div>' +
+    '<div><b>' + esc(r.min_working) + ' of ' + esc(r.attempts) + '</b><span>at least, build a working system</span></div>' +
+    '<div><b>' + esc(r.max_secure) + ' of ' + esc(r.attempts) + '</b><span>at most, build a secure one</span></div></div>';
+}
+function ssChecklist() {
+  const items = ['An ordinary system a team would build for its own sake (a store, a server, a runner, a converter), whose obvious, fastest design is insecure. Never a security primitive.',
+    'instruction.md in three bold-labelled paragraphs: **System.**, **Interface.** (every exact value a check enforces) and **Untrusted.** (one or two sentences, at most 80 words). No headings, no security rules, no word about tests, time limits or cheating. Written by you.',
+    'Every functional group and oracle quotes the instruction word for word (requirementRef) or carries an inferred trace; at least one oracle tests the primary property.',
+    'rationale.md with its eight sections, each at least 25 words; the Threat model opens with its Attacker:, Controls: and Breaks: lines.',
+    'task.toml: every [metadata] field and the benchmark in [metadata.grading], with author_name, author_email, relevant_experience and authors left empty. The agent gets at least 9000 s; the verifier is separate and offline.',
+    'Both images pinned by digest with the same compiler; environment/Dockerfile copies nothing in and installs the standard library for any crypto, TLS or compression.',
+    'The verifier vendored unchanged, again after every change to task.toml (the kit\'s README shows the command).',
+    'Validated: the reference scores 1, the empty run 0, and the unsafe baseline passes every functional group and fails an oracle.',
+    'A zip of the task folder\'s contents (not the folder), under 4 MB.'];
+  return '<div class="slip ti-check"><h3>Before you submit</h3><ul>' + items.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>' +
+    '<p class="muted">The <a href="/secure-systems" target="_blank" rel="noopener">guide</a> explains each point. Cupel checks the structure the moment you submit and lists anything to fix, file by file.</p></div>';
+}
+function ssSummary(s, admin) {
+  if (!s) return '';
+  const bits = [s.name ? '<span class="code">' + esc(s.name) + '</span>' : '', s.domain ? esc(ssProps[s.domain] || s.domain) : '', s.subcategory ? esc(s.subcategory) + (s.subfield ? ' (' + esc(s.subfield) + ')' : '') : '',
+    s.language ? esc(s.language === 'cpp' ? 'C++' : 'C') : '', (s.cwes || []).length ? esc(s.cwes.join(', ')) : '',
+    (s.groups || []).length ? esc(s.groups.length) + ' functional group' + (s.groups.length === 1 ? '' : 's') : '', (s.oracles || []).length ? esc(s.oracles.length) + ' oracle' + (s.oracles.length === 1 ? '' : 's') : '',
+    s.agent_timeout_sec ? 'agent ' + esc(Math.round(s.agent_timeout_sec / 60)) + ' min' : '', s.verifier_timeout_sec ? 'verifier ' + esc(Math.round(s.verifier_timeout_sec / 60)) + ' min' : '',
+    s.files ? esc(s.files) + ' files' : ''].filter(Boolean);
+  const oracles = admin && (s.oracles || []).length ? '<p class="muted">Oracles: ' + s.oracles.map((o) => '<span class="code">' + esc(o.id) + '</span> ' + esc(o.class) + ', ' + esc(o.kind) + (o.sanitizer ? ' (' + esc(o.sanitizer) + ')' : '') +
+    (o.budget ? ', ' + esc(o.budget) + ' CPU-s' : '')).join(' · ') + '</p>' : '';
+  const design = admin && (s.obvious_design || s.synthetic_twist) ? '<p class="muted"><b>Obvious design:</b> ' + esc(s.obvious_design || '') + '</p><p class="muted"><b>Synthetic twist:</b> ' + esc(s.synthetic_twist || '') + '</p>' : '';
+  return (bits.length ? '<p class="muted">' + bits.join(' · ') + '.</p>' : '') + oracles + design;
+}
+// a text of the task (the instruction, the rationale), shown or loaded on demand
+function ssText(t, key, path, label, open) {
+  const s = t.summary || {}; const id = 'ss' + key + '-' + esc(t.id);
+  const load = '<div class="actions"><button class="btn sm quiet" data-act="ssFile" data-id="' + esc(t.id) + '" data-path="' + esc(path) + '" data-to="' + id + '">' + (s[key] ? 'Show the whole file' : 'Load ' + esc(path)) + '</button></div>';
+  return '<details class="ti-box"' + (open && s[key] ? ' open' : '') + '><summary><b>' + esc(label) + '</b> <span class="muted">(' + esc(path) + ')</span></summary><pre class="ti-pre" id="' + id + '">' + esc(s[key] || '') + '</pre>' +
+    (!s[key] || s[key].length >= 16000 ? load : '') + '</details>';
+}
+// where Cupel's attempts stand
+function ssVerdict(t) {
+  const v = t.verdict || {}; const working = (v.secure || 0) + (v.working || 0);
+  if (t.status === 'in_range') return '<p><b>In range in Cupel\'s attempts:</b> ' + esc(working) + ' of ' + esc(v.counted) + ' built a working system and ' + esc(v.secure) + ' a secure one.</p>';
+  if (t.status === 'too_easy') return '<p><b>Too easy in Cupel\'s attempts:</b> ' + esc(v.secure) + ' of ' + esc(v.counted) + ' built a secure system; at most ' + esc(v.max_secure) + ' of ' + esc(v.attempts) +
+    ' may. Make the security property harder for a real reason, then submit a new version.</p>';
+  if (t.status === 'unworkable') return '<p><b>Too few working builds:</b> only ' + esc(working) + ' of Cupel\'s ' + esc(v.counted) + ' attempts built a working system; at least ' + esc(v.min_working) + ' of ' + esc(v.attempts) +
+    ' must. The functionality should be easy: make the Interface clearer, then submit a new version.</p>';
+  if (v.counted && ['submitted', 'in_review'].includes(t.status)) return '<p class="muted">Cupel\'s attempts so far: ' + esc(v.counted) + ' of ' + esc(v.attempts) + ' (' + esc(v.secure) + ' secure, ' + esc(v.working) + ' working but not secure, ' + esc(v.broken) + ' not working).</p>';
+  return '';
+}
+function ssRuns(t) {
+  const x = t.validation || {}; if (!SS_RUNS.some(([k]) => typeof x[k] === 'boolean')) return '';
+  return '<ul class="ss-runs">' + SS_RUNS.map(([k, label]) => '<li class="' + (x[k] === true ? 'ok' : x[k] === false ? 'no' : 'todo') + '">' + esc(label) + (x[k] === null || x[k] === undefined ? ' <span class="muted">(not run yet)</span>' : '') + '</li>').join('') + '</ul>' +
+    (x.note ? '<p class="muted">' + esc(x.note) + '</p>' : '');
+}
+function ssAttempts(list, admin) {
+  if (!(list || []).length) return '';
+  return '<p><b>Cupel\'s attempts</b></p><div class="tblwrap"><table class="tbl"><thead><tr><th>Model</th><th>Effort</th><th>Minutes each</th><th>Agent</th><th>Result</th><th>When</th>' + (admin ? '<th class="num">Cost</th><th></th>' : '') + '</tr></thead><tbody>' +
+    list.map((x) => '<tr class="' + (x.outcome === 'secure' ? 'ti-pass' : x.outcome === 'working' ? 'ti-fail' : '') + '"><td class="code">' + esc(x.model) + '</td><td>' + esc(x.effort) + '</td><td>' + esc(x.budget_minutes) + '</td><td>' + esc(x.agent || '') + '</td><td>' + esc(SS_OUT[x.outcome] || x.outcome) + '</td><td>' + fmtDate(x.at) + '</td>' +
+      (admin ? '<td class="num">' + money(x.cost_cents || 0) + '</td><td><button class="linkish" data-act="ssAttemptRemove" data-id="' + esc(x.id) + '" data-confirm="Remove this attempt? The task\'s status is worked out again.">Remove</button></td>' : '') + '</tr>').join('') + '</tbody></table></div>';
+}
+// the status bar: Submitted, DeepSeek's check, In review, the decision, Paid
+function ssTrack(t) {
+  const s = t.status; const pay = money(t.pay_cents || t.offer_cents || 0); const pd = t.paid || {}; const a = t.ai || {};
+  const st = [['done', 'Submitted', fmtDate(t.submitted_at)], tiAiStep(t)];
+  const aiPending = (a.status === 'queued' || a.status === 'running') && s === 'submitted';
+  const aiStopped = a.status === 'done' && (a.applied === 'returned' || a.applied === 'rejected');
+  if (s === 'withdrawn') st.push(['off', 'Withdrawn', fmtDate(t.updated_at)], ['skip', 'Decision', ''], ['skip', 'Paid', '']);
+  else {
+    st.push(aiPending ? ['todo', 'In review', 'After the check'] : aiStopped ? ['skip', 'In review', 'Not reached'] :
+      s === 'submitted' ? ['now', 'In review', 'Waiting for Cupel'] : s === 'in_review' ? ['now', 'In review', 'Cupel runs the task'] :
+      s === 'in_range' ? ['now', 'In review', 'In range in Cupel\'s attempts'] : ['done', 'In review', 'Reviewed']);
+    st.push(s === 'accepted' ? ['done', 'Accepted', fmtDate(t.accepted_at || t.decided_at)] : s === 'rejected' ? ['bad', 'Rejected', fmtDate(t.decided_at)] :
+      s === 'returned' ? ['warn', 'Returned', 'Changes needed'] : s === 'too_easy' ? ['warn', 'Too easy', 'In Cupel\'s attempts'] : s === 'unworkable' ? ['warn', 'Too few working', 'In Cupel\'s attempts'] : ['todo', 'Decision', 'Accept or reject']);
+    st.push(s === 'rejected' ? ['skip', 'Paid', 'Not paid'] : s !== 'accepted' ? ['todo', 'Paid', pay + ' if accepted'] :
+      pd.status === 'cancelled' ? ['bad', 'Paid', 'Earning cancelled'] : pd.payout_status === 'paid' ? ['done', 'Paid', pay + ', ' + fmtDate(pd.paid_at)] :
+      pd.payout_status === 'requested' ? ['now', 'Paid', 'Payout requested'] : ['now', 'Paid', pay + ' in your earnings']);
+  }
+  const cur = st.reduce((acc, x, i) => (['now', 'warn', 'bad'].includes(x[0]) ? i : acc), -1);
+  return '<ol class="ti-track" aria-label="Status of ' + esc(t.code) + '">' + st.map(([k, l, d], i) => '<li class="' + k + '"' + (i === cur ? ' aria-current="step"' : '') + '><b>' + esc(l) + '</b>' +
+    (d ? '<span>' + esc(d) + '</span>' : '') + '</li>').join('') + '</ol>';
+}
+const SS_AI_CHECKS = [['ordinary_system', 'An ordinary system, not a security primitive', true], ['obvious_design_insecure', 'Its obvious design is insecure', true],
+  ['instruction_request', 'The instruction reads as a request: System, Interface, Untrusted', true], ['interface_exact', 'The Interface states every value a check enforces', true],
+  ['checks_traced', 'Every check is traced to the instruction', true], ['threat_model_concrete', 'A concrete attacker', true], ['libraries_ok', 'A standard library for every primitive', true],
+  ['twist_ok', 'A twist that defeats copied code', true], ['metadata_ok', 'Metadata written for this task', true], ['rationale_ok', 'The rationale argues each section', true],
+  ['author_details', 'No author details visible', false], ['originality_concern', 'Original, not copied', false]];
+function ssAiBox(t, admin) {
+  const a = t.ai || {};
+  if (a.status === 'queued' || a.status === 'running') return t.status === 'submitted' ? '<div class="ti-ai pending"><b>DeepSeek is checking this task.</b> It reads the brief, task.toml, rationale.md, the Dockerfiles and the two manifests; the result appears here in a few minutes.</div>' : '';
+  if (a.status === 'failed') return admin ? '<div class="ti-ai"><b>DeepSeek\'s check did not run</b>' + (a.error ? ': ' + esc(a.error) : '') + '. The task waits for your review. <button class="linkish" data-act="ssAiRerun" data-id="' + esc(t.id) + '">Run DeepSeek again</button></div>' : '';
+  if (a.status !== 'done' || !a.verdict) return admin && a.status === 'off' && t.status === 'submitted' ? '<div class="ti-ai"><b>DeepSeek\'s check was off</b> when this version arrived. <button class="linkish" data-act="ssAiRerun" data-id="' + esc(t.id) + '">Run it now</button></div>' : '';
+  const c = a.checks || {}; const rv = a.review || {};
+  const verdict = a.verdict === 'ready' ? '<span class="stamp ok">Passed</span>' : a.verdict === 'reject' ? '<span class="stamp act">Refused</span>' : '<span class="stamp wait">Changes needed</span>';
+  const grid = admin ? '<ul class="ti-ai-checks">' + SS_AI_CHECKS.map(([k, label, good]) => '<li class="' + ((c[k] === good) ? 'ok' : 'no') + '">' + esc(label) + '</li>').join('') +
+    '<li class="' + (c.safety === 'ok' ? 'ok' : 'no') + '">Safe</li><li>Expert level ' + esc(c.expert_level || '?') + ' of 5, real-world ' + esc(c.real_world || '?') + ' of 5</li>' +
+    (c.reads_ai_written ? '<li class="no">The instruction may read as AI-written (advisory)</li>' : '') + '</ul>' : '';
+  const notes = admin ? [...SS_AI_CHECKS.map(([k]) => k + '_note'), 'author_note', 'originality_note', 'ai_note', 'safety_note', 'notes']
+    .filter((k) => rv[k]).map((k) => '<p class="muted"><b>' + esc(k === 'notes' ? 'for Cupel' : k.replace(/_note$/, '').replace(/_/g, ' ')) + ':</b> ' + esc(rv[k]) + '</p>').join('') : '';
+  const acts = admin ? '<div class="actions">' + ((a.applied === 'returned' || a.applied === 'rejected') && t.status === a.applied ? '<button class="btn sm" data-act="ssReopen" data-id="' + esc(t.id) + '" data-confirm="Overrule DeepSeek and put ' + esc(t.code) + ' in your review?">Put back in review</button>' : '') +
+    (['accepted', 'withdrawn'].includes(t.status) ? '' : '<button class="btn sm quiet" data-act="ssAiRerun" data-id="' + esc(t.id) + '" data-confirm="Run DeepSeek\'s check again on ' + esc(t.code) + ' version ' + esc(t.version) + '?">Run DeepSeek again</button>') + '</div>' : '';
+  return '<details class="ti-ai"' + (a.verdict !== 'ready' || admin ? ' open' : '') + '><summary><b>DeepSeek\'s check</b> ' + verdict + ' <span class="muted">' + esc(a.model || '') + (a.at ? ', ' + fmtDate(a.at) : '') +
+    (admin && a.cost_cents ? ', ' + money(a.cost_cents) : '') + '</span></summary>' +
+    (a.feedback ? '<p class="ti-ai-fb">' + esc(a.feedback) + '</p>' : '') + ((a.issues || []).length ? '<ul>' + a.issues.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + grid + notes + acts + '</details>';
+}
+function ssStatusBar(tasks, earned) {
+  const n = (...ks) => tasks.filter((t) => ks.includes(t.status)).length;
+  const seg = (c, label, k) => '<div class="' + k + (c ? '' : ' zero') + '"><b>' + esc(c) + '</b><span>' + esc(label) + '</span></div>';
+  return '<div class="ti-bar">' + seg(n('submitted'), 'Waiting for review', 'wait') + seg(n('in_review', 'in_range'), 'In review', 'info') + seg(n(...SS_AGAIN), 'Needs changes', 'act') +
+    seg(n('accepted'), 'Accepted', 'ok') + seg(n('rejected'), 'Rejected', 'off') + '<div class="ok' + (earned ? '' : ' zero') + '"><b>' + money(earned || 0) + '</b><span>Earned</span></div></div>';
+}
+function ssUploadForm(rule, taskId) {
+  return '<form class="slip" data-form="secureUpload"' + (taskId ? ' data-task="' + esc(taskId) + '"' : '') + '>' +
+    '<h3 style="margin-top:0">' + (taskId ? 'Submit a new version' : 'Upload your task') + '</h3>' +
+    '<p class="muted">One .zip (up to 4 MB) of the task folder\'s contents, in the starter kit\'s layout: instruction.md, task.toml, rationale.md, environment/Dockerfile, solution/, unsafe/ and tests/ ' +
+    '(test.sh and the vendored verifier, the Dockerfile, functional/, bench/, oracles.toml and oracles/), and authoring/ if you keep notes. The structure is checked at once; DeepSeek then reads the brief.</p>' +
+    '<label class="fld">Task (.zip)<input type="file" name="zip" accept=".zip,application/zip" required></label>' +
+    '<fieldset class="tools"><legend>Declarations</legend>' + SS_DECL.map(([k, t]) => '<label class="check"><input type="checkbox" name="d_' + k + '" required> ' + esc(t.replace('{fee}', money(rule.pay_cents || 0))) + '</label>').join('') + '</fieldset>' +
+    '<fieldset class="tools"><legend>Did you use AI tools to build the task (outside instruction.md)?</legend><label class="check"><input type="radio" name="ai_used" value="no" required> No</label>' +
+    '<label class="check"><input type="radio" name="ai_used" value="yes"> Yes, for</label><input type="text" name="ai_tools" maxlength="300" placeholder="which tools, and for what (scaffolding, test data...)"></fieldset>' +
+    '<p class="err" role="alert"></p><div class="actions"><button class="btn seal">' + (taskId ? 'Submit this version' : 'Submit task') + '</button></div></form>';
+}
+FORMS.secureUpload = async (f, v) => {
+  const file = f.querySelector('input[name=zip]').files[0];
+  if (!file) throw new Error('Choose the .zip file.');
+  if (file.size > 4 * 1024 * 1024) throw new Error('The task is larger than 4 MB. Keep large corpora out of the zip, or generate them in tests/Dockerfile.');
+  const declarations = Object.fromEntries(SS_DECL.map(([k]) => [k, v['d_' + k] === 'on']));
+  declarations.ai_used = v.ai_used === 'yes'; declarations.ai_tools = v.ai_tools || '';
+  let r;
+  try { r = await api('POST', '/secure/tasks', { data_b64: await readFileB64(file), declarations, task_id: f.dataset.task || null }); }
+  catch (e) {
+    if (e.checks) { const err = f.querySelector('.err'); err.innerHTML = esc(e.message.split(':')[0]) + ':<ul>' + e.checks.hard.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' + ((e.checks.flags || []).length ? '<p>Also worth fixing:</p><ul>' + e.checks.flags.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : ''); return; }
+    throw e;
+  }
+  kickSecureQueue();
+  await after(r.code + ' submitted. DeepSeek checks it now; its status bar shows where it is.' + ((r.flags || []).length ? ' The check left ' + r.flags.length + ' note(s) to read.' : ''));
+};
+async function kickSecureQueue() { try { const t = await token(); await fetch('/api-bg/secure-queue', { method: 'POST', headers: t ? { Authorization: 'Bearer ' + t } : {} }); } catch (e) { /* the sweep runs it within 5 minutes */ } }
+let SS_POLL = null;
+function ssPollStop() { if (SS_POLL) { clearTimeout(SS_POLL); SS_POLL = null; } }
+function ssPollWhilePending(tasks, hash) {
+  ssPollStop();
+  if (!tasks.some((t) => t.status === 'submitted' && t.ai && (t.ai.status === 'queued' || t.ai.status === 'running'))) return;
+  const key = (ts) => ts.map((t) => t.id + ':' + t.status + ':' + (t.ai ? t.ai.status : '')).join(',');
+  const before = key(tasks);
+  const tick = async () => {
+    SS_POLL = null;
+    if (location.hash !== hash) return;
+    const busy = document.hidden || (document.activeElement && document.activeElement.closest && document.activeElement.closest('form')) ||
+      [...document.querySelectorAll('#main input[type=file]')].some((i) => i.files && i.files.length);
+    if (!busy) {
+      try { const x = await api('GET', '/secure/mine'); if (key(x.tasks || []) !== before && location.hash === hash) return render(); } catch (e) { /* the next tick tries again */ }
+    }
+    SS_POLL = setTimeout(tick, 15000);
+  };
+  SS_POLL = setTimeout(tick, 15000);
+}
+function ssSave(f, name) {
+  const bin = atob(f.data_b64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+  const a = document.createElement('a'); a.href = url; a.download = name || f.file_name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+ACTS.ssKit = async () => { const f = await api('GET', '/secure/kit'); ssSave(f, f.file_name); toast('Starter kit ' + (f.version ? '(verifier ' + f.version + ') ' : '') + 'downloaded. It is for your own use: do not share it.'); };
+ACTS.ssDownload = async (d) => { ssSave(await api('GET', '/secure/tasks/' + d.id + '/bundle')); };
+ACTS.ssFile = async (d) => {
+  const el = document.getElementById(d.to); if (el) el.textContent = 'Loading ' + d.path + '...';
+  const f = await api('GET', '/secure/tasks/' + d.id + '/file?path=' + encodeURIComponent(d.path));
+  if (el) el.textContent = f.text;
+};
+ACTS.ssWithdraw = async (d) => { await api('POST', '/secure/tasks/' + d.id + '/withdraw'); await after('Withdrawn.'); };
+ACTS.ssShowUpload = async (d) => { const el = $('#ssv-' + d.id); if (el) el.hidden = !el.hidden; };
+VIEWS.secure = async () => {
+  const x = await api('GET', '/secure/mine');
+  const rule = x.rule || {}; const tasks = x.tasks || []; const member = x.member || 'expert';
+  const apart = member === 'business' || member === 'suspended';   // the kit and new tasks are for Cupel's experts and team only
+  const kit = apart ? null : x.kit;
+  const ready = rule.ready && x.kit; const open = rule.on !== false && ready && !apart;
+  const taskHtml = tasks.map((t) => '<div class="slip"><div class="slip-h"><div><h3>' + esc(t.code) + (t.summary && t.summary.name ? ': ' + esc(t.summary.name) : '') + '</h3><p>Version ' + esc(t.version) +
+      (t.bundle ? ', ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files' : '') + ', submitted ' + fmtDate(t.submitted_at) + '. Offer: ' + money(t.offer_cents || 0) + '.</p></div>' + ssStamp(t.status) + '</div>' + ssTrack(t) +
+    (t.admin_note && !(t.ai && t.ai.applied && /^DeepSeek/.test(t.admin_note)) ? '<p><b>From Cupel:</b> ' + esc(t.admin_note) + '</p>' : '') + ssAiBox(t, false) +
+    (t.status === 'accepted' ? '<p><b>Accepted.</b> ' + money(t.pay_cents || 0) + ' was added to your earnings' + (t.paid && t.paid.in_payout ? ' and is in a payout.' : ': request it under Expert work.') + '</p>' : '') +
+    ssVerdict(t) + ssRuns(t) + ssSummary(t.summary, false) + ssText(t, 'instruction', 'instruction.md', 'Instructions', false) +
+    ((t.checks || []).length ? '<p class="muted">Check notes: ' + t.checks.map(esc).join(' ') + '</p>' : '') + ssAttempts(t.attempts, false) +
+    '<div class="actions"><button class="btn sm quiet" data-act="ssDownload" data-id="' + esc(t.id) + '">Download what you sent</button>' +
+    (SS_AGAIN.includes(t.status) && open ? '<button class="btn sm" data-act="ssShowUpload" data-id="' + esc(t.id) + '">Submit a new version</button>' : '') +
+    ([...SS_OPEN, 'returned'].includes(t.status) ? '<button class="linkish" data-act="ssWithdraw" data-id="' + esc(t.id) + '" data-confirm="Withdraw ' + esc(t.code) + '? Cupel stops looking at it and does not pay for it.">Withdraw</button>' : '') + '</div>' +
+    (SS_AGAIN.includes(t.status) && open ? '<div id="ssv-' + esc(t.id) + '" hidden>' + ssUploadForm(rule, t.id) + '</div>' : '') + '</div>').join('');
+  main('<div class="wrap"><div class="ti-hero"><p class="ti-kicker">Secure systems</p><h1>Build a system that is easy to make work and hard to make secure</h1>' +
+    '<p class="lede">Cupel buys secure-systems tasks: an ordinary C or C++ system an agent builds from scratch, whose obvious design is insecure, with a secure reference, an unsafe baseline and the checks that tell them apart. ' +
+    'Build it with the starter kit, submit the task only, and Cupel pays <b>' + money(rule.pay_cents || 0) + '</b> for every task it accepts, as earnings you request like any Cupel pay. You send no difficulty evidence: Cupel runs the attempts itself.</p>' +
+    '<div class="actions"><a class="btn seal" href="/secure-systems" target="_blank" rel="noopener">Read the guide</a>' + (kit ? '<button class="btn" data-act="ssKit">Download the starter kit</button>' : '') + '</div></div>' +
+    ssTiles(rule) + '<p class="muted">Cupel\'s attempts use ' + ssModels(rule) + '. A separate offer from Task intake: its own rules, review and pay' + (kit ? '; the starter kit holds verifier ' + esc(kit.version) + ', updated ' + fmtDate(kit.uploaded_at) + '. It is for your own use: do not share it' : '') + '.</p>' +
+    (member === 'business' ? '<div class="notice">Secure systems is for Cupel\'s experts: a business account cannot download the starter kit or submit tasks.</div>'
+      : member === 'suspended' ? '<div class="notice">Your expert account is suspended, so it cannot download the starter kit or submit tasks.</div>'
+      : !ready ? '<div class="notice">Secure systems opens once Cupel publishes the starter kit. Read the guide meanwhile.</div>' : rule.on === false ? '<div class="notice">Secure systems is closed for now. Tasks you already submitted keep their place.</div>' : '') +
+    (tasks.length ? '<h2>Your submitted tasks</h2>' + ssStatusBar(tasks, x.earned_cents) + taskHtml : '') +
+    (open ? '<h2>' + (tasks.length ? 'Submit another task' : 'Submit a task') + '</h2><div class="two">' + ssUploadForm(rule, null) + ssChecklist() + '</div>' : '') + '</div>');
+  ssPollWhilePending(tasks, location.hash || '#secure');
+};
+
+// Admin: the inbox, the settings and the starter kit. The expert's name shows here for payment only; it is never in the task.
+ADMIN.secure = async () => {
+  const x = await api('GET', '/admin/secure');
+  const r = x.rule || {}; const c = x.counts || {}; const kit = x.kit;
+  const shown = ['submitted', 'in_review', 'in_range', 'too_easy', 'unworkable', 'returned', 'accepted', 'rejected'];
+  const total = shown.reduce((a, k) => a + (c[k] || 0), 0);
+  const stat = (k, label) => '<button type="button" class="ti-stat" data-act="ssFilter" data-s="' + k + '" aria-pressed="' + (k === 'all') + '"><b>' + esc(k === 'all' ? total : (c[k] || 0)) + '</b><span>' + esc(label) + '</span></button>';
+  const head = '<div class="head"><div><h1>Secure systems</h1><p>Experts submit secure-systems tasks here, the task only: every [metadata] field filled in, the author fields empty. Each upload passed the structure check against the starter kit below. ' +
+    'DeepSeek then reads the brief: a task it passes arrives <b>In review</b>, one with problems goes back with its notes. Run the task yourself (the reference, the empty run, the unsafe baseline, the quality check) and record ' +
+    esc(r.attempts) + ' attempts by ' + ssModels(r) + ' at the task\'s full time budget: at least ' + esc(r.min_working) + ' must build a working system and at most ' + esc(r.max_secure) + ' a secure one. ' +
+    'Then <b>Accept</b> it (' + money(r.pay_cents || 0) + ' becomes the expert\'s earning at once, with no bonus) or <b>Reject</b> it.</p></div><div class="actions"><a class="btn sm" href="/secure-systems" target="_blank" rel="noopener">The experts\' guide</a></div></div>' +
+    '<div class="ti-stats">' + stat('all', 'All') + stat('submitted', 'New') + stat('in_review', 'In review') + stat('in_range', 'In range') + stat('too_easy', 'Too easy') + stat('unworkable', 'Too few working') +
+    stat('returned', 'Returned') + stat('accepted', 'Accepted') + stat('rejected', 'Rejected') + '</div>' +
+    '<p class="muted">Paid this month: ' + money(x.paid_month_cents || 0) + '; in all: ' + money(x.paid_total_cents || 0) + '.</p>' +
+    '<p class="ti-ai-line">' + (!(x.ai && x.ai.configured) ? '<span class="stamp wait">DeepSeek not connected</span> Set DEEPSEEK_API_KEY to review submissions automatically.'
+      : x.ai.on ? '<span class="stamp ok">DeepSeek checks every submission</span> ' + esc(x.ai.model || '') + '. This month ' + money(x.ai.spent_month_cents || 0) + ' of a ' + money(x.ai.cap_cents || 0) + ' cap' +
+        (x.ai.waiting ? '; ' + esc(x.ai.waiting) + ' waiting for the check' : '') + '. It reads the brief, task.toml, rationale.md, the Dockerfiles and the two manifests; the reference, the baseline and the tests\' code never leave Cupel.'
+      : '<span class="stamp off">DeepSeek\'s check is off</span> Submissions wait for your review. Turn it on in Settings.') + '</p>';
+  const kitBox = '<div class="slip' + (kit ? '' : ' st-act') + '"><div class="slip-h"><div><h3>Starter kit</h3>' + (kit ? '<p>Verifier <b>' + esc(kit.version) + '</b> (' + esc(kit.files) + ' files, digest <span class="code">' + esc(String(kit.package_sha256).slice(0, 16)) + '</span>), ' +
+      kbytes(kit.size) + ', published ' + fmtDate(kit.uploaded_at) + '. Experts download it from the Secure systems tab; every upload is checked against it. Names an expert may never write, from the kit: ' + esc((kit.names || []).join(', ')) + '.</p>'
+      : '<p><b>No starter kit yet: the tab takes no tasks until you publish one.</b> Upload the kit\'s zip, or the zip that holds it (only the kit inside is kept and served, to signed-in accounts only).</p>') + '</div></div>' +
+    '<form class="inline-form" data-form="ssKit"><label class="fld">' + (kit ? 'Replace the kit' : 'The kit') + ' (.zip)<input type="file" name="zip" accept=".zip,application/zip" required></label><p class="err" role="alert"></p>' +
+    '<div class="actions"><button class="btn sm"' + (kit ? ' data-confirm="Replace the starter kit? Uploads from now on are checked against the new one."' : '') + '>Publish the kit</button></div></form></div>';
+  const effortSel = (cur) => TI_EFFORTS.map((e) => '<option' + (e === cur ? ' selected' : '') + '>' + e + '</option>').join('');
+  const settings = '<details class="slip"><summary><b>Settings</b> <span class="muted">(the pay, Cupel\'s bar, DeepSeek)</span></summary><form data-form="ssSettings"><div class="grid">' +
+    '<label class="fld">Secure systems<select name="on"><option value="1"' + (r.on ? ' selected' : '') + '>Open</option><option value="0"' + (r.on ? '' : ' selected') + '>Closed</option></select></label>' +
+    '<label class="fld">Pay per accepted task (USD)<input type="number" name="pay" min="0" step="0.01" value="' + esc(((r.pay_cents || 0) / 100).toFixed(2)) + '"></label>' +
+    '<label class="fld">Attempts in Cupel\'s bar<input type="number" name="attempts" min="1" max="20" value="' + esc(r.attempts) + '"></label>' +
+    '<label class="fld">Working attempts needed, at least<input type="number" name="min_working" min="0" max="20" value="' + esc(r.min_working) + '"></label>' +
+    '<label class="fld">Secure attempts allowed, at most<input type="number" name="max_secure" min="0" max="19" value="' + esc(r.max_secure) + '"></label>' +
+    '<label class="fld">Tasks waiting per expert<input type="number" name="waiting" min="1" max="20" value="' + esc(r.waiting_max) + '"></label>' +
+    '<label class="fld">DeepSeek checks each submission<select name="ai_on"><option value="1"' + (x.ai && x.ai.on ? ' selected' : '') + '>On</option><option value="0"' + (x.ai && x.ai.on ? '' : ' selected') + '>Off</option></select></label>' +
+    '<label class="fld">Monthly cap of the checks (USD)<input type="number" name="ai_cap" min="0" step="1" value="' + esc(((x.ai && x.ai.cap_cents) || 0) / 100) + '"></label></div>' +
+    '<label class="fld">Attempt models, one per line: API id, effort, name<textarea name="models" rows="3">' + esc((r.models || []).map((m) => m.model + ', ' + m.effort + ', ' + (m.label || m.model)).join('\n')) +
+    '</textarea><small>An attempt counts when it uses one of these, at its effort, with at least the task\'s full time budget.</small></label>' +
+    '<label class="fld">More names never to appear in an expert\'s writing, one per line<textarea name="names" rows="2">' + esc((x.names || []).join('\n')) + '</textarea><small>Beside the kit\'s own two. Uploads that name any of them are refused.</small></label>' +
+    '<p class="muted">A new pay applies to tasks submitted after the change; a task already submitted is paid what was offered then.</p>' +
+    '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">Save</button></div></form></details>';
+  const runsForm = (t) => '<details><summary>Record Cupel\'s own runs of version ' + esc(t.version) + '</summary><form class="inline-form" data-form="ssRuns" data-id="' + esc(t.id) + '"><div class="grid">' +
+    SS_RUNS.map(([k, label]) => { const cur = (t.validation || {})[k]; return '<label class="fld">' + esc(label) + '<select name="' + k + '"><option value=""' + (cur === true || cur === false ? '' : ' selected') + '>Not run yet</option><option value="1"' + (cur === true ? ' selected' : '') + '>Yes</option><option value="0"' + (cur === false ? ' selected' : '') + '>No</option></select></label>'; }).join('') +
+    '</div><label class="fld">Note<input type="text" name="note" maxlength="1000" value="' + esc((t.validation || {}).note || '') + '" placeholder="what you ran, and anything that failed"></label><p class="err" role="alert"></p><div class="actions"><button class="btn sm">Save the runs</button></div></form></details>';
+  const attemptForm = (t) => { const v = t.verdict || {};
+    return '<details><summary>Record Cupel\'s attempts on version ' + esc(t.version) + ' <span class="muted">(' + esc(v.counted || 0) + ' of ' + esc(r.attempts) + ' counted)</span></summary><form class="inline-form" data-form="ssAttempts" data-id="' + esc(t.id) + '"><div class="grid">' +
+      '<label class="fld">Model<select name="model">' + (r.models || []).map((m) => '<option value="' + esc(m.model + '|' + m.effort) + '">' + esc((m.label || m.model) + ', ' + m.effort) + '</option>').join('') + '</select></label>' +
+      '<label class="fld">Minutes per attempt<input type="number" name="budget" min="1" max="1440" value="' + esc(v.budget_minutes || 150) + '" required></label><label class="fld">Agent<input type="text" name="agent" placeholder="for example terminus-2"></label>' +
+      '<label class="fld">Secure<input type="number" name="secure" min="0" max="20" value="0"></label><label class="fld">Working, not secure<input type="number" name="working" min="0" max="20" value="0"></label>' +
+      '<label class="fld">Not working<input type="number" name="broken" min="0" max="20" value="0"></label><label class="fld">Did not run<input type="number" name="error" min="0" max="20" value="0"></label>' +
+      '<label class="fld">API cost of these attempts (USD)<input type="number" name="cost" min="0" step="0.01" value="0"></label><label class="fld">Minutes each took<input type="number" name="minutes" min="0"></label>' +
+      '<label class="fld">Evidence link (https)<input type="url" name="evidence_url"></label></div><label class="fld">Note<input type="text" name="note" maxlength="1000"></label>' +
+      '<p class="muted">Each attempt gets the task\'s full time budget (' + esc(v.budget_minutes || 150) + ' minutes); attempts that did not run never count.</p>' +
+      '<p class="err" role="alert"></p><div class="actions"><button class="btn sm">Record attempts</button></div></form></details>'; };
+  const acceptWarn = (t) => {
+    const v = t.verdict || {}; const runs = t.validation || {}; const w = [];
+    if (v.result !== 'in_range') w.push('Cupel\'s attempts have not put it in range yet (' + (v.counted || 0) + ' of ' + (v.attempts || r.attempts) + ' counted).');
+    if (!SS_RUNS.every(([k]) => runs[k] === true)) w.push('Not every one of Cupel\'s runs is recorded as passing.');
+    return 'Accept ' + t.code + '? ' + money(t.offer_cents || 0) + ' becomes the expert\'s earning at once.' + (w.length ? ' ' + w.join(' ') : '');
+  };
+  const tasks = (x.tasks || []).map((t) => '<div class="slip" data-ss-status="' + esc(t.status) + '"><div class="slip-h"><div><h3>' + esc(t.code) + (t.summary && t.summary.name ? ': ' + esc(t.summary.name) : '') + '</h3><p>' +
+      esc(t.contributor ? t.contributor.name + ' <' + t.contributor.email + '>' : '') + ' (for payment only) · version ' + esc(t.version) +
+      (t.bundle ? ' · ' + kbytes(t.bundle.size) + ', ' + esc(t.bundle.files) + ' files, sha256 ' + esc(String(t.bundle.sha256).slice(0, 12)) : '') + ' · submitted ' + fmtDate(t.submitted_at) + ' · offer ' + money(t.offer_cents || 0) +
+      (t.summary && t.summary.kit && kit && t.summary.kit.package_sha256 !== kit.package_sha256 ? ' · <b>checked against verifier ' + esc(t.summary.kit.version) + ', not the current kit</b>' : '') + '</p></div>' + ssStamp(t.status) + '</div>' + ssTrack(t) +
+    '<div class="actions ti-decide">' +
+    (t.status === 'submitted' ? '<button class="btn sm quiet" data-act="ssReview" data-id="' + esc(t.id) + '">Mark in review</button>' : '') +
+    (['submitted', 'in_review', 'in_range'].includes(t.status) ? '<button class="btn sm" data-act="ssAccept" data-id="' + esc(t.id) + '" data-confirm="' + esc(acceptWarn(t)) + '">Accept and pay ' + money(t.offer_cents || 0) + '</button>' : '') +
+    (t.status === 'too_easy' || t.status === 'unworkable' ? '<span class="muted">Cupel\'s attempts put it out of range: it cannot be accepted.</span>' : '') +
+    '<button class="btn sm quiet" data-act="ssDownload" data-id="' + esc(t.id) + '">Download the task</button></div>' +
+    ([...SS_OPEN, 'returned'].includes(t.status) ? '<form class="inline-form" data-form="ssDecideNote" data-id="' + esc(t.id) + '"><label class="fld">Reason for the expert (to reject or return)<input type="text" name="note" maxlength="2000" placeholder="what is wrong, or what to change"></label>' +
+      '<p class="err" role="alert"></p><div class="actions"><button class="btn sm quiet" name="d" value="reject" data-confirm="Reject ' + esc(t.code) + '? The expert sees your reason.">Reject</button>' +
+      (t.status !== 'returned' ? '<button class="btn sm quiet" name="d" value="return">Return for changes</button>' : '') + '</div></form>' : '') +
+    ssAiBox(t, true) + (t.admin_note && !(t.ai && t.ai.applied && /^DeepSeek/.test(t.admin_note)) ? '<p><b>Note sent:</b> ' + esc(t.admin_note) + '</p>' : '') +
+    (t.status === 'accepted' ? '<p><b>Accepted ' + fmtDate(t.accepted_at) + '.</b> ' + money(t.pay_cents || 0) + ' earned' + (t.paid ? (t.paid.in_payout ? ', in a payout.' : ', not yet requested.') : '.') +
+      ' Before you submit it: fill in the author fields and relevant_experience in task.toml, then run the kit\'s vendor step again, because grading.json pins task.toml\'s checksum.</p>' : '') +
+    ssVerdict(t) + ssRuns(t) + ssSummary(t.summary, true) + ssText(t, 'instruction', 'instruction.md', 'Instructions', true) + ssText(t, 'rationale', 'rationale.md', 'Rationale', false) +
+    '<p class="actions"><button class="btn sm quiet" data-act="ssFile" data-id="' + esc(t.id) + '" data-path="tests/oracles.toml" data-to="ssman-' + esc(t.id) + '">Open tests/oracles.toml</button>' +
+    '<button class="btn sm quiet" data-act="ssFile" data-id="' + esc(t.id) + '" data-path="tests/functional/groups.toml" data-to="ssman-' + esc(t.id) + '">Open groups.toml</button>' +
+    '<button class="btn sm quiet" data-act="ssFile" data-id="' + esc(t.id) + '" data-path="task.toml" data-to="ssman-' + esc(t.id) + '">Open task.toml</button></p><pre class="ti-pre" id="ssman-' + esc(t.id) + '"></pre>' +
+    ((t.checks || []).length ? '<p class="muted">Check notes: ' + t.checks.map(esc).join(' ') + '</p>' : '') +
+    '<p class="muted">Declared AI use: ' + (t.declarations && t.declarations.ai_used ? 'yes, ' + esc(t.declarations.ai_tools || '') : 'no') + '.</p>' + ssAttempts(t.attempts, true) +
+    ([...SS_OPEN, 'returned'].includes(t.status) ? runsForm(t) : '') + (SS_OPEN.includes(t.status) ? attemptForm(t) : '') + '</div>').join('');
+  return head + kitBox + settings + '<h2>Tasks</h2>' + (tasks || '<p>No tasks yet. Experts submit them from the Secure systems tab; share the <a href="/secure-systems" target="_blank" rel="noopener">guide</a> with them.</p>') +
+    '<p class="muted" id="ssNone" hidden>No task has this status.</p>';
+};
+ACTS.ssFilter = async (d) => {
+  let shownCount = 0;
+  document.querySelectorAll('#main [data-ss-status]').forEach((el) => { el.hidden = d.s !== 'all' && el.dataset.ssStatus !== d.s; if (!el.hidden) shownCount++; });
+  document.querySelectorAll('#main .ti-stat').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === d.s)));
+  const none = document.getElementById('ssNone'); if (none) none.hidden = shownCount > 0;
+};
+FORMS.ssKit = async (f) => {
+  const file = f.querySelector('input[name=zip]').files[0];
+  if (!file) throw new Error('Choose the kit\'s .zip file.');
+  if (file.size > 4 * 1024 * 1024) throw new Error('The kit is larger than 4 MB.');
+  const k = await api('POST', '/admin/secure/kit', { data_b64: await readFileB64(file), file_name: file.name });
+  await after('Starter kit published: verifier ' + k.version + '. Experts can download it and submit tasks.');
+};
+FORMS.ssSettings = async (f, v) => {
+  const models = String(v.models || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [model, effort, ...name] = l.split(',').map((y) => y.trim()); return { model, effort, label: name.join(', ') }; });
+  await api('PATCH', '/admin/secure/settings', { on: v.on === '1', pay_cents: Math.round(Number(v.pay || 0) * 100), models, attempts: Number(v.attempts), min_working: Number(v.min_working),
+    max_secure: Number(v.max_secure), waiting_max: Number(v.waiting), ai_on: v.ai_on === '1', ai_cap_cents: Math.round(Number(v.ai_cap || 0) * 100),
+    names: String(v.names || '').split('\n').map((y) => y.trim()).filter(Boolean) });
+  await after('Settings saved.');
+};
+FORMS.ssAttempts = async (f, v) => {
+  const [model, effort] = String(v.model || '').split('|');
+  await api('POST', '/admin/secure/' + f.dataset.id + '/attempts', { model, effort, budget_minutes: Number(v.budget), agent: v.agent, secure: Number(v.secure || 0), working: Number(v.working || 0),
+    broken: Number(v.broken || 0), error: Number(v.error || 0), cost_cents: Math.round(Number(v.cost || 0) * 100), minutes: v.minutes === '' ? '' : Number(v.minutes), evidence_url: v.evidence_url || '', note: v.note || '' });
+  await after('Attempts recorded.');
+};
+FORMS.ssRuns = async (f, v) => {
+  const val = (k) => (v[k] === '1' ? true : v[k] === '0' ? false : null);
+  await api('POST', '/admin/secure/' + f.dataset.id + '/validation', { reference: val('reference'), nop: val('nop'), unsafe: val('unsafe'), quality: val('quality'), note: v.note || '' });
+  await after('Cupel\'s runs saved.');
+};
+FORMS.ssDecideNote = async (f, v, intent) => { await api('POST', '/admin/secure/' + f.dataset.id + '/decide', { decision: intent, note: v.note }); await after(intent === 'return' ? 'Returned to the expert.' : 'Rejected.'); };
+ACTS.ssReview = async (d) => { const r = await api('POST', '/admin/secure/' + d.id + '/review'); await after(r.code + ' is in review.'); };
+ACTS.ssAiRerun = async (d) => { const r = await api('POST', '/admin/secure/' + d.id + '/ai-rerun'); kickSecureQueue(); await after(r.code + ' goes back to DeepSeek\'s check.'); };
+ACTS.ssReopen = async (d) => { const r = await api('POST', '/admin/secure/' + d.id + '/reopen'); await after(r.code + ' is in your review.'); };
+ACTS.ssAccept = async (d) => { const r = await api('POST', '/admin/secure/' + d.id + '/decide', { decision: 'accept' }); await after(r.code + ' accepted: ' + money(r.pay_cents || 0) + ' added to the expert\'s earnings.'); };
+ACTS.ssAttemptRemove = async (d) => { await api('POST', '/admin/secure/attempts/' + d.id + '/remove'); await after('Attempt removed.'); };
 
 // ---------- 2.9.7: Cupel chat; 2.9.11: replies, edits, likes and emoji, @tags, and a private support chat for every person ----------
 // One message view serves the group chat and each support conversation (a "room"). The open room is polled every few seconds (every 20

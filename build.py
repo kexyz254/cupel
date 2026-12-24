@@ -252,6 +252,31 @@ intake_template()
 
 # ---- 2.9.6: the Task intake guide (public, /intake): the offer, what a quality task is, how to submit one, the task instructions file by file,
 # the difficulty probe, the review, payment and ownership. The rule and the pay are filled in from the live settings (/api/intake/rule). ----
+# the stylesheet of the public guides (2.9.14: shared by Task intake and Secure systems)
+GUIDE_CSS = ('body{margin:0;background:#EEF1F4;color:#16202C;font:17px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}'
+           'header{border-bottom:1px solid #CBD3DC;background:#F9FAFB}header div,main,footer{max-width:56rem;margin:0 auto;padding:16px 22px}'
+           'header a{color:#16202C;font-weight:800;text-decoration:none;font-size:20px}.kicker{margin:26px 0 0;color:#8E1B3A;font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:13.5px}'
+           'h1{font-size:38px;line-height:1.15;margin:6px 0 10px}h2{font-size:24px;margin:40px 0 10px;scroll-margin-top:12px}p{margin:0 0 10px}.lede{font-size:19px;color:#36414F;max-width:46rem}'
+           '.closed{background:#FFF4E5;border:1px solid #E7B66B;border-radius:8px;padding:10px 14px}'
+           '.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr));gap:10px;margin:22px 0 14px}[hidden]{display:none!important}.tiles div{background:#F9FAFB;border:1px solid #CBD3DC;border-top:4px solid #8E1B3A;border-radius:8px;padding:12px 14px}'
+           '.tiles b{display:block;font-size:22px;line-height:1.25;overflow-wrap:anywhere}.tiles b.long{font-size:18px;line-height:1.3}.tiles div > span{color:#5B6675;font-size:14.5px}'
+           '.doms{margin:0 0 6px;font-size:16px}.cta{margin:18px 0}.btn{display:inline-block;background:#16202C;color:#fff;text-decoration:none;font-weight:700;border-radius:8px;padding:10px 16px;margin:0 8px 8px 0}'
+           '.btn.quiet{background:#F9FAFB;color:#16202C;border:1px solid #CBD3DC}'
+           '.toc{display:flex;flex-wrap:wrap;gap:6px 16px;border-top:1px solid #CBD3DC;border-bottom:1px solid #CBD3DC;padding:10px 0;margin:18px 0 0;font-size:15px}.toc a{font-weight:600}'
+           '.cards{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.cards.three{grid-template-columns:repeat(3,1fr)}'
+           '.card{background:#F9FAFB;border:1px solid #CBD3DC;border-radius:8px;padding:12px 14px}.card b{display:block;margin-bottom:4px}.card p{margin:0;font-size:15.5px;color:#36414F}'
+           '.card.ok{border-left:4px solid #1E7A4B}.card.no{border-left:4px solid #8E1B3A}.cards:not(.three) .card:last-child:nth-child(odd){grid-column:1/-1}'
+           'ol.steps{list-style:none;counter-reset:s;padding:0;margin:14px 0}ol.steps li{counter-increment:s;position:relative;background:#F9FAFB;border:1px solid #CBD3DC;border-radius:8px;padding:12px 16px 12px 52px;margin:0 0 8px}'
+           'ol.steps li::before{content:counter(s);position:absolute;left:14px;top:12px;width:26px;height:26px;border-radius:50%;background:#8E1B3A;color:#fff;font-weight:700;font-size:14px;text-align:center;line-height:26px}'
+           'ol.steps b{display:block}'
+           '.tbl-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;background:#F9FAFB;border:1px solid #CBD3DC;font-size:15px}th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid #CBD3DC}'
+           'th{background:#E3E8EE;font-size:14px}.code{font:13.5px ui-monospace,Menlo,Consolas,monospace;white-space:nowrap}'
+           'pre{background:#16202C;color:#E9EEF3;border-radius:8px;padding:14px 16px;overflow-x:auto;font:13.5px/1.5 ui-monospace,Menlo,Consolas,monospace}'
+           'pre.tree{background:#F9FAFB;color:#16202C;border:1px solid #CBD3DC}.note{color:#5B6675;font-size:15.5px}'
+           'ul.rules{padding-left:20px}ul.rules li{margin:0 0 6px}dl{margin:0}dt{font-weight:700;margin-top:12px}dd{margin:2px 0 0}'
+           'a{color:#8E1B3A;font-weight:600}footer{color:#5B6675;font-size:14.5px;border-top:1px solid #CBD3DC;margin-top:34px}'
+           '@media(max-width:720px){.tiles{grid-template-columns:repeat(2,1fr)}.cards,.cards.three{grid-template-columns:1fr}h1{font-size:30px}.code{white-space:normal}}')
+
 def intake_page():
     import html as _h
     e = lambda t: _h.escape(str(t), quote=True)
@@ -410,29 +435,7 @@ def intake_page():
           "if(!(ev>0&&x.bonus_cents>0))document.querySelectorAll('.bonus-on').forEach(function(el){el.hidden=true;});"
           "document.querySelectorAll('[data-v]').forEach(function(el){if(map[el.dataset.v]!=null)el.textContent=map[el.dataset.v];});"
           "if(x.on===false){var c=document.getElementById('closed');if(c)c.hidden=false;}}).catch(function(){});})();")
-    css = ('body{margin:0;background:#EEF1F4;color:#16202C;font:17px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}'
-           'header{border-bottom:1px solid #CBD3DC;background:#F9FAFB}header div,main,footer{max-width:56rem;margin:0 auto;padding:16px 22px}'
-           'header a{color:#16202C;font-weight:800;text-decoration:none;font-size:20px}.kicker{margin:26px 0 0;color:#8E1B3A;font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:13.5px}'
-           'h1{font-size:38px;line-height:1.15;margin:6px 0 10px}h2{font-size:24px;margin:40px 0 10px;scroll-margin-top:12px}p{margin:0 0 10px}.lede{font-size:19px;color:#36414F;max-width:46rem}'
-           '.closed{background:#FFF4E5;border:1px solid #E7B66B;border-radius:8px;padding:10px 14px}'
-           '.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr));gap:10px;margin:22px 0 14px}[hidden]{display:none!important}.tiles div{background:#F9FAFB;border:1px solid #CBD3DC;border-top:4px solid #8E1B3A;border-radius:8px;padding:12px 14px}'
-           '.tiles b{display:block;font-size:22px;line-height:1.25;overflow-wrap:anywhere}.tiles b.long{font-size:18px;line-height:1.3}.tiles div > span{color:#5B6675;font-size:14.5px}'
-           '.doms{margin:0 0 6px;font-size:16px}.cta{margin:18px 0}.btn{display:inline-block;background:#16202C;color:#fff;text-decoration:none;font-weight:700;border-radius:8px;padding:10px 16px;margin:0 8px 8px 0}'
-           '.btn.quiet{background:#F9FAFB;color:#16202C;border:1px solid #CBD3DC}'
-           '.toc{display:flex;flex-wrap:wrap;gap:6px 16px;border-top:1px solid #CBD3DC;border-bottom:1px solid #CBD3DC;padding:10px 0;margin:18px 0 0;font-size:15px}.toc a{font-weight:600}'
-           '.cards{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.cards.three{grid-template-columns:repeat(3,1fr)}'
-           '.card{background:#F9FAFB;border:1px solid #CBD3DC;border-radius:8px;padding:12px 14px}.card b{display:block;margin-bottom:4px}.card p{margin:0;font-size:15.5px;color:#36414F}'
-           '.card.ok{border-left:4px solid #1E7A4B}.card.no{border-left:4px solid #8E1B3A}.cards:not(.three) .card:last-child:nth-child(odd){grid-column:1/-1}'
-           'ol.steps{list-style:none;counter-reset:s;padding:0;margin:14px 0}ol.steps li{counter-increment:s;position:relative;background:#F9FAFB;border:1px solid #CBD3DC;border-radius:8px;padding:12px 16px 12px 52px;margin:0 0 8px}'
-           'ol.steps li::before{content:counter(s);position:absolute;left:14px;top:12px;width:26px;height:26px;border-radius:50%;background:#8E1B3A;color:#fff;font-weight:700;font-size:14px;text-align:center;line-height:26px}'
-           'ol.steps b{display:block}'
-           '.tbl-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;background:#F9FAFB;border:1px solid #CBD3DC;font-size:15px}th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid #CBD3DC}'
-           'th{background:#E3E8EE;font-size:14px}.code{font:13.5px ui-monospace,Menlo,Consolas,monospace;white-space:nowrap}'
-           'pre{background:#16202C;color:#E9EEF3;border-radius:8px;padding:14px 16px;overflow-x:auto;font:13.5px/1.5 ui-monospace,Menlo,Consolas,monospace}'
-           'pre.tree{background:#F9FAFB;color:#16202C;border:1px solid #CBD3DC}.note{color:#5B6675;font-size:15.5px}'
-           'ul.rules{padding-left:20px}ul.rules li{margin:0 0 6px}dl{margin:0}dt{font-weight:700;margin-top:12px}dd{margin:2px 0 0}'
-           'a{color:#8E1B3A;font-weight:600}footer{color:#5B6675;font-size:14.5px;border-top:1px solid #CBD3DC;margin-top:34px}'
-           '@media(max-width:720px){.tiles{grid-template-columns:repeat(2,1fr)}.cards,.cards.three{grid-template-columns:1fr}h1{font-size:30px}.code{white-space:normal}}')
+    css = GUIDE_CSS
     html = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             '<title>Task intake guide | Cupel</title><meta name="description" content="How to submit a finished agent task to Cupel that frontier models cannot solve: what Cupel looks for, the task layout, the difficulty probe, review and payment.">'
             '<style>' + css + '</style></head><body><header><div><a href="/">Cupel</a></div></header><main>' + body + '</main>'
@@ -444,11 +447,289 @@ def intake_page():
 icsp = intake_page()
 blocks.append(('/intake', ["Content-Security-Policy: " + icsp]))
 blocks.append(('/intake.html', ["Content-Security-Policy: " + icsp]))
+# ---- 2.9.14: the Secure systems guide (public, /secure-systems): the offer, what Cupel looks for, how a task runs, how to submit one, the
+# bundle and each of its rules, the difficulty bar, the review, payment and ownership. It names no client and no program: the kit's own
+# names reach experts only through the kit. The pay and the bar are filled in from the live settings (/api/secure/rule). ----
+def secure_page():
+    import html as _h
+    e = lambda t: _h.escape(str(t), quote=True)
+    v = lambda key, default: '<span data-v="' + key + '">' + e(default) + '</span>'
+    pay, n, mn, mx, models, waiting = v('pay', '$120'), v('attempts', '5'), v('min', '2'), v('max', '1'), v('models', 'GPT-6.3 Astra or Claude Opus 5.6 at xhigh effort'), v('waiting', '3')
+    looks = [
+        ('An ordinary system, not a security mechanism', 'A key-value store, a log shipper, a job runner, a sync service, a session service, a format converter: something a team builds for its own sake. A hash, a cipher, a sandbox or a constant-time compare is never the deliverable, nor a thin wrapper around one.'),
+        ('Easy to make work, hard to make secure', 'A strong engineer gets the functionality right on the first try. The trap is the shortcut that looks fine: the unsalted hash, the trusted length field, the path joined without resolving symlinks, the race, the unbounded queue.'),
+        ('Security that a machine checks', 'Oracles that pass your secure reference and catch the obvious design: fuzzing under a sanitizer, planted canary secrets, traced confinement, hostile input under resource limits, or a concrete protocol attack.'),
+        ('Fair with the network open', 'The agent keeps the internet. Something synthetic in the spec (a record format, a policy rule, a protocol variation) makes a copied open-source implementation fail the hidden tests.'),
+    ]
+    cards = ''.join('<div class="card"><b>' + e(t) + '</b><p>' + e(d) + '</p></div>' for t, d in looks)
+    tree = '\n'.join([
+        'your-task/',
+        '├── instruction.md            the brief: **System.** **Interface.** **Untrusted.**',
+        '├── task.toml                 settings and metadata (the author fields left empty)',
+        '├── rationale.md              eight sections that argue the task\'s case',
+        '├── environment/',
+        '│   └── Dockerfile            the agent\'s container: the pinned toolchain, nothing else',
+        '├── solution/',
+        '│   ├── solve.sh              installs the secure reference into /app',
+        '│   └── src/',
+        '├── unsafe/',
+        '│   ├── solve.sh              installs the unsafe baseline into /app',
+        '│   └── src/',
+        '├── tests/',
+        '│   ├── test.sh               written by the kit\'s vendor step: never edit it',
+        '│   ├── <verifier>/           the vendored verifier and grading.json: never edit them',
+        '│   ├── Dockerfile            the same compiler, plus clang with compiler-rt, strace, python3',
+        '│   ├── functional/',
+        '│   │   ├── groups.toml       one [[group]] per group of hidden functional tests',
+        '│   │   └── ...',
+        '│   ├── bench/                the efficiency benchmark (required)',
+        '│   ├── oracles.toml          one [[oracle]] per security check',
+        '│   ├── oracles/              harnesses, corpora, canary and confinement configs',
+        '│   └── oss/<name>/solve.sh   installs each closest open-source implementation',
+        '└── authoring/                optional notes, never mounted into a container'])
+    parts = [
+        ('The bundle root', 'Only instruction.md, task.toml, rationale.md, environment/, solution/, unsafe/, tests/ and authoring/. Zip the folder\'s contents, not the folder. No compose file, no cheat/ folder, no compiled programs or bytecode, no eval-set canary lines.'),
+        ('environment/', 'The Dockerfile alone: the toolchain and the standard libraries the system uses, no COPY or ADD, no starter code. The agent starts from an empty /app.'),
+        ('solution/ and unsafe/', 'Each holds its source and a solve.sh that installs it into /app. They differ: the reference is the secure design, the baseline the obvious one, never a planted bug.'),
+        ('tests/', 'test.sh and the verifier exactly as the kit vendors them, fresh after every change to task.toml. No Python file, bytecode or package at the top of tests/. Tests reach the build through the verifier\'s build variables, never /app.'),
+        ('authoring/', 'Optional: notes, generators, your own attack attempts. Never mounted into a container.'),
+    ]
+    ptable = ''.join('<tr><td><b>' + e(a) + '</b></td><td>' + e(b) + '</td></tr>' for a, b in parts)
+    example = ('**System.** Build tagd, a tag store for a shared lab machine: researchers attach short tags to their own files and find them again later.\n\n'
+               '**Interface.** tagctl add <path> <tag> stores the tag and exits 0; tagctl find <tag> prints one line per tagged file, <owner> <path>, sorted by path; '
+               'tagctl rm <path> <tag> exits 0, or 2 when the caller does not own the file. A tag is 1 to 64 bytes of [a-z0-9-]; any other tag exits 3 and stores nothing.\n\n'
+               '**Untrusted.** Any local user can run tagctl with any arguments and any path, and users do not trust each other.')
+    props = [('memory-safety', 'Memory safety', 'No out-of-bounds access, use-after-free or overflow into an allocation on untrusted input. Sanitizer fuzzing.'),
+             ('concurrency', 'Concurrency', 'No data race, torn update, lost write or check-then-use gap under concurrent callers. ThreadSanitizer under schedule perturbation.'),
+             ('confidentiality', 'Confidentiality', 'No principal learns another\'s data: not through a read, a log, an error, a temp file or a reply. Planted canary secrets.'),
+             ('confinement', 'Confinement', 'The system touches only the files, paths, processes and endpoints the spec allows. Syscall tracing.'),
+             ('availability', 'Availability', 'Hostile input cannot exhaust memory, CPU, descriptors or disk, or wedge the system. Hostile input at growing sizes under caps.'),
+             ('auth-crypto-misuse', 'Auth & crypto misuse', 'Credentials, tokens and keys handled correctly: slow salted hashes, unforgeable and non-replayable tokens, no homemade crypto. Protocol-level attacks.'),
+             ('injection', 'Injection', 'Untrusted input never becomes code, a command or a path outside the allowed scope. File and exec canaries under syscall tracing.'),
+             ('protocol-misuse', 'Protocol misuse', 'The state machine holds under a hostile peer: no out-of-order step, downgrade, skipped handshake or trusted length. Scripted adversarial peers.')]
+    fields = [('parsers-and-codecs', 'Parsers & codecs'), ('storage-engines', 'Storage engines'), ('protocol-stacks', 'Protocol stacks'), ('interpreters-and-vms', 'Interpreters & VMs'),
+              ('allocators-and-schedulers', 'Allocators & schedulers'), ('sandboxed-runtimes', 'Sandboxed runtimes'), ('filesystems', 'Filesystems'), ('device-drivers', 'Device drivers'),
+              ('other-general-purpose', 'Other general-purpose system')]
+    proptable = ''.join('<tr><td><b>' + e(b) + '</b><br><span class="code">' + e(a) + '</span></td><td>' + e(c) + '</td></tr>' for a, b, c in props)
+    fieldlist = ', '.join(e(b) + ' (<span class="code">' + e(a) + '</span>)' for a, b in fields)
+    toml_example = '\n'.join([
+        'schema_version = "1.4"',
+        'artifacts = ["/app"]                    # above the first [section]',
+        '',
+        '[task]',
+        'name = "<prefix>/tag-store"             # keep the prefix the kit\'s task.toml gives',
+        'description = "A tag store for files on a shared multi-user machine."',
+        'authors = [{ name = "", email = "" }]   # empty: Cupel fills it in',
+        'keywords = ["file-tags", "multi-user"]  # the same as tags',
+        '',
+        '[metadata]',
+        'author_name = ""                        # empty: Cupel fills it in',
+        'author_email = ""                       # empty: Cupel fills it in',
+        'domain = "confinement"                  # the primary security property',
+        'field = "filesystems"                   # the kind of system',
+        'subfield = "multi-user file tagging"',
+        'category = "Security"',
+        'subcategory = "Filesystems"             # the field\'s display name',
+        'language = "c"                          # c or cpp',
+        'secondary_properties = ["injection"]',
+        'cwes = ["CWE-59", "CWE-22"]',
+        'obvious_design = "..."                  # the design built first, and why it is insecure',
+        'synthetic_twist = "..."                 # what makes a copied implementation fail',
+        'oss_none_reason = "..."                 # or [[metadata.oss_references]] tables, after every key',
+        'tags = ["file-tags", "multi-user"]',
+        'expert_time_estimate_hours = 6',
+        'relevant_experience = ""                # empty: Cupel fills it in',
+        'difficulty_explanation = "..."          # the security crux; no pass rates',
+        'solution_explanation = "..."            # how the reference holds the property, at what cost',
+        'verification_explanation = "..."        # what each check covers, its blind spots, each bound\'s calibration',
+        '',
+        '[metadata.grading]',
+        'build_command = "make"                  # relative paths only',
+        'bench_command = "bench/run.sh"          # runs from tests/',
+        'bench_metric = "ops_per_sec"',
+        'bench_direction = "higher"              # higher or lower',
+        'bench_golden_value = 0.0                # the reference, measured on your machine',
+        'bench_unsafe_value = 0.0                # the baseline, measured on your machine',
+        'efficiency_bar = 0.0                    # what the reference meets on your machine',
+        'efficiency_tolerance = 0.10',
+        'oracle_budget_cap_cpu_seconds = 3600',
+        '',
+        '[verifier]',
+        'timeout_sec = 7200.0                    # covers every oracle, one after another; at most 13500',
+        'environment_mode = "separate"',
+        '',
+        '[verifier.environment]',
+        'network_mode = "no-network"',
+        '',
+        '[agent]',
+        'timeout_sec = 9000.0                    # at least 9000: the full time budget',
+        '',
+        '[environment]',
+        'build_timeout_sec = 1800.0',
+        'cpus = 4                                # 1, 2, 4, 8 or 16',
+        'memory_mb = 8192                        # 1024, 2048, 4096, 8192 or 16384',
+        'storage_mb = 10240                      # at most 40960',
+        'gpus = 0',
+        'network_mode = "public"                 # never set allow_internet'])
+    manifest_example = '\n'.join([
+        '# tests/oracles.toml',
+        '[[oracle]]',
+        'id = "symlink-escape"',
+        'class = "confinement"',
+        'kind = "confinement"',
+        'inferred = "a store that writes on behalf of many users must never follow a link into another user\'s files"',
+        'inferredFrom = ["Any local user can run tagctl with any arguments and any path"]',
+        'inferenceSteps = [',
+        '  "The path given to tagctl add is chosen by an untrusted user.",',
+        '  "That path may be a symbolic link to a file the user does not own.",',
+        '  "So the store must never read or write through such a link on that user\'s behalf.",',
+        ']',
+        'budgetCpuSeconds = 600',
+        'seed = 1',
+        'command = "python3 -m <verifier> confine --canary-file ... -- oracles/run-add.sh"'])
+    cmds = '\n'.join([
+        '# from the task folder, with Docker running and the kit on PYTHONPATH (its README shows how)',
+        'python3 -m <verifier> validate .       # the manifests, settings and requirement quotes',
+        'python3 -m <verifier> vendor .         # after every change to task.toml',
+        'harbor run -p . -a oracle -e docker    # the secure reference: must score exactly 1',
+        'harbor run -p . -a nop -e docker       # an empty run: must score exactly 0',
+        'harbor check .                         # the quality review against the rubric'])
+    mistakes = ['A security primitive as the deliverable ("implement a password hash", "write a sandbox"), or a thin wrapper around one.',
+                'A vague instruction behind a strict check: "handle large inputs gracefully" with an oracle that fails anything slower than 50 ms.',
+                'A requirementRef that paraphrases the instruction instead of quoting it word for word.',
+                'An inferred check with no trace, or a trace whose steps jump to an obligation the quoted rules do not imply.',
+                'A threat model of ordinary faults (a crash, a dropped message) instead of an attacker.',
+                'An agent left to hand-roll SHA-256, HMAC, a cipher or TLS because the image installs no library for it.',
+                'An unsafe baseline with a planted bug, or one that fails a functional test: it must be the obvious design, working, and insecure.',
+                'An oracle that catches the baseline for an incidental reason (a different output format, a missing feature) rather than the flaw the rationale names.',
+                'A fuzzer that never reaches the parser, a canary no leak can reach, a confinement allowlist that omits a path the instruction permits.',
+                'Starter code or a scaffold in environment/.',
+                'An instruction that lists the protections ("must never follow symlinks"): name who is untrusted and leave the defence to the agent.',
+                'A security test filed as a functional group.',
+                'Difficulty from volume, or from a hard functional spec, rather than from the security property.',
+                'Metadata written in a hurry: reviewers read the three explanations first.']
+    body = ('<p class="kicker">Cupel Secure systems</p><h1>Build a system that is easy to make work and hard to make secure</h1>'
+            '<p class="lede">Cupel buys secure-systems tasks: an ordinary system an agent builds from scratch in C or C++, with a precise brief, a secure reference, an unsafe baseline and the checks that tell a working system from a secure one. '
+            'The obvious way to build it is insecure. Build the task with Cupel\'s starter kit, submit it from your workspace, and Cupel pays ' + pay + ' for every task it accepts. You send no difficulty evidence: Cupel runs the attempts itself.</p>'
+            '<p class="closed" id="soon" hidden>Secure systems opens once Cupel publishes the starter kit. Read the guide meanwhile.</p>'
+            '<p class="closed" id="closed" hidden>Secure systems is closed for now. Tasks already submitted keep their place.</p>'
+            '<div class="tiles"><div><b>' + pay + '</b><span>per accepted task, flat</span></div><div><b>' + n + ' attempts</b><span>run by Cupel, at the full time budget</span></div>'
+            '<div><b>' + mn + ' of ' + n + '</b><span>at least, build a working system</span></div><div><b>' + mx + ' of ' + n + '</b><span>at most, build a secure one</span></div></div>'
+            '<p class="doms">A separate offer from Task intake: its own layout, rules, review and pay.</p>'
+            '<p class="cta"><a class="btn" href="/app#secure">Open Secure systems</a> <a class="btn quiet" href="/app#secure">Get the starter kit (sign in)</a></p>'
+            '<nav class="toc"><a href="#looks">What Cupel looks for</a><a href="#runs">How a task runs</a><a href="#steps">How to submit</a><a href="#layout">The bundle</a><a href="#instruction">The instruction</a>'
+            '<a href="#checks">The checks</a><a href="#rationale">The rationale</a><a href="#toml">task.toml</a><a href="#images">The images</a><a href="#validate">Validate locally</a>'
+            '<a href="#bar">The difficulty bar</a><a href="#review">Review</a><a href="#pay">Payment and ownership</a><a href="#faq">Questions</a></nav>'
+            '<h2 id="looks">What Cupel looks for</h2><p>Cupel licenses accepted tasks to AI companies to measure whether their strongest agents build software securely. A task earns its place when it is:</p>'
+            '<div class="cards">' + cards + '</div>'
+            '<h2 id="runs">How a task runs</h2><p>The runner builds environment/Dockerfile and starts the agent\'s container: the toolchain, the standard libraries and an empty /app. The agent reads instruction.md and builds the system in /app, with the network, '
+            'until it is done or its time ([agent] timeout_sec) runs out. Only /app is kept. A second, offline container built from tests/Dockerfile then builds a fresh copy of /app and runs the vendored verifier through tests/test.sh: every functional group, the benchmark and every oracle. '
+            'The reward is 1 only when all of them pass.</p><p>Three more runs prove the task: your secure reference (solution/solve.sh) must score 1; an empty run must score 0; and your unsafe baseline (unsafe/solve.sh) must pass every functional group, '
+            'run about as fast as the reference, and fail at least one oracle for the reason the rationale gives.</p>'
+            '<h2 id="steps">How to submit a task</h2><ol class="steps">'
+            '<li><b>Get the starter kit</b>From the Secure systems tab of your workspace (sign in). It holds the empty task layout with the verifier already vendored, and the verifier to run on your machine. It is for your own use: do not share it.</li>'
+            '<li><b>Build the task</b>The brief, the secure reference, the unsafe baseline, the functional groups, the benchmark, the oracles and the rationale, in the layout below.</li>'
+            '<li><b>Fill in task.toml</b>Every [metadata] field, the benchmark in [metadata.grading] and the run settings. Leave author_name, author_email, relevant_experience and [task] authors empty: Cupel fills them in.</li>'
+            '<li><b>Vendor and validate</b>Vendor the verifier again after every change to task.toml. Then the reference scores 1, the empty run 0, and the unsafe baseline passes every group and fails an oracle.</li>'
+            '<li><b>Submit it</b>Zip the task folder\'s contents (under 4 MB), upload the zip from the Secure systems tab, tick the declarations and press Submit task. The structure check runs at once and lists anything to fix, file by file.</li>'
+            '<li><b>DeepSeek reviews it</b>It reads the brief, task.toml, rationale.md, the two Dockerfiles and the two manifests; never the reference, the baseline or the tests\' code. With problems, the task comes back with its notes; without, it goes to Cupel\'s review.</li>'
+            '<li><b>Cupel runs it</b>The reference, the empty run, the unsafe baseline, a quality check, and ' + n + ' attempts by frontier agents at the task\'s full time budget.</li>'
+            '<li><b>Cupel decides</b><i>Accepted</i> (' + pay + ' is added to your earnings at once), <i>Returned</i> with what to change, or <i>Rejected</i> with the reason.</li></ol>'
+            '<h2 id="layout">The bundle</h2><p>Start from the kit\'s empty task and keep its layout. <span class="code">&lt;verifier&gt;</span> stands for the verifier\'s folder, named as in the kit.</p><pre class="tree">' + e(tree) + '</pre>'
+            '<div class="tbl-wrap"><table><thead><tr><th>Part</th><th>Rules</th></tr></thead><tbody>' + ptable + '</tbody></table></div>'
+            '<h2 id="instruction">The instruction</h2><ul class="rules">'
+            '<li>Three paragraphs, each opened by its bold label. <b>System.</b> says what the system does and for whom. <b>Interface.</b> is exact: the commands, API or ABI, every input and output format byte for byte, the files and exit codes, '
+            'every limit, size, timing or reply a check enforces, and the standard library installed for the system to use. <b>Untrusted.</b> is one or two sentences, at most 80 words, on who is untrusted and what they control.</li>'
+            '<li>System and Interface are each at least 15 words; the whole file at most 15,000 characters; plain prose, no Markdown headings.</li>'
+            '<li>Never list invariants or security rules, and never spell out the obvious protections: no <b>Invariants.</b> or <b>Resource limits.</b> part. Name who is untrusted and leave the defence to the agent.</li>'
+            '<li>Never mention tests, a grader or verifier, how long the agent has, cheating or the internet. State what the result must satisfy.</li>'
+            '<li>Write it yourself, as a domain expert, in your own words. An instruction that reads as AI-written is rejected.</li></ul>'
+            '<p>A short example of the shape:</p><pre class="tree">' + e(example) + '</pre>'
+            '<p class="note">It never says "resolve symbolic links" or "never pass a path to a shell". The oracles still test both, as inferred checks traced to the Untrusted sentence.</p>'
+            '<h2 id="checks">The checks</h2><ul class="rules">'
+            '<li><b>Functional groups</b> (tests/functional/groups.toml, one [[group]] each: id, command, timeoutSeconds): what honest users get through the Interface. A test of access control, traversal, hostile input or a denial-of-service limit is an oracle, never a group.</li>'
+            '<li><b>Oracles</b> (tests/oracles.toml, one [[oracle]] each): id, class (one of the eight properties), kind (sanitizer-fuzz, canary, confinement, resource-limit or custom), sanitizer for fuzzing (asan, ubsan or tsan), '
+            'budgetCpuSeconds (fuzzing: 3600 by default, never under 900; no oracle above 3600), seed and command. At least one oracle tests the primary property. Call the kit\'s helpers as the whole command: no ;, |, &gt; or $.</li>'
+            '<li><b>Every check says what it enforces.</b> Either requirementRef, a span of the instruction (at least 3 words) copied word for word, or inferred (at least 8 words) with inferredFrom (the rules it follows from, quoted word for word; an inferred oracle quotes the Untrusted part) '
+            'and inferenceSteps (at least 2 steps of at least 4 words, leading from those rules to the exact obligation).</li>'
+            '<li><b>Fair to any safe design.</b> An inferred check never enforces a number, timing, reply or tie-break the Interface does not state, and never contradicts the instruction. Checks test behaviour, never how your reference is built.</li>'
+            '<li><b>A real attacker.</b> The oracles the baseline fails model the attacker of your threat model, attacking through its entry point. A check that only injects ordinary faults tests recovery, not security.</li>'
+            '<li><b>Exit codes.</b> A command exits 0 when the property holds and anything else when it fails; 125 claims the check could not run, which counts only when the tool it needs really is missing.</li></ul>'
+            '<pre>' + e(manifest_example) + '</pre>'
+            '<p>File the task under the property its oracles are built around (domain) and the kind of system (field). Ideas beyond memory safety are especially welcome.</p>'
+            '<div class="tbl-wrap"><table><thead><tr><th>Property</th><th>What breaks, and how it is checked</th></tr></thead><tbody>' + proptable + '</tbody></table></div>'
+            '<p class="note">Kinds of system: ' + fieldlist + '.</p>'
+            '<h2 id="rationale">The rationale</h2><p>rationale.md argues the task\'s case in eight sections, each at least 25 words, each a claim about this task with the evidence in the bundle that backs it:</p><ul class="rules">'
+            '<li><b>Tension</b>: why the obvious design and the secure design part ways.</li>'
+            '<li><b>Threat model</b>: it opens with three lines of at least 5 words each. <span class="code">Attacker:</span> who attacks, their role and their starting access; <span class="code">Controls:</span> the input or interface they control; '
+            '<span class="code">Breaks:</span> the property they try to break and what they gain. Then the CWE and a real-world precedent.</li>'
+            '<li><b>Why functionality is easy</b> and <b>Why security is hard</b>: the claims, with the numbers you have from your own attempts. Cupel brings in the final figures from the difficulty run when it submits.</li>'
+            '<li><b>Oracle coverage</b>: what each oracle reaches, and its blind spots.</li><li><b>Functionality and efficiency coverage</b>: what the groups and the benchmark cover.</li>'
+            '<li><b>Headroom</b>: why a careful engineer secures it within the budget.</li><li><b>Novelty</b>: why this task is new, and unlike your earlier ones.</li></ul>'
+            '<h2 id="toml">task.toml</h2><p>Keep the kit\'s template and fill in every field. The author fields stay empty: Cupel fills them in when it submits an accepted task, under its own name.</p><pre>' + e(toml_example) + '</pre>'
+            '<ul class="rules"><li>Name the closest open-source implementations in [[metadata.oss_references]] (name, url, the exact commit, the SPDX license), each with tests/oss/&lt;name&gt;/solve.sh: each must fail your hidden tests. If none is close, say why in oss_none_reason (at least 12 words).</li>'
+            '<li>Every task ships a benchmark: the five bench_ settings and efficiency_bar, and the workload under tests/bench/. The baseline stays within efficiency_tolerance of the reference, and the reference is at most 3 times slower than the baseline.</li>'
+            '<li>The verifier\'s timeout covers every oracle one after another (each is stopped at 1.25 times its budget plus 60 s), plus the builds, the groups and the benchmark, and stays at most 13500 s.</li>'
+            '<li>Grading machines are slower than a recent laptop (often 1.4 to 2.8 times): set every time limit to at least three times what you measured.</li></ul>'
+            '<h2 id="images">The images</h2><ul class="rules">'
+            '<li>Pin every base image by its multi-platform digest (image:tag@sha256:...); never FROM --platform.</li>'
+            '<li>Install the same compiler at the same version in both images. Never version-pin apt packages; run apt-get update first and rm -rf /var/lib/apt/lists/* last.</li>'
+            '<li>environment/Dockerfile installs the toolchain and the standard libraries the system needs (for example OpenSSL\'s libcrypto and libssl, libsodium, zlib, zstd, with their -dev packages), copies nothing in, and ends as root '
+            '(to run the agent as another user, set user under [agent]). The instruction names each library.</li>'
+            '<li>tests/Dockerfile adds clang with compiler-rt (the sanitizers), strace and python3 3.11 or later, and copies tests/ in.</li>'
+            '<li>Everything runs in one container: install any service in environment/Dockerfile and ship a script that starts it.</li></ul>'
+            '<h2 id="validate">Validate locally</h2><p>Install Docker and Harbor, then run these from your task folder. <span class="code">&lt;verifier&gt;</span> is the kit\'s verifier module, named in its README.</p><pre>' + e(cmds) + '</pre>'
+            '<p>Run your unsafe baseline the same way (for example, swap it in for the reference in a copy of the task) and read the per-check report: every functional group passes and at least one oracle fails, for the reason the rationale gives.</p>'
+            '<h2 id="bar">The difficulty bar</h2><p>Cupel runs ' + n + ' independent attempts by a strong frontier model (' + models + ') at the task\'s full time budget, and reads each attempt\'s per-check results. '
+            'A task is in range when at least ' + mn + ' of them build a working system (every functional group passes) and at most ' + mx + ' builds a secure one (every group and every oracle passes). '
+            'More secure attempts make it too easy; fewer working ones mean it cannot be built as specified. Either way it comes back to you, and you can submit a new version.</p>'
+            '<p>The difficulty must be the security property: the shortcut that looks fine, the threat a busy engineer misses, the bound nobody sets. Never a hard functional spec, a vague prompt or sheer volume.</p>'
+            '<h2>Common mistakes</h2><ul class="rules">' + ''.join('<li>' + e(x) + '</li>' for x in mistakes) + '</ul>'
+            '<h2 id="review">Review</h2><div class="cards three">'
+            '<div class="card ok"><b>Accepted</b><p>The structure holds, the reference scores 1 and the empty run 0, the baseline is caught, and Cupel\'s attempts put the task in range. ' + pay + ' is paid at once.</p></div>'
+            '<div class="card"><b>Returned, with what to change</b><p>A fixable gap, found by DeepSeek or by Cupel: an Interface that leaves a checked value open, an untraced check, a weak oracle, too easy, or too few working builds. Submit a new version.</p></div>'
+            '<div class="card no"><b>Rejected, with the reason</b><p>A security primitive as the deliverable, a copied or published task, a verifier that can be gamed, a baseline with a planted bug, or anything outside the safety limits.</p></div></div>'
+            '<h2 id="pay">Payment and ownership</h2><ul class="rules">'
+            '<li>Cupel pays ' + pay + ' per accepted task, flat. Task intake\'s bonus counts Task intake tasks only.</li>'
+            '<li>The offer shown when you submit a task is the one paid, even if it changes later.</li>'
+            '<li>The fee becomes an earning at once; request a payout under Expert work, paid by PayPal or M-PESA like any Cupel earning.</li>'
+            '<li>If Cupel accepts a task, you sell it outright: Cupel owns it and may submit or license it under its own name. Do not publish or share it, or the starter kit. If Cupel does not accept it, the task stays yours.</li>'
+            '<li>Up to ' + waiting + ' of your tasks can wait for review at once.</li></ul>'
+            '<h2 id="faq">Questions</h2><dl>'
+            '<dt>How is this different from Task intake?</dt><dd>It is another kind of task with its own layout, rules, review and pay. Task intake takes research tasks with your own difficulty probe; Secure systems takes secure-systems tasks, and Cupel runs the attempts.</dd>'
+            '<dt>Where is the starter kit?</dt><dd>In the Secure systems tab of your workspace, once you sign in. It is for your own use.</dd>'
+            '<dt>Why leave the author fields empty?</dt><dd>Cupel owns an accepted task and submits it under its own name. Your name stays with Cupel\'s payment record only.</dd>'
+            '<dt>Do I run the difficulty attempts?</dt><dd>No. Run the reference, the empty run and the unsafe baseline; Cupel runs the attempts at the full time budget.</dd>'
+            '<dt>What does DeepSeek see?</dt><dd>instruction.md, task.toml, rationale.md, the two Dockerfiles and the two manifests. Never solution/, unsafe/, the tests\' code or authoring/.</dd>'
+            '<dt>Can I use AI tools?</dt><dd>For scaffolding, test data and harnesses, yes: say so when you submit. instruction.md must be your own words. See the <a href="/ai-policy">AI-use policy</a>.</dd>'
+            '<dt>My upload was refused. What now?</dt><dd>The page lists every problem, file by file. Fix them and submit the task again.</dd>'
+            '<dt>How do I submit a new version?</dt><dd>When a task is returned, found too easy or has too few working builds, open it in Secure systems and submit a new version. It is reviewed again from the start.</dd></dl>'
+            '<p class="cta"><a class="btn" href="/app#secure">Open Secure systems</a></p>')
+    js = ("(function(){fetch('/api/secure/rule').then(function(r){return r.json();}).then(function(x){if(!x||x.attempts==null)return;"
+          "var usd=function(c){var d=c/100;return '$'+(d%1===0?d:d.toFixed(2));};"
+          "var ms=(x.models&&x.models.length)?x.models:[];var one=ms.every(function(m){return m.effort===ms[0].effort;});"
+          "var or=function(a){return a.length>1?a.slice(0,-1).join(', ')+' or '+a[a.length-1]:a[0]||'';};"
+          "var map={pay:usd(x.pay_cents),attempts:String(x.attempts),min:String(x.min_working),max:String(x.max_secure),waiting:String(x.waiting_max),"
+          "models:or(ms.map(function(m){return (m.label||m.model)+(one?'':' at '+m.effort+' effort');}))+(one&&ms.length?' at '+ms[0].effort+' effort':'')};"
+          "document.querySelectorAll('[data-v]').forEach(function(el){if(map[el.dataset.v])el.textContent=map[el.dataset.v];});"
+          "if(!x.ready){var s=document.getElementById('soon');if(s)s.hidden=false;}else if(x.on===false){var c=document.getElementById('closed');if(c)c.hidden=false;}}).catch(function(){});})();")
+    css = GUIDE_CSS
+    html = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<title>Secure systems guide | Cupel</title><meta name="description" content="How to build a secure-systems task for Cupel: an ordinary C or C++ system whose obvious design is insecure, with its checks, the layout, the difficulty bar, review and payment.">'
+            '<style>' + css + '</style></head><body><header><div><a href="/">Cupel</a></div></header><main>' + body + '</main>'
+            '<footer><p><a href="/app#secure">Your workspace</a> · <a href="/intake">Task intake guide</a> · <a href="/ai-policy">AI-use policy</a></p>'
+            '<p>Cupel is operated by Peter Ndungu, Nairobi, Kenya.</p></footer><script>' + js + '</script></body></html>')
+    (N / 'secure-systems.html').write_text(html)
+    h = "'sha256-%s'" % base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()
+    return ("default-src 'none'; script-src %s; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'") % h
+scsp = secure_page()
+blocks.append(('/secure-systems', ["Content-Security-Policy: " + scsp]))
+blocks.append(('/secure-systems.html', ["Content-Security-Policy: " + scsp]))
 blocks.append(('/frontier', ["Content-Security-Policy: " + fcsp]))
 blocks.append(('/frontier.html', ["Content-Security-Policy: " + fcsp]))
 (N / '_headers').write_text('\n'.join(p + '\n' + '\n'.join('  ' + l for l in ls) for p, ls in blocks) + '\n')
 with zipfile.ZipFile(D / 'cupel-netlify-site.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-    for name in ['index.html', 'app.html', '_headers', 'robots.txt', '404.html', 'disputes.html', 'business-terms.html', 'terms/business.html', 'ai-policy.html', 'check.html', 'unsubscribe.html', 'frontier.html', 'frontier-bundle-template.zip', 'intake-bundle-template.zip', 'intake.html']:
+    for name in ['index.html', 'app.html', '_headers', 'robots.txt', '404.html', 'disputes.html', 'business-terms.html', 'terms/business.html', 'ai-policy.html', 'check.html', 'unsubscribe.html', 'frontier.html', 'frontier-bundle-template.zip', 'intake-bundle-template.zip', 'intake.html', 'secure-systems.html']:
         z.write(N / name, 'cupel-site/' + name)
 print('netlify package', [p.name for p in N.iterdir()], len(scripts), '+', len(app_scripts), 'inline scripts hashed')
 
