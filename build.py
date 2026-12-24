@@ -362,14 +362,14 @@ def intake_page():
         'Three controls fail for the reasons a reviewer expects: the shortcut, the near-copy without the external convergence, and a perturbed answer just outside one limit.',
         'authoring/ holds the generator with its seed, the second implementation, the local runs through the unmodified tests/test.sh and the verifier audit.',
     ]
-    body = ('<p class="kicker">Cupel Task intake</p><h1>Submit a task frontier agents cannot solve</h1>'
+    body = ('<p class="kicker">Cupel Science task intake</p><h1>Submit a task frontier agents cannot solve</h1>'
             '<p class="lede">Cupel buys finished, verifiable research tasks that the strongest models fail. Ask a real question from your field, build the task in the layout below, show that '
             '' + models + ' fails it, and submit it from your Cupel workspace. Cupel pays ' + pay + ' for every task it verifies and accepts<span class="bonus-on">, plus a ' + bonus + ' bonus for every ' + every + ' accepted tasks</span>.</p>'
-            '<p class="closed" id="closed" hidden>Task intake is closed for now. Tasks already submitted keep their place.</p>'
+            '<p class="closed" id="closed" hidden>Science task intake is closed for now. Tasks already submitted keep their place.</p>'
             '<div class="tiles"><div><b>' + pay + '</b><span>per accepted task</span></div><div class="bonus-on"><b>+' + bonus + '</b><span>bonus for every ' + every + ' accepted</span></div><div><b class="long">' + models + '</b><span>' + effort_line + '</span></div>'
             '<div><b>' + budget + '</b><span>per probe trial, at least</span></div><div><b>' + mx + ' of ' + trials + '</b><span>passes at most</span></div></div>'
             '<p class="doms"><b>Domains for now:</b> ' + domains + '.</p>'
-            '<p class="cta"><a class="btn" href="/app#intake">Open Task intake</a> <a class="btn quiet" href="/intake-sample-task.zip">Download the sample task</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>'
+            '<p class="cta"><a class="btn" href="/app#intake">Open Science task intake</a> <a class="btn quiet" href="/intake-sample-task.zip">Download the sample task</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>'
             '<nav class="toc"><a href="#quality">What Cupel looks for</a><a href="#sample">The sample task</a><a href="#steps">How to submit</a><a href="#layout">The bundle</a><a href="#toml">task.toml</a>'
             '<a href="#probe">The difficulty probe</a><a href="#review">Review</a><a href="#pay">Payment and ownership</a><a href="#faq">Questions</a></nav>'
             '<h2 id="quality">What Cupel looks for</h2><p>Every accepted task is licensed to AI companies to evaluate their strongest agents on real scientific work. A task earns its place when it has:</p>'
@@ -385,7 +385,7 @@ def intake_page():
             '<li><b>Probe it</b>Run one model, ' + models_full + ', on the task, at least ' + budget + ' per trial, for at least ' + trials + ' trials. It qualifies only if that model passes at most ' + mx + '. Record every trial and keep each log.</li>'
             '<li><b>Fill in task.toml</b>The task\'s own fields: the research question, the expert result, the three explanations, the data source, tier, domain and field. Leave out every author field.</li>'
             '<li><b>Package the task only</b>No names, emails or other author details in any file. Zip the task folder (up to 4 MB).</li>'
-            '<li><b>Submit it</b>In Task intake, choose the domain, give the task name as your task.toml has it, add the zip, tick the declarations and press Submit task. The layout is checked at once; anything to fix is listed, file by file.</li>'
+            '<li><b>Submit it</b>In Science task intake, choose the domain, give the task name as your task.toml has it, add the zip, tick the declarations and press Submit task. The layout is checked at once; anything to fix is listed, file by file.</li>'
             '<li><b>DeepSeek reviews it</b>Straight away, DeepSeek reads what the agent sees (instruction.md, task.toml, README.md and environment/; never tests/, solution/ or authoring/). If it finds problems, the task comes back with its notes; if not, it goes to Cupel\'s review. The status bar shows each step.</li>'
             '<li><b>Cupel decides</b>Cupel reads the whole task and the evidence and may run its own trials: <i>Accepted</i> (' + pay + ' is added to your earnings at once<span class="bonus-on">, with a ' + bonus + ' bonus on every ' + every_list + ' accepted task</span>), <i>Returned</i> with what to change, or <i>Rejected</i> with the reason.</li></ol>'
             '<h2 id="layout">The bundle</h2><p>Zip the task directory. The agent and the verifier run in separate containers: the runner builds environment/Dockerfile, the agent reads instruction.md and works until it '
@@ -420,8 +420,8 @@ def intake_page():
             '<dt>What does DeepSeek see?</dt><dd>Only what the agent sees, plus README.md and task.toml. tests/, solution/ and authoring/ never leave Cupel, so your answers stay private.</dd>'
             '<dt>Can I use AI tools?</dt><dd>Say so when you submit the task, and what for. See the <a href="/ai-policy">AI-use policy</a>.</dd>'
             '<dt>My upload was refused. What now?</dt><dd>The page lists every problem, file by file. Fix them and submit the task again.</dd>'
-            '<dt>How do I submit a new version?</dt><dd>When a task is returned or found too easy, open it in Task intake and submit a new version. It is reviewed again from the start.</dd></dl>'
-            '<p class="cta"><a class="btn" href="/app#intake">Open Task intake</a> <a class="btn quiet" href="/intake-sample-task.zip">Download the sample task</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>')
+            '<dt>How do I submit a new version?</dt><dd>When a task is returned or found too easy, open it in Science task intake and submit a new version. It is reviewed again from the start.</dd></dl>'
+            '<p class="cta"><a class="btn" href="/app#intake">Open Science task intake</a> <a class="btn quiet" href="/intake-sample-task.zip">Download the sample task</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>')
     js = ("(function(){fetch('/api/intake/rule').then(function(r){return r.json();}).then(function(x){if(!x||!x.model)return;"
           "var h=function(m){return m%60===0?(m/60)+' hours':m+' minutes';};var p=x.pay_cents/100;"
           "var usd=function(c){var d=c/100;return '$'+(d%1===0?d:d.toFixed(2));};"
@@ -437,7 +437,7 @@ def intake_page():
           "if(x.on===false){var c=document.getElementById('closed');if(c)c.hidden=false;}}).catch(function(){});})();")
     css = GUIDE_CSS
     html = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            '<title>Task intake guide | Cupel</title><meta name="description" content="How to submit a finished agent task to Cupel that frontier models cannot solve: what Cupel looks for, the task layout, the difficulty probe, review and payment.">'
+            '<title>Science task intake guide | Cupel</title><meta name="description" content="How to submit a finished agent task to Cupel that frontier models cannot solve: what Cupel looks for, the task layout, the difficulty probe, review and payment.">'
             '<style>' + css + '</style></head><body><header><div><a href="/">Cupel</a></div></header><main>' + body + '</main>'
             '<footer><p><a href="/intake-sample-task.zip">Sample task</a> · <a href="/intake-bundle-template.zip">Intake template</a> · <a href="/ai-policy">AI-use policy</a> · <a href="/app#intake">Your workspace</a></p>'
             '<p>Cupel is operated by Peter Ndungu, Nairobi, Kenya.</p></footer><script>' + js + '</script></body></html>')
@@ -447,7 +447,7 @@ def intake_page():
 icsp = intake_page()
 blocks.append(('/intake', ["Content-Security-Policy: " + icsp]))
 blocks.append(('/intake.html', ["Content-Security-Policy: " + icsp]))
-# ---- 2.9.14: the Secure systems guide (public, /secure-systems): the offer, what Cupel looks for, how a task runs, how to submit one, the
+# ---- 2.9.14: the Secure systems task intake guide (public, /secure-systems): the offer, what Cupel looks for, how a task runs, how to submit one, the
 # bundle and each of its rules, the difficulty bar, the review, payment and ownership. It names no client and no program: the kit's own
 # names reach experts only through the kit. The pay and the bar are filled in from the live settings (/api/secure/rule). ----
 def secure_page():
@@ -608,15 +608,15 @@ def secure_page():
                 'A security test filed as a functional group.',
                 'Difficulty from volume, or from a hard functional spec, rather than from the security property.',
                 'Metadata written in a hurry: reviewers read the three explanations first.']
-    body = ('<p class="kicker">Cupel Secure systems</p><h1>Build a system that is easy to make work and hard to make secure</h1>'
+    body = ('<p class="kicker">Cupel Secure systems task intake</p><h1>Build a system that is easy to make work and hard to make secure</h1>'
             '<p class="lede">Cupel buys secure-systems tasks: an ordinary system an agent builds from scratch in C or C++, with a precise brief, a secure reference, an unsafe baseline and the checks that tell a working system from a secure one. '
             'The obvious way to build it is insecure. Build the task with Cupel\'s starter kit, submit it from your workspace, and Cupel pays ' + pay + ' for every task it accepts. You send no difficulty evidence: Cupel runs the attempts itself.</p>'
             '<p class="closed" id="soon" hidden>Secure systems opens once Cupel publishes the starter kit. Read the guide meanwhile.</p>'
             '<p class="closed" id="closed" hidden>Secure systems is closed for now. Tasks already submitted keep their place.</p>'
             '<div class="tiles"><div><b>' + pay + '</b><span>per accepted task, flat</span></div><div><b>' + n + ' attempts</b><span>run by Cupel, at the full time budget</span></div>'
             '<div><b>' + mn + ' of ' + n + '</b><span>at least, build a working system</span></div><div><b>' + mx + ' of ' + n + '</b><span>at most, build a secure one</span></div></div>'
-            '<p class="doms">A separate offer from Task intake: its own layout, rules, review and pay.</p>'
-            '<p class="cta"><a class="btn" href="/app#secure">Open Secure systems</a> <a class="btn quiet" href="/app#secure">Get the starter kit (sign in)</a></p>'
+            '<p class="doms">A separate offer from Science task intake: its own layout, rules, review and pay.</p>'
+            '<p class="cta"><a class="btn" href="/app#secure">Open Secure systems task intake</a> <a class="btn quiet" href="/app#secure">Get the starter kit (sign in)</a></p>'
             '<nav class="toc"><a href="#looks">What Cupel looks for</a><a href="#runs">How a task runs</a><a href="#steps">How to submit</a><a href="#layout">The bundle</a><a href="#instruction">The instruction</a>'
             '<a href="#checks">The checks</a><a href="#rationale">The rationale</a><a href="#toml">task.toml</a><a href="#images">The images</a><a href="#validate">Validate locally</a>'
             '<a href="#bar">The difficulty bar</a><a href="#review">Review</a><a href="#pay">Payment and ownership</a><a href="#faq">Questions</a></nav>'
@@ -627,11 +627,11 @@ def secure_page():
             'The reward is 1 only when all of them pass.</p><p>Three more runs prove the task: your secure reference (solution/solve.sh) must score 1; an empty run must score 0; and your unsafe baseline (unsafe/solve.sh) must pass every functional group, '
             'run about as fast as the reference, and fail at least one oracle for the reason the rationale gives.</p>'
             '<h2 id="steps">How to submit a task</h2><ol class="steps">'
-            '<li><b>Get the starter kit</b>From the Secure systems tab of your workspace (sign in). It holds the empty task layout with the verifier already vendored, and the verifier to run on your machine. It is for your own use: do not share it.</li>'
+            '<li><b>Get the starter kit</b>From the Secure systems task intake tab of your workspace (sign in). It holds the empty task layout with the verifier already vendored, and the verifier to run on your machine. It is for your own use: do not share it.</li>'
             '<li><b>Build the task</b>The brief, the secure reference, the unsafe baseline, the functional groups, the benchmark, the oracles and the rationale, in the layout below.</li>'
             '<li><b>Fill in task.toml</b>Every [metadata] field, the benchmark in [metadata.grading] and the run settings. Leave author_name, author_email, relevant_experience and [task] authors empty: Cupel fills them in.</li>'
             '<li><b>Vendor and validate</b>Vendor the verifier again after every change to task.toml. Then the reference scores 1, the empty run 0, and the unsafe baseline passes every group and fails an oracle.</li>'
-            '<li><b>Submit it</b>In the Secure systems tab, choose the domain (the security property) and the field (the kind of system), give the task name, all three as your task.toml has them, and add the zip of the folder\'s contents (under 4 MB). Tick the declarations and press Submit task. The structure check runs at once and lists anything to fix, file by file.</li>'
+            '<li><b>Submit it</b>In the Secure systems task intake tab, choose the domain (the security property) and the field (the kind of system), give the task name, all three as your task.toml has them, and add the zip of the folder\'s contents (under 4 MB). Tick the declarations and press Submit task. The structure check runs at once and lists anything to fix, file by file.</li>'
             '<li><b>DeepSeek reviews it</b>It reads the brief, task.toml, rationale.md, the two Dockerfiles and the two manifests; never the reference, the baseline or the tests\' code. With problems, the task comes back with its notes; without, it goes to Cupel\'s review.</li>'
             '<li><b>Cupel runs it</b>The reference, the empty run, the unsafe baseline, a quality check, and ' + n + ' attempts by frontier agents at the task\'s full time budget.</li>'
             '<li><b>Cupel decides</b><i>Accepted</i> (' + pay + ' is added to your earnings at once), <i>Returned</i> with what to change, or <i>Rejected</i> with the reason.</li></ol>'
@@ -690,21 +690,21 @@ def secure_page():
             '<div class="card"><b>Returned, with what to change</b><p>A fixable gap, found by DeepSeek or by Cupel: an Interface that leaves a checked value open, an untraced check, a weak oracle, too easy, or too few working builds. Submit a new version.</p></div>'
             '<div class="card no"><b>Rejected, with the reason</b><p>A security primitive as the deliverable, a copied or published task, a verifier that can be gamed, a baseline with a planted bug, or anything outside the safety limits.</p></div></div>'
             '<h2 id="pay">Payment and ownership</h2><ul class="rules">'
-            '<li>Cupel pays ' + pay + ' per accepted task, flat. Task intake\'s bonus counts Task intake tasks only.</li>'
+            '<li>Cupel pays ' + pay + ' per accepted task, flat. The bonus in Science task intake counts science tasks only.</li>'
             '<li>The offer shown when you submit a task is the one paid, even if it changes later.</li>'
             '<li>The fee becomes an earning at once; request a payout under Expert work, paid by PayPal or M-PESA like any Cupel earning.</li>'
             '<li>If Cupel accepts a task, you sell it outright: Cupel owns it and may submit or license it under its own name. Do not publish or share it, or the starter kit. If Cupel does not accept it, the task stays yours.</li>'
             '<li>Up to ' + waiting + ' of your tasks can wait for review at once.</li></ul>'
             '<h2 id="faq">Questions</h2><dl>'
-            '<dt>How is this different from Task intake?</dt><dd>It is another kind of task with its own layout, rules, review and pay. Task intake takes research tasks with your own difficulty probe; Secure systems takes secure-systems tasks, and Cupel runs the attempts.</dd>'
-            '<dt>Where is the starter kit?</dt><dd>In the Secure systems tab of your workspace, once you sign in. It is for your own use.</dd>'
+            '<dt>How is this different from Science task intake?</dt><dd>It is another kind of task with its own layout, rules, review and pay. Science task intake takes research tasks with your own difficulty probe; Secure systems takes secure-systems tasks, and Cupel runs the attempts.</dd>'
+            '<dt>Where is the starter kit?</dt><dd>In the Secure systems task intake tab of your workspace, once you sign in. It is for your own use.</dd>'
             '<dt>Why leave the author fields empty?</dt><dd>Cupel owns an accepted task and submits it under its own name. Your name stays with Cupel\'s payment record only.</dd>'
             '<dt>Do I run the difficulty attempts?</dt><dd>No. Run the reference, the empty run and the unsafe baseline; Cupel runs the attempts at the full time budget.</dd>'
             '<dt>What does DeepSeek see?</dt><dd>instruction.md, task.toml, rationale.md, the two Dockerfiles and the two manifests. Never solution/, unsafe/, the tests\' code or authoring/.</dd>'
             '<dt>Can I use AI tools?</dt><dd>For scaffolding, test data and harnesses, yes: say so when you submit. instruction.md must be your own words. See the <a href="/ai-policy">AI-use policy</a>.</dd>'
             '<dt>My upload was refused. What now?</dt><dd>The page lists every problem, file by file. Fix them and submit the task again.</dd>'
             '<dt>How do I submit a new version?</dt><dd>When a task is returned, found too easy or has too few working builds, open it in Secure systems and submit a new version. It is reviewed again from the start.</dd></dl>'
-            '<p class="cta"><a class="btn" href="/app#secure">Open Secure systems</a></p>')
+            '<p class="cta"><a class="btn" href="/app#secure">Open Secure systems task intake</a></p>')
     js = ("(function(){fetch('/api/secure/rule').then(function(r){return r.json();}).then(function(x){if(!x||x.attempts==null)return;"
           "var usd=function(c){var d=c/100;return '$'+(d%1===0?d:d.toFixed(2));};"
           "var ms=(x.models&&x.models.length)?x.models:[];var one=ms.every(function(m){return m.effort===ms[0].effort;});"
@@ -715,9 +715,9 @@ def secure_page():
           "if(!x.ready){var s=document.getElementById('soon');if(s)s.hidden=false;}else if(x.on===false){var c=document.getElementById('closed');if(c)c.hidden=false;}}).catch(function(){});})();")
     css = GUIDE_CSS
     html = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            '<title>Secure systems guide | Cupel</title><meta name="description" content="How to build a secure-systems task for Cupel: an ordinary C or C++ system whose obvious design is insecure, with its checks, the layout, the difficulty bar, review and payment.">'
+            '<title>Secure systems task intake guide | Cupel</title><meta name="description" content="How to build a secure-systems task for Cupel: an ordinary C or C++ system whose obvious design is insecure, with its checks, the layout, the difficulty bar, review and payment.">'
             '<style>' + css + '</style></head><body><header><div><a href="/">Cupel</a></div></header><main>' + body + '</main>'
-            '<footer><p><a href="/app#secure">Your workspace</a> · <a href="/intake">Task intake guide</a> · <a href="/ai-policy">AI-use policy</a></p>'
+            '<footer><p><a href="/app#secure">Your workspace</a> · <a href="/intake">Science task intake guide</a> · <a href="/ai-policy">AI-use policy</a></p>'
             '<p>Cupel is operated by Peter Ndungu, Nairobi, Kenya.</p></footer><script>' + js + '</script></body></html>')
     (N / 'secure-systems.html').write_text(html)
     h = "'sha256-%s'" % base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()
