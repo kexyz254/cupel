@@ -277,6 +277,7 @@ http.createServer(async (req, res) => {
     if (path === '/frontier') file = 'frontier.html';
     if (path === '/intake') file = 'intake.html';   // 2.9.6: the Task intake guide
     if (path === '/secure-systems') file = 'secure-systems.html';   // 2.9.14: the Secure systems guide
+    if (path === '/first-task') file = 'first-task.html';   // 2.11: the first-task guide
     if (file.includes('..') || !existsSync(STATIC + file)) { res.writeHead(404, { 'content-type': 'text/html', ...Object.fromEntries(headersFor('/404.html')) }); return res.end(readFileSync(STATIC + '404.html')); }
     const hs = Object.fromEntries(headersFor(path));
     res.writeHead(200, { 'content-type': TYPES[file.split('.').pop()] || 'application/octet-stream', ...hs }); res.end(readFileSync(STATIC + file));

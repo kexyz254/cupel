@@ -2941,7 +2941,7 @@ VIEWS.intake = async (sub) => {
   main('<div class="wrap"><div class="ti-hero"><p class="ti-kicker">Science task intake</p><h1>Submit a task frontier agents cannot solve</h1>' +
     '<p class="lede">Cupel buys finished, verifiable agent tasks built from real professional work. Show that ' + tiModels(rule, false) + ' fails your task, submit the task only, and Cupel pays <b>' + money(rule.pay_cents || 0) +
     '</b> for every task it verifies and accepts' + (tiBonus(rule) ? ', plus a <b>' + tiBonus(rule) + '</b>' : '') + ', as earnings you request like any Cupel pay.</p>' +
-    '<div class="actions"><a class="btn seal" href="/intake" target="_blank" rel="noopener">Read the guide</a><a class="btn" href="/intake-sample-task.zip">Download the sample task</a><a class="btn" href="/intake-bundle-template.zip">Download the template</a></div></div>' +
+    '<div class="actions"><a class="btn seal" href="/intake" target="_blank" rel="noopener">Read the guide</a><a class="btn" href="/first-task" target="_blank" rel="noopener">Land your first task</a><a class="btn" href="/intake-sample-task.zip">Download the sample task</a><a class="btn" href="/intake-bundle-template.zip">Download the template</a></div></div>' +
     tiTiles(rule) + tiDomains(rule) +
     (rule.on === false ? '<div class="notice">Science task intake is closed for now. Tasks you already submitted keep their place.</div>' : '') +
     (tasks.length ? '<h2>Your submitted tasks</h2>' + tiStatusBar(tasks, x.earned_cents) + tiBonusLine(x.bonus) + taskHtml : '') + ideaSection('science', ideas, rule, sub === 'idea') +
@@ -3287,7 +3287,7 @@ VIEWS.secure = async (sub) => {
   main('<div class="wrap"><div class="ti-hero"><p class="ti-kicker">Secure systems task intake</p><h1>Build a system that is easy to make work and hard to make secure</h1>' +
     '<p class="lede">Cupel buys secure-systems tasks: an ordinary C or C++ system an agent builds from scratch, whose obvious design is insecure, with a secure reference, an unsafe baseline and the checks that tell them apart. ' +
     'Build it with the starter kit, submit the task only, and Cupel pays <b>' + money(rule.pay_cents || 0) + '</b> for every task it accepts, as earnings you request like any Cupel pay. You send no difficulty evidence: Cupel runs the attempts itself.</p>' +
-    '<div class="actions"><a class="btn seal" href="/secure-systems" target="_blank" rel="noopener">Read the guide</a>' + (kit ? '<button class="btn" data-act="ssKit">Download the starter kit</button>' : '') + '</div></div>' +
+    '<div class="actions"><a class="btn seal" href="/secure-systems" target="_blank" rel="noopener">Read the guide</a><a class="btn" href="/first-task" target="_blank" rel="noopener">Land your first task</a>' + (kit ? '<button class="btn" data-act="ssKit">Download the starter kit</button>' : '') + '</div></div>' +
     ssTiles(rule) + '<p class="muted">Cupel\'s attempts use ' + ssModels(rule) + '. A separate offer from Science task intake: its own rules, review and pay' + (kit ? '; the starter kit holds verifier ' + esc(kit.version) + ', updated ' + fmtDate(kit.uploaded_at) + '. It is for your own use: do not share it' : '') + '.</p>' +
     (member === 'suspended' ? '<div class="notice">Your expert account is suspended, so it cannot download the starter kit or submit tasks.</div>'
       : !ready ? '<div class="notice">Secure systems opens once Cupel publishes the starter kit. Read the guide meanwhile.</div>' : rule.on === false ? '<div class="notice">Secure systems is closed for now. Tasks you already submitted keep their place.</div>' : '') +
@@ -3788,7 +3788,7 @@ VIEWS.support = async (sub) => {
   if (S.me && S.me.support && S.me.support.team) return sub ? supThreadView(sub) : supInboxView();
   const x = await api('GET', '/support');
   chatOpen(roomSupport(null), x, '<div class="chat-head"><div><p class="ti-kicker">Support</p><h1>Talk to Cupel\'s team</h1>' +
-    '<p class="lede">A private conversation between you and Cupel\'s team. Ask about your account, assessments, tasks, reviews or pay.</p></div></div>',
+    '<p class="lede">A private conversation between you and Cupel\'s team. Ask about your account, assessments, tasks, reviews or pay. Building a task? <a href="/first-task" target="_blank" rel="noopener">Land your first task</a> answers the common questions.</p></div></div>',
     '<p class="chat-note muted">Only you and Cupel\'s team can read this conversation. Never share a password or a sign-in code. When the team answers, the Support tab shows a count.</p>');
 };
 function supRow(t) {
@@ -3906,7 +3906,9 @@ function homeTiles(me, h) {
   }
   const c = (me.chat && me.chat.unread) || 0; const s = (me.support && me.support.unread) || 0;
   out.push(homeTile({ k: 'Talk to Cupel', href: s || !(me.chat && me.chat.member) ? '#support' : c ? '#chat' : '#support', big: s ? 'Cupel answered you' : 'Support and Chat', text: 'Ask Cupel\'s team in private, or join the other experts in the group chat.', state: s ? plural(s, 'new answer') : c ? plural(c, 'new message') + ' in Chat' : '', tone: s ? 'act' : 'info', go: s ? 'Read it' : c && me.chat.member ? 'Open Chat' : 'Open Support' }));
-  return '<div class="home-grid" data-home>' + out.join('') + '</div>';
+  // 2.11: until a first task is accepted, the way to it comes first
+  const first = x.purpose !== 'hire' && (sci.on || sec.on) && !sci.accepted && !sec.accepted ? '<a class="home-first" href="/first-task" target="_blank" rel="noopener"><span><b>Land your first task</b> What makes a task too easy, what to settle before you build, and each step to an accepted one.</span><span class="home-go">Read the guide</span></a>' : '';
+  return '<div class="home-grid" data-home>' + first + out.join('') + '</div>';
 }
 function homeAdminTiles(a) {
   const t = (k, href, n, one, many, text, go) => homeTile({ k, href, big: n ? plural(n, one, many) : 'All clear', text, cls: n ? 'hot' : 'calm', go });
@@ -3963,7 +3965,7 @@ function ideaSection(lane, x, rule, jump) {
   if (!x) return ''; const mine = (x.ideas || []).filter((i) => i.lane === lane); const on = x.rule && x.rule.on;
   if (!on && !mine.length) return '';
   const old = mine.filter((i) => ['no', 'go'].includes(i.status) && i.seen); const now = mine.filter((i) => !old.includes(i));
-  return '<section id="idea" class="idea-sec"><h2>Check your idea first</h2><p class="muted idea-lead">Optional, and it can save you days. Send the idea in a few answers: ' + (x.rule.ai ? 'DeepSeek gives a first reading within minutes, then ' : '') + 'Cupel says go, change or no. A go is not a promise to buy the finished task: it still has to pass Cupel\'s attempts.</p>' +
+  return '<section id="idea" class="idea-sec"><h2>Check your idea first</h2><p class="muted idea-lead">Optional, and it can save you days. Send the idea in a few answers: ' + (x.rule.ai ? 'DeepSeek gives a first reading within minutes, then ' : '') + 'Cupel says go, change or no. A go is not a promise to buy the finished task: it still has to pass Cupel\'s attempts. What makes an idea too easy: <a href="/first-task#easy" target="_blank" rel="noopener">read this first</a>.</p>' +
     now.map((i) => ideaSlip(i, lane, rule)).join('') + (on ? '<details class="slip st-info"' + (jump ? ' open' : '') + ' data-newidea><summary><b>Send an idea</b> <span class="muted">(about 5 minutes)</span></summary>' + ideaForm(lane, rule, null) + '</details>' : '<p class="muted">Idea checks are closed for now.</p>') +
     (old.length ? '<details class="slip"><summary><b>Earlier ideas</b> <span class="muted">(' + old.length + ')</span></summary>' + old.map((i) => ideaSlip(i, lane, rule)).join('') + '</details>' : '') + '</section>';
 }

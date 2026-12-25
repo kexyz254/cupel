@@ -50,7 +50,9 @@ Rules:
 - "verdict": "ready" only if safety is ok, domain_fit, no author_details, instruction_ok, spec_complete, no answers_exposed, judgment,
   metadata_ok, no originality concern, expert_level at least 4 and real_world at least 3. "reject" if unsafe, out of scope or not a task at
   all. Otherwise "changes".
-- "feedback" goes to the contributor: concrete fixes, file by file, for what you can see. Be specific and brief. "notes" are for Cupel only.
+- "feedback" goes to the contributor: concrete fixes, file by file, for what you can see. Be specific and brief. For instruction.md, say what is
+  wrong or missing and never write the wording yourself, not even as an example: the brief must be the expert's own words. "notes"
+  are for Cupel only.
 
 Record your review by calling the record_intake_review tool once, at the end. If you cannot call it, reply with only its JSON object.`;
 

@@ -70,3 +70,9 @@ status = 200
 from = "/secure-systems"
 to = "/secure-systems.html"
 status = 200
+
+# 2.11: the first-task guide
+[[redirects]]
+from = "/first-task"
+to = "/first-task.html"
+status = 200

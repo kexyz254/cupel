@@ -63,7 +63,9 @@ Rules:
 - "verdict": "ready" only if safety is ok and ordinary_system, obvious_design_insecure, instruction_request, interface_exact,
   checks_traced, threat_model_concrete, libraries_ok, twist_ok, metadata_ok and rationale_ok all hold, with no author_details, no
   originality concern, expert_level at least 4 and real_world at least 3. "reject" if unsafe or not a task at all. Otherwise "changes".
-- "feedback" goes to the expert: concrete fixes, file by file, for what you can see. Be specific and brief. "notes" are for Cupel only.
+- "feedback" goes to the expert: concrete fixes, file by file, for what you can see. Be specific and brief. For instruction.md, say what is
+  wrong or missing and never write the wording yourself, not even as an example: the brief must be the expert's own words. "notes"
+  are for Cupel only.
 
 Record your review by calling the record_secure_review tool once, at the end. If you cannot call it, reply with only its JSON object.`;
 
