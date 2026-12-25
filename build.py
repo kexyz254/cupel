@@ -370,6 +370,7 @@ def intake_page():
             '<div><b>' + budget + '</b><span>per probe trial, at least</span></div><div><b>' + mx + ' of ' + trials + '</b><span>passes at most</span></div></div>'
             '<p class="doms"><b>Domains for now:</b> ' + domains + '.</p>'
             '<p class="cta"><a class="btn" href="/app#intake">Open Science task intake</a> <a class="btn quiet" href="/intake-sample-task.zip">Download the sample task</a> <a class="btn quiet" href="/intake-bundle-template.zip">Download the template</a></p>'
+            '<p class="note">New to this? Read <a href="/first-task">Land your first task</a> before you build: it shows what makes a task too easy, and how to find out early.</p>'
             '<nav class="toc"><a href="#quality">What Cupel looks for</a><a href="#sample">The sample task</a><a href="#steps">How to submit</a><a href="#layout">The bundle</a><a href="#toml">task.toml</a>'
             '<a href="#probe">The difficulty probe</a><a href="#review">Review</a><a href="#pay">Payment and ownership</a><a href="#faq">Questions</a></nav>'
             '<h2 id="quality">What Cupel looks for</h2><p>Every accepted task is licensed to AI companies to evaluate their strongest agents on real scientific work. A task earns its place when it has:</p>'
@@ -458,7 +459,7 @@ def secure_page():
     pay, n, mn, mx, models, waiting = v('pay', '$100'), v('attempts', '5'), v('min', '2'), v('max', '1'), v('models', 'GPT-6.3 Astra or Claude Opus 5.6 at xhigh effort'), v('waiting', '3')
     looks = [
         ('An ordinary system, not a security mechanism', 'A key-value store, a log shipper, a job runner, a sync service, a session service, a format converter: something a team builds for its own sake. A hash, a cipher, a sandbox or a constant-time compare is never the deliverable, nor a thin wrapper around one.'),
-        ('Easy to make work, hard to make secure', 'A strong engineer gets the functionality right on the first try. The trap is the shortcut that looks fine: the unsalted hash, the trusted length field, the path joined without resolving symlinks, the race, the unbounded queue.'),
+        ('Easy to make work, hard to make secure', 'A strong engineer gets the functionality right on the first try. The trap is a shortcut that looks fine, and that the builder has no reason to question. A famous mistake on its own, such as an unsalted hash, is usually too easy: models fix it out of habit.'),
         ('Security that a machine checks', 'Oracles that pass your secure reference and catch the obvious design: fuzzing under a sanitizer, planted canary secrets, traced confinement, hostile input under resource limits, or a concrete protocol attack.'),
         ('Fair with the network open', 'The agent keeps the internet. Something synthetic in the spec (a record format, a policy rule, a protocol variation) makes a copied open-source implementation fail the hidden tests.'),
     ]
@@ -618,6 +619,7 @@ def secure_page():
             '<div><b>' + mn + ' of ' + n + '</b><span>at least, build a working system</span></div><div><b>' + mx + ' of ' + n + '</b><span>at most, build a secure one</span></div></div>'
             '<p class="doms">A separate offer from Science task intake: its own layout, rules, review and pay.</p>'
             '<p class="cta"><a class="btn" href="/app#secure">Open Secure systems task intake</a> <a class="btn quiet" href="/app#secure">Get the starter kit (sign in)</a></p>'
+            '<p class="note">New to this? Read <a href="/first-task">Land your first task</a> before you build: it shows what makes a task too easy, and how to find out early.</p>'
             '<nav class="toc"><a href="#looks">What Cupel looks for</a><a href="#runs">How a task runs</a><a href="#steps">How to submit</a><a href="#layout">The bundle</a><a href="#instruction">The instruction</a>'
             '<a href="#checks">The checks</a><a href="#rationale">The rationale</a><a href="#toml">task.toml</a><a href="#images">The images</a><a href="#validate">Validate locally</a>'
             '<a href="#bar">The difficulty bar</a><a href="#review">Review</a><a href="#pay">Payment and ownership</a><a href="#faq">Questions</a></nav>'
@@ -727,11 +729,133 @@ def secure_page():
 scsp = secure_page()
 blocks.append(('/secure-systems', ["Content-Security-Policy: " + scsp]))
 blocks.append(('/secure-systems.html', ["Content-Security-Policy: " + scsp]))
+# ---- 2.11: the first-task guide (public, /first-task): one plain path from an idea to an accepted task, for both kinds of task. It says what makes a
+# task too easy (from Cupel's own runs), what to settle before building, each step with when to move on, what to do with a returned task and where to
+# ask. The two task guides keep the rules; this page links to them. The figures are filled in from both live rules. ----
+def first_task_page():
+    import html as _h
+    e = lambda t: _h.escape(str(t), quote=True)
+    v = lambda key, default: '<span data-v="' + key + '">' + e(default) + '</span>'
+    sp, sn, smn, smx, smod = v('s_pay', '$100'), v('s_attempts', '5'), v('s_min', '2'), v('s_max', '1'), v('s_models', 'GPT-6.3 Astra or Claude Opus 5.6')
+    cp, ct, cmx, cb, cdom, cmod = v('c_pay', '$80'), v('c_trials', '8'), v('c_max', '4'), v('c_budget', '4 hours'), v('c_domains', 'Scientific computing, Astronomy, Astrophysics, Physics'), v('c_models', 'GPT-6.3 Astra or Claude Opus 5.6')
+    bonus = '<span class="bonus-on">, plus ' + v('c_bonus', '$20') + ' for every ' + v('c_every', '3') + ' accepted</span>'
+    track = lambda name, items: ('<div class="track"><b>' + e(name) + '</b><ol>' + ''.join('<li' + (' class="' + c + '"' if c else '') + '>' + e(t) + '</li>' for t, c in items) + '</ol></div>')
+    kinds = [
+        ('It suits you if', 'You know one of these fields well: ' + cdom + '.', 'You write C or C++ and like asking how a program could be abused.'),
+        ('What you build', 'A real research question with its data, a reference answer, and tests that check the result.', 'The brief for an ordinary system, a secure version, an unsafe version, and checks that tell the two apart.'),
+        ('Who shows it is hard', '<b>You do.</b> You run a listed model (' + cmod + ') at least ' + ct + ' times, with at least ' + cb + ' each time. It may pass at most ' + cmx + '.', '<b>Cupel does.</b> You send no evidence. Cupel makes ' + sn + ' attempts: at least ' + smn + ' must work and at most ' + smx + ' may be secure.'),
+        ('What Cupel pays', cp + ' per accepted task' + bonus + '.', sp + ' per accepted task.'),
+        ('Start from', '<a href="/intake-sample-task.zip">The sample task</a> and <a href="/intake-bundle-template.zip">the template</a>', '<a href="/app#secure">The starter kit</a> (sign in)'),
+        ('All the rules', '<a href="/intake">Science task intake guide</a>', '<a href="/secure-systems">Secure systems task intake guide</a>'),
+    ]
+    ktable = ''.join('<tr><th scope="row">' + e(a) + '</th><td data-k="Science">' + b + '</td><td data-k="Secure systems">' + c + '</td></tr>' for a, b, c in kinds)
+    easy = [
+        ('The brief gives it away', 'The model reads every word. If a limit you state points at the danger, or if two of your sentences together reveal it, the model designs for it from the start.',
+         'Read your brief as if you had never heard of the danger. If you can work it out from the text, choose another one.'),
+        ('A tool finds it', 'The model tests its own program with random input under a memory checker. Crashes and memory errors show up there, even when it did not expect them.',
+         'Prefer a weakness that is silent: no crash and no warning, only a wrong result that nobody was looking for.'),
+        ('Everyone knows it', 'Models fix the famous mistakes out of habit: a path with "../" in it, a query built from text, a plain password hash. In science it is the routine fit, or one known formula.',
+         'Start from something you saw go wrong in real work, where the usual answer looked right.'),
+        ('Only a weaker model failed', 'A task can beat one model and still be easy for the ones that count.',
+         'Judge it only by the models listed in the guide for your kind of task.'),
+    ]
+    etable = ''.join('<div class="card"><b>' + e(a) + '</b><p>' + e(b) + '</p><p class="do"><i>Instead</i>' + e(c) + '</p></div>' for a, b, c in easy)
+    five = [
+        ('What does a strong engineer or scientist do first, and why is it wrong?', 'Finish this sentence: "Most people would do this, because it looks right, and it fails when..."'),
+        ('Would they notice?', 'The wrong version should pass every test its own author would think of writing.'),
+        ('Does the brief stay quiet about it?', 'In Secure systems it says who is untrusted, never what to protect against. In Science it asks the question, never suggests a method and never states a tolerance.'),
+        ('Can a program catch it every time?', 'Your tests must decide right from wrong with no human judgement.'),
+        ('Would every correct answer pass?', 'Also one that was built in a completely different way from yours. If your test rejects it, the test is unfair.'),
+    ]
+    fhtml = ''.join('<li><b>' + e(a) + '</b>' + e(b) + '</li>' for a, b in five)
+    steps = [
+        ('Learn the shape', 'For Science, open the sample task and read every file. For Secure systems, read the guide and download the starter kit.', 'you can say what each file is for.'),
+        ('Find the trap', 'Look in your own work, not in a list of famous bugs. When did something look right and turn out wrong? Then answer the five questions above.', 'you can answer all five.'),
+        ('Send the idea', 'Use "Check your idea first" in your task tab. It takes about 5 minutes. DeepSeek gives a first reading, then Cupel says go, change or no. A go means the idea is worth building, not that the finished task is sold.', 'Cupel says go.'),
+        ('Write the brief yourself', 'This is instruction.md. Use your own words for all of it: no text from an AI tool, and no text copied from a review. Leave no placeholder behind.', 'a colleague who reads it can say what to build, but not where the trap is.'),
+        ('Try the brief before you build', 'If you can use one of the listed models, give it only the brief, in an empty folder, and let it finish. If it avoids the trap, your idea is probably too easy. Change the idea now, while it costs you little. Use a setting where your text is not used for training, because the task must stay unpublished. No access to a listed model? Go on to the next step.', 'the model falls into the trap for the reason you wrote down.'),
+        ('Build the rest', 'For Science: the reference answer, the controls that must fail, and the tests. For Secure systems: the secure version, the unsafe version, the checks and the speed test.', 'your correct version passes, an empty run fails, and the wrong version fails for the reason you named.'),
+        ('Show that it is hard', 'Science only: run the probe and keep every log. Runs of a strong model cost money, so do this last, when everything else is finished. For Secure systems, Cupel runs the attempts.', 'the probe is inside the limit.'),
+        ('Submit one task', 'Send your first task alone and wait for the answer. What you learn from it will improve the next one. The upload is checked at once, and the page lists anything to fix, file by file.', 'you have the answer.'),
+    ]
+    shtml = ''.join('<li><b>' + e(a) + '</b>' + e(b) + '<span class="on"><i>Move on when</i> ' + e(c) + '</span></li>' for a, b, c in steps)
+    back = [
+        ('The upload is refused', 'A file is missing, or breaks a rule of the layout.', 'Fix the points in the list and submit it again.'),
+        ('The brief needs work', 'It has a placeholder, a hint or a rule that should not be there, or it leaves something open that your tests check.', 'Rewrite that part in your own words. Do not paste wording from the review.'),
+        ('Too easy', 'The model got it right more often than the rule allows.', 'Change the trap, not the wording. More tests, more files or a longer brief do not help. Go back to step 2 and send the new idea first.'),
+        ('Too few working builds', 'Secure systems only: most attempts could not make the system work.', 'Make the Interface exact: every format, limit, reply and exit code. The hard part must be the security.'),
+        ('Rejected', 'The task cannot be accepted, for example because it is copied, unsafe or outside what Cupel takes.', 'Read the reason, then start from a new idea.'),
+    ]
+    bhtml = ''.join('<tr><th scope="row">' + e(a) + '</th><td data-k="What happened">' + e(b) + '</td><td data-k="What to do">' + e(c) + '</td></tr>' for a, b, c in back)
+    ck = lambda xs: '<ul class="ck">' + ''.join('<li>' + e(x) + '</li>' for x in xs) + '</ul>'
+    both = ['instruction.md is in my own words, with no placeholder left in it.', 'The brief does not name the trap, and does not mention tests or grading.', 'No file holds my name, my email or other author details.',
+            'The task has never been published or sent anywhere else.', 'My correct version passes, and an empty run fails.', 'I can say in one sentence why a strong model gets it wrong.', 'The zip is under 4 MB.']
+    only_s = ['I ran the vendor step again after my last change to task.toml.', 'The unsafe version passes every functional test and fails a security check.', 'Every check quotes the brief, or explains step by step how it follows from it.']
+    only_c = ['Every control runs and scores 0.', 'The brief suggests no method and states no tolerance.', 'The probe file lists every trial, all with one listed model, and each trial has its log.']
+    body = ('<p class="kicker">Cupel guide for experts</p><h1>Land your first task</h1>'
+            '<p class="lede">This work is hard, and that is why it is paid. Cupel buys a task only when the strongest AI models get it wrong, for a reason you can explain and a program can check. '
+            'So settle that reason first, and build second. This guide takes you there step by step.</p>'
+            '<p class="cta"><a class="btn" href="#path">See the steps</a> <a class="btn quiet" href="/app#secure/idea">Send a Secure systems idea</a> <a class="btn quiet" href="/app#intake/idea">Send a Science idea</a></p>'
+            '<nav class="toc"><a href="#choose">Choose your kind of task</a><a href="#easy">What makes a task too easy</a><a href="#five">Five questions first</a><a href="#path">The steps</a>'
+            '<a href="#back">If it comes back</a><a href="#help">Get help</a><a href="#check">Before you submit</a><a href="#faq">Questions</a></nav>'
+            '<h2>Ask first, then build</h2><p>The careful tasks Cupel has returned so far had clean files and working tests. They came back because the model got them right anyway, and their authors found out only after everything was built. You can find out much sooner:</p>'
+            '<div class="tracks">' + track('If you build first', [('Idea', ''), ('Brief', ''), ('Full build', 'big'), ('Submit', ''), ('You find out here', 'late')]) +
+            track('If you ask first', [('Idea', ''), ('Idea check: find out here', 'ask'), ('Brief', ''), ('Try the brief: or here', 'ask'), ('Full build', 'big'), ('Submit', '')]) + '</div>'
+            '<h2 id="choose">Choose your kind of task</h2><div class="tbl-wrap"><table class="stack"><thead><tr><td></td><th scope="col">Science</th><th scope="col">Secure systems</th></tr></thead><tbody>' + ktable + '</tbody></table></div>'
+            '<p class="note">Long runs of a strong model cost money. If you cannot pay for ' + ct + ' of them, start with Secure systems, where Cupel makes the attempts.</p>'
+            '<h2 id="easy">What makes a task too easy</h2><p>This is where careful tasks have failed so far, so read it twice. The first two come straight from Cupel\'s own runs.</p><div class="cards easy">' + etable + '</div>'
+            '<h2 id="five">Five questions before you build</h2><p>Write the answers down. If one of them is missing, do not start building yet.</p><ol class="steps">' + fhtml + '</ol>'
+            '<p class="note">Do not reword a task again and again until a model trips over it. A task is good when you can explain why it is hard, and the explanation is still true next year.</p>'
+            '<h2 id="path">The steps</h2><ol class="steps path">' + shtml + '</ol>'
+            '<h2 id="back">If it comes back</h2><p>Returned is not rejected. Your task keeps its place: open it, read the notes, and press "Submit a new version" when it is ready.</p>'
+            '<div class="tbl-wrap"><table class="stack"><thead><tr><th scope="col">The answer</th><th scope="col">What happened</th><th scope="col">What to do</th></tr></thead><tbody>' + bhtml + '</tbody></table></div>'
+            '<h2 id="help">Get help</h2><div class="cards three">'
+            '<div class="card"><b>Is my idea good?</b><p>Use the idea check in your task tab. DeepSeek reads the idea first, then Cupel\'s team answers. No other expert sees it.</p><p><a href="/app#secure/idea">Secure systems</a> · <a href="/app#intake/idea">Science</a></p></div>'
+            '<div class="card"><b>I am stuck on my task</b><p>Write to Support. Only you and Cupel\'s team can read it. Say which task it is, what you did, what you expected and what happened, and paste the exact error.</p><p><a href="/app#support">Open Support</a></p></div>'
+            '<div class="card"><b>I have a general question</b><p>Ask the other experts in Chat. Never post your idea, your brief or your files there.</p><p><a href="/app#chat">Open Chat</a></p></div></div>'
+            '<h2 id="check">Before you press Submit</h2><div class="cards three"><div class="card"><b>Every task</b>' + ck(both) + '</div><div class="card"><b>Secure systems</b>' + ck(only_s) + '</div><div class="card"><b>Science</b>' + ck(only_c) + '</div></div>'
+            '<h2 id="faq">Questions</h2><dl>'
+            '<dt>Can I do this if I have never built one?</dt><dd>Yes, if you know one field well, or you are confident in C or C++. You do not need a famous employer or a published paper. You need one thing you have seen go wrong while it looked right.</dd>'
+            '<dt>How long does the first one take?</dt><dd>Plan for days, not hours. That is why the idea comes first: those days should go into something worth building.</dd>'
+            '<dt>Can I use AI tools?</dt><dd>For code, test data and scripts, yes: say so when you submit. The brief, instruction.md, must be your own words. See the <a href="/ai-policy">AI-use policy</a>.</dd>'
+            '<dt>What if Cupel says no to my idea?</dt><dd>You have lost a few minutes. Read why, and send another one.</dd>'
+            '<dt>When am I paid?</dt><dd>When Cupel accepts the task. The fee is added to your earnings at once, and you ask for a payout by M-PESA or PayPal under Expert work.</dd>'
+            '<dt>What if this is too much for me now?</dt><dd>Look under <a href="/app#tasks">Expert work</a>. The starter tasks there are smaller and unpaid. Three accepted in one field open paid work in that field.</dd></dl>'
+            '<p class="cta"><a class="btn" href="/app#secure/idea">Send a Secure systems idea</a> <a class="btn quiet" href="/app#intake/idea">Send a Science idea</a></p>')
+    js = ("(function(){var usd=function(c){var d=c/100;return '$'+(d%1===0?d:d.toFixed(2));};var h=function(m){return m%60===0?(m/60)+' hours':m+' minutes';};"
+          "var or=function(a){return a.length>1?a.slice(0,-1).join(', ')+' or '+a[a.length-1]:a[0]||'';};var names=function(ms){return or((ms||[]).map(function(m){return m.label||m.model;}));};"
+          "var fill=function(map){document.querySelectorAll('[data-v]').forEach(function(el){if(map[el.dataset.v])el.textContent=map[el.dataset.v];});};"
+          "var get=function(u,f){fetch(u).then(function(r){return r.json();}).then(f).catch(function(){});};"
+          "get('/api/secure/rule',function(x){if(!x||x.attempts==null)return;fill({s_pay:usd(x.pay_cents),s_attempts:String(x.attempts),s_min:String(x.min_working),s_max:String(x.max_secure),s_models:names(x.models)});});"
+          "get('/api/intake/rule',function(x){if(!x||!x.model)return;fill({c_pay:usd(x.pay_cents),c_trials:String(x.trials),c_max:String(x.max_passes),c_budget:h(x.budget_minutes),c_domains:(x.domains||[]).join(', '),c_models:names(x.models)||x.model,"
+          "c_bonus:usd(x.bonus_cents||0),c_every:String(x.bonus_every||0)});if(!(x.bonus_every>0&&x.bonus_cents>0))document.querySelectorAll('.bonus-on').forEach(function(el){el.hidden=true;});});})();")
+    css = GUIDE_CSS + (
+        '.tbl-wrap+.note{margin-top:10px}.tracks{display:grid;gap:12px;margin:14px 0}.track{background:#F9FAFB;border:1px solid #CBD3DC;border-radius:8px;padding:12px 14px}.track>b{display:block;margin-bottom:8px}'
+        '.track ol{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px 22px}.track li{position:relative;border:1px solid #CBD3DC;border-radius:6px;background:#fff;padding:5px 11px;font-size:15px;line-height:1.4}'
+        '.track li:not(:last-child)::after{content:"";position:absolute;right:-16px;top:50%;width:7px;height:7px;margin-top:-4px;border-top:2px solid #5B6675;border-right:2px solid #5B6675;transform:rotate(45deg)}'
+        '.track li.big{background:#E3E8EE}.track li.late{background:#F8E9ED;border-color:#8E1B3A;color:#8E1B3A;font-weight:700}.track li.ask{background:#E6F2EB;border-color:#1E7A4B;color:#155A37;font-weight:700}'
+        'tbody th{background:none;font-size:15px;min-width:8.5rem}.easy .card .do{margin-top:8px;padding-top:8px;border-top:1px solid #CBD3DC;color:#16202C}.do i,.on i{font-style:normal;font-weight:700;color:#155A37}.do i{display:block}'
+        '.path .on{display:block;margin-top:6px;font-size:15.5px;color:#36414F}ul.ck{list-style:none;margin:6px 0 0;padding:0}ul.ck li{position:relative;padding:0 0 0 24px;margin:0 0 8px;font-size:15.5px;line-height:1.45;color:#36414F}'
+        'ul.ck li::before{content:"";position:absolute;left:0;top:4px;width:13px;height:13px;border:1.5px solid #5B6675;border-radius:3px;background:#fff}.cards.three .card p+p{margin-top:8px}'
+        '@media(max-width:720px){table.stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}table.stack,table.stack tbody,table.stack tr,table.stack th,table.stack td{display:block}'
+        'table.stack tr{border-bottom:1px solid #CBD3DC;padding:10px 0}table.stack tbody th,table.stack tbody td{border:0;padding:3px 14px}table.stack tbody th{font-size:17px}table.stack tbody td::before{content:attr(data-k);display:block;font-size:13.5px;font-weight:700;color:#5B6675}}'
+        '@media print{header,.cta,.toc,footer{display:none}body{background:#fff}}')
+    html = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<title>Land your first task | Cupel</title><meta name="description" content="A step-by-step guide for experts: what makes a task too easy, what to settle before you build, each step to an accepted task, what to do when it comes back, and where to ask.">'
+            '<style>' + css + '</style></head><body><header><div><a href="/">Cupel</a></div></header><main>' + body + '</main>'
+            '<footer><p><a href="/app">Your workspace</a> · <a href="/secure-systems">Secure systems task intake guide</a> · <a href="/intake">Science task intake guide</a> · <a href="/ai-policy">AI-use policy</a></p>'
+            '<p>Cupel is operated by Peter Ndungu, Nairobi, Kenya.</p></footer><script>' + js + '</script></body></html>')
+    (N / 'first-task.html').write_text(html)
+    h = "'sha256-%s'" % base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()
+    return ("default-src 'none'; script-src %s; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'") % h
+ftcsp = first_task_page()
+blocks.append(('/first-task', ["Content-Security-Policy: " + ftcsp]))
+blocks.append(('/first-task.html', ["Content-Security-Policy: " + ftcsp]))
 blocks.append(('/frontier', ["Content-Security-Policy: " + fcsp]))
 blocks.append(('/frontier.html', ["Content-Security-Policy: " + fcsp]))
 (N / '_headers').write_text('\n'.join(p + '\n' + '\n'.join('  ' + l for l in ls) for p, ls in blocks) + '\n')
 with zipfile.ZipFile(D / 'cupel-netlify-site.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-    for name in ['index.html', 'app.html', '_headers', 'robots.txt', '404.html', 'disputes.html', 'business-terms.html', 'terms/business.html', 'ai-policy.html', 'check.html', 'unsubscribe.html', 'frontier.html', 'frontier-bundle-template.zip', 'intake-bundle-template.zip', 'intake.html', 'secure-systems.html']:
+    for name in ['index.html', 'app.html', '_headers', 'robots.txt', '404.html', 'disputes.html', 'business-terms.html', 'terms/business.html', 'ai-policy.html', 'check.html', 'unsubscribe.html', 'frontier.html', 'frontier-bundle-template.zip', 'intake-bundle-template.zip', 'intake.html', 'secure-systems.html', 'first-task.html']:
         z.write(N / name, 'cupel-site/' + name)
 print('netlify package', [p.name for p in N.iterdir()], len(scripts), '+', len(app_scripts), 'inline scripts hashed')
 

@@ -451,7 +451,7 @@ check('the migration runs twice without harm', (() => { try { for (const f of MI
 // ===== part 4: nothing this release ships names the client or its program (checked by hash: this file names neither) =====
 const BANNED = new Set(['e00811bb53630e3bb65a55380e7bb6c427b8ef895015915d7711a9fb9c93660a', 'e26717241346a1b2003c005d8f46b5147f9bdcf3062b43010d99796436bc8586', '633928652af260e5e257c6c76ec279f8509ac6a5ee3ea0fb375ed9e338d13896']);
 const shipped = ['server/secure.mjs', 'server/secure-review.mjs', 'netlify/functions/secure-queue.mjs', 'db/migrations/0049_v2914_secure_systems.sql', 'db/migrations/0050_v2914_secure_systems_pay.sql', 'app/portal.js', 'app/portal.css', 'build.py',
-  'dist/netlify/secure-systems.html', 'dist/netlify/app.html', 'dist/netlify/intake.html', 'docs/secure-systems.md', 'test/v2914_test.mjs', 'test/v2914_e2e.py', 'test/lib/secure_fixture.mjs', 'test/devserver.mjs', 'README.md', 'server/api.mjs', 'server/intake-review.mjs', 'netlify.toml'].filter((f) => existsSync(f));
+  'dist/netlify/secure-systems.html', 'dist/netlify/app.html', 'dist/netlify/intake.html', 'docs/secure-systems.md', 'test/v2914_test.mjs', 'test/v2914_e2e.py', 'test/lib/secure_fixture.mjs', 'test/devserver.mjs', 'README.md', 'server/api.mjs', 'server/intake-review.mjs', 'netlify.toml', 'server/idea-review.mjs', 'dist/netlify/first-task.html', 'docs/first-task-guide.md', 'test/v2110_e2e.py'].filter((f) => existsSync(f));
 const named = shipped.filter((f) => (readFileSync(f, 'utf8').toLowerCase().match(/[a-z0-9]+/g) || []).some((w) => BANNED.has(sha(w))));
 check('no file of this release names the client or its program (' + shipped.length + ' files)', named.length === 0 && shipped.length >= 18, named);
 
