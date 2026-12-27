@@ -532,6 +532,10 @@ details.slip p{margin:8px 0 0}
 .home-first{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px 20px;flex-wrap:wrap;background:var(--sheet);border:1px solid var(--line);border-left:4px solid var(--seal);border-radius:8px;padding:13px 16px;text-decoration:none;color:var(--ink)}
 .home-first:hover{border-color:var(--ink)} .home-first > span:first-child{flex:1 1 18rem;font-size:15px;color:var(--muted);line-height:1.45} .home-first b{display:block;color:var(--ink);font-size:18px;font-weight:720}
 
+/* 2.11.1: a Secure systems task's status bar has six steps, in two rows on a phone */
+.ti-track.six{grid-template-columns:repeat(6,minmax(0,1fr))}
+@media (max-width:640px){.ti-track.six{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:14px}}
+
 /* 2.10: one thing to do before Cupel opens (screening), or none (suspended, closed) */
 .gate{max-width:46rem} .gate h1{margin:4px 0 8px} .gate .lede{color:var(--muted);font-size:17px;margin:0 0 18px}
 fieldset.sq{border:0;border-top:1px solid var(--line);margin:0;padding:20px 0 18px;min-width:0} fieldset.sq h2{font-size:18.5px;margin:0 0 4px} fieldset.sq > .muted{margin:0 0 10px;font-size:14.5px} fieldset.sq h2 + .sub-chips,fieldset.sq h2 + input,fieldset.sq h2 + textarea{margin-top:10px}

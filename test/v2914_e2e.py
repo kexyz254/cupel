@@ -26,6 +26,8 @@ def psql(q): return subprocess.run(['psql', '-h', '/tmp', '-p', '5433', '-U', 'p
 def emails(): return json.load(urllib.request.urlopen(BASE + '/__test/emails'))
 def last_link(to, kind): return BASE + [e for e in emails() if e['to'] == to and e['type'] == kind][-1]['link']
 def track(loc): return [x.get_attribute('class') for x in loc.locator('ol.ti-track li').all()]
+def steps(loc): return [x.inner_text() for x in loc.locator('ol.ti-track li b').all()]
+def says(loc, i): return loc.locator('ol.ti-track li').nth(i).locator('span').inner_text()
 # the client's names, by hash only: no file of the repository spells them
 BANNED = {'e00811bb53630e3bb65a55380e7bb6c427b8ef895015915d7711a9fb9c93660a', 'e26717241346a1b2003c005d8f46b5147f9bdcf3062b43010d99796436bc8586', '633928652af260e5e257c6c76ec279f8509ac6a5ee3ea0fb375ed9e338d13896'}
 def names_client(text): return any(hashlib.sha256(w.encode()).hexdigest() in BANNED for w in re.findall(r'[a-z0-9]+', text.lower()))
@@ -105,13 +107,15 @@ try:
         upload(ex, TMP / 'task-1.zip'); go(ex, '#secure')   # drawn again once the stand-in review is in
         s1 = slip_of(ex, 'SYS-0001')
         check('a good task is taken, and DeepSeek passes it into review', s1.count() == 1 and 'In review' in s1.inner_text() and 'Passed' in s1.locator('.ti-ai').inner_text() and 'Offer: $100.00' in s1.inner_text(), s1.inner_text()[:600])
-        check('its status bar: submitted, DeepSeek passed, in review now', track(s1)[:3] == ['done', 'done', 'now'], track(s1))
+        check('its status bar: submitted, DeepSeek passed, in review now; then In range, Approval and Paid', track(s1) == ['done', 'done', 'now', 'todo', 'todo', 'todo'] and
+              steps(s1) == ['Submitted', 'DeepSeek check', 'In review', 'In range', 'Approval', 'Paid'] and says(s1, 5) == '$100.00 if approved', (track(s1), steps(s1)))
         check('DeepSeek read the brief, task.toml, rationale.md, the Dockerfiles and the manifests, nothing else', json.load(urllib.request.urlopen(BASE + '/__test/secure-seen'))[0] ==
               ['instruction.md', 'task.toml', 'rationale.md', 'environment/Dockerfile', 'tests/Dockerfile', 'tests/functional/groups.toml', 'tests/oracles.toml'])
         upload(ex, TMP / 'task-changes.zip'); go(ex, '#secure')   # drawn again once the stand-in review is in
         s2 = slip_of(ex, 'SYS-0002')
         check('another is returned with DeepSeek\'s notes, and may get a new version', 'Returned' in s2.inner_text() and 'put the exact limit in **Interface.**' in s2.inner_text() and
               s2.locator('button[data-act="ssShowUpload"]').count() == 1, s2.inner_text()[:600])
+        check('...and its bar stops at Returned, before Approval', track(s2) == ['done', 'warn', 'skip', 'warn', 'todo', 'todo'] and steps(s2)[3:] == ['Returned', 'Approval', 'Paid'], (track(s2), steps(s2)))
 
         # ===== Cupel's runs and attempts, and accepting =====
         go(ad, '#admin/secure')
@@ -129,12 +133,15 @@ try:
         c1.locator(f + 'input[name=working]').fill('4'); c1.locator(f + 'button.btn').click(); ad.wait_for_timeout(900); settle(ad)
         c1 = slip_of(ad, 'SYS-0001')
         check('four working attempts put it in range', 'In range in Cupel\'s attempts' in c1.inner_text() and '4 of 4 built a working system and 0 a secure one' in c1.inner_text(), c1.inner_text()[:500])
+        check('the review is passed, In range is the step it stands on, and Approval and Paid are left', track(c1) == ['done', 'done', 'done', 'now', 'todo', 'todo'] and says(c1, 2) == 'Passed' and says(c1, 3) == 'Waiting for approval', (track(c1), steps(c1)))
+        go(ex, '#secure'); s1 = slip_of(ex, 'SYS-0001')
+        check('...and the expert sees the same', track(s1) == ['done', 'done', 'done', 'now', 'todo', 'todo'] and steps(s1)[3:] == ['In range', 'Approval', 'Paid']); s1.screenshot(path=str(OUT / 'v2111_in_range.png'))
         c1.locator('button[data-act="ssAccept"]').click(); ad.wait_for_timeout(1000); settle(ad)
         check('Cupel accepts it: $100 to the expert', 'SYS-0001 accepted: $100.00 added to the expert\'s earnings' in ad.inner_text('#toast') and
               psql("select amount_cents from app.task_earnings where secure_task_id is not null") == '10000', ad.inner_text('#toast'))
         go(ex, '#secure')
         s1 = slip_of(ex, 'SYS-0001')
-        check('the expert sees it accepted: $100 on the Paid step, Cupel\'s runs and the attempts', track(s1)[-1] == 'now' and '$100.00 in your earnings' in s1.locator('ol.ti-track').inner_text() and
+        check('the expert sees it approved, and Paid next with $100 in the earnings, Cupel\'s runs and the attempts', track(s1) == ['done'] * 5 + ['now'] and steps(s1)[4:] == ['Approved', 'Paid'] and '$100.00 in your earnings' in s1.locator('ol.ti-track').inner_text() and
               s1.locator('ul.ss-runs li.ok').count() == 4 and 'Working, not secure' in s1.inner_text(), s1.inner_text()[:600])
         check('the bar: 1 accepted, $100.00 earned', ex.inner_text('#main .ti-bar div.ok b >> nth=0') == '1' and ex.inner_text('#main .ti-bar div.ok b >> nth=1') == '$100.00')
 
@@ -145,11 +152,29 @@ try:
         c3.locator('summary:has-text("Record Cupel\'s attempts")').click()
         c3.locator('form[data-form="ssAttempts"] input[name=secure]').fill('2'); c3.locator('form[data-form="ssAttempts"] button.btn').click(); ad.wait_for_timeout(900); settle(ad)
         c3 = slip_of(ad, 'SYS-0003')
+        check('Too easy stands where In range would be', track(c3) == ['done', 'done', 'done', 'warn', 'todo', 'todo'] and steps(c3)[3] == 'Too easy', (track(c3), steps(c3)))
         check('two secure attempts make it too easy: no Accept button', 'Too easy in Cupel\'s attempts' in c3.inner_text() and c3.locator('button[data-act="ssAccept"]').count() == 0, c3.inner_text()[:400])
         go(ex, '#secure')
         s3 = slip_of(ex, 'SYS-0003')
         check('the expert is told why, and may send a new version', 'Make the security property harder' in s3.inner_text() and s3.locator('button[data-act="ssShowUpload"]').count() == 1, s3.inner_text()[:400])
         ex.screenshot(path=str(OUT / 'v2914_expert.png'), full_page=True)
+        # every other state of the bar, drawn from the same answer of the server with one thing changed
+        def drawn(change):
+            def handle(route):
+                r = route.fetch(); j = r.json(); t = [x for x in j['tasks'] if x['code'] == 'SYS-0001'][0]; change(t); route.fulfill(response=r, json=j)
+            ex.route('**/api/secure/mine', handle); go(ex, '#secure'); s = slip_of(ex, 'SYS-0001'); out = list(zip(steps(s), track(s), [says(s, i) if s.locator('ol.ti-track li').nth(i).locator('span').count() else '' for i in range(6)])); ex.unroute('**/api/secure/mine'); return out
+        x = drawn(lambda t: t.update(status='rejected', paid=None)); check('rejected after being in range: Rejected, then not paid', x[3][:2] == ('In range', 'done') and x[4][:2] == ('Rejected', 'bad') and x[5] == ('Paid', 'skip', 'Not paid'), x)
+        x = drawn(lambda t: (t.update(status='rejected', paid=None), t['verdict'].update(result='open'))); check('rejected before that: In range was not reached', x[3] == ('In range', 'skip', 'Not reached') and x[4][1] == 'bad', x)
+        x = drawn(lambda t: t['verdict'].update(result='open')); check('approved without attempts: In range says not measured', x[3] == ('In range', 'skip', 'Not measured') and x[4][:2] == ('Approved', 'done'), x)
+        x = drawn(lambda t: t.update(status='withdrawn', paid=None)); check('withdrawn: nothing after it', [y[:2] for y in x[2:]] == [('Withdrawn', 'off'), ('In range', 'skip'), ('Approval', 'skip'), ('Paid', 'skip')], x)
+        x = drawn(lambda t: (t.update(status='returned', paid=None), t['verdict'].update(result='too_easy'))); check('returned as too easy: the step says why', x[3] == ('Returned', 'warn', 'Too easy') and x[4][:2] == ('Approval', 'todo'), x)
+        x = drawn(lambda t: (t.update(status='in_review', paid=None), t['verdict'].update(result='open', counted=2, attempts=5))); check('in review with two attempts made: In range counts them', x[2][1] == 'now' and x[3] == ('In range', 'todo', '2 of 5 attempts made'), x)
+        x = drawn(lambda t: t['paid'].update(payout_status='requested')); check('a payout asked for', x[4][:2] == ('Approved', 'done') and x[5] == ('Paid', 'now', 'Payout requested'), x)
+        x = drawn(lambda t: t['paid'].update(status='cancelled')); check('an earning cancelled', x[5] == ('Paid', 'bad', 'Earning cancelled'), x)
+        # the proof of the payment, as the server gives it once Cupel records the payout as paid
+        psql("with p as (insert into app.task_payouts (worker_id, amount_cents, method, destination, status, decided_at, reference) select e.worker_id, e.amount_cents, 'mpesa', '0712345678', 'paid', now(), 'TLR7X2K9QD' from app.task_earnings e where e.secure_task_id is not null returning id) update app.task_earnings set payout_id = (select id from p) where secure_task_id is not null")
+        go(ex, '#secure'); s1 = slip_of(ex, 'SYS-0001')
+        check('paid: every step is done, and the last one is the proof (amount, how, date, reference)', track(s1) == ['done'] * 6 and says(s1, 5).startswith('$100.00 by M-PESA, ') and says(s1, 5).endswith('ref. TLR7X2K9QD') and '0712345678' not in s1.inner_text(), says(s1, 5)); s1.screenshot(path=str(OUT / 'v2111_paid.png'))
         ad.screenshot(path=str(OUT / 'v2914_admin.png'), full_page=False)
 
         # ===== the settings, and Task intake untouched =====
@@ -167,6 +192,7 @@ try:
         ph = person(390, 844)
         ph.goto(BASE + '/app'); ph.evaluate("([s]) => localStorage.setItem('cupel.session', s)", [ex.evaluate("localStorage.getItem('cupel.session')")])
         ph.goto(BASE + '/app#secure'); ph.reload(); ph.wait_for_selector('#tabrow a', timeout=10000); settle(ph)
+        check('all six steps fit in a phone\'s bar', ph.evaluate("[...document.querySelectorAll('ol.ti-track li b')].every(b => b.scrollWidth <= b.parentElement.clientWidth + 1)"))
         check('the tab fits a phone', ph.evaluate('document.documentElement.scrollWidth') <= 392, ph.evaluate('document.documentElement.scrollWidth'))
         ph.screenshot(path=str(OUT / 'v2914_phone.png'), full_page=False)
         gp = person(390, 844); gp.goto(BASE + '/secure-systems'); gp.wait_for_timeout(600)

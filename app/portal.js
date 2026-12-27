@@ -3128,25 +3128,32 @@ function ssAttempts(list, admin) {
     list.map((x) => '<tr class="' + (x.outcome === 'secure' ? 'ti-pass' : x.outcome === 'working' ? 'ti-fail' : '') + '"><td class="code">' + esc(x.model) + '</td><td>' + esc(x.effort) + '</td><td>' + esc(x.budget_minutes) + '</td><td>' + esc(x.agent || '') + '</td><td>' + esc(SS_OUT[x.outcome] || x.outcome) + '</td><td>' + fmtDate(x.at) + '</td>' +
       (admin ? '<td class="num">' + money(x.cost_cents || 0) + '</td><td><button class="linkish" data-act="ssAttemptRemove" data-id="' + esc(x.id) + '" data-confirm="Remove this attempt? The task\'s status is worked out again.">Remove</button></td>' : '') + '</tr>').join('') + '</tbody></table></div>';
 }
-// the status bar: Submitted, DeepSeek's check, In review, the decision, Paid
+// the status bar (2.11.1): Submitted, DeepSeek's check, In review, In range, Approved or Rejected, Paid. A task that passes the review is in range and
+// waits there for the decision; Too easy, Too few working and Returned stand where In range would be. Paid is the proof: the amount, how, when and
+// the payment's reference.
 function ssTrack(t) {
-  const s = t.status; const pay = money(t.pay_cents || t.offer_cents || 0); const pd = t.paid || {}; const a = t.ai || {};
+  const s = t.status; const pay = money(t.pay_cents || t.offer_cents || 0); const pd = t.paid || {}; const a = t.ai || {}; const v = t.verdict || {};
   const st = [['done', 'Submitted', fmtDate(t.submitted_at)], tiAiStep(t)];
   const aiPending = (a.status === 'queued' || a.status === 'running') && s === 'submitted';
   const aiStopped = a.status === 'done' && (a.applied === 'returned' || a.applied === 'rejected');
-  if (s === 'withdrawn') st.push(['off', 'Withdrawn', fmtDate(t.updated_at)], ['skip', 'Decision', ''], ['skip', 'Paid', '']);
+  if (s === 'withdrawn') st.push(['off', 'Withdrawn', fmtDate(t.updated_at)], ['skip', 'In range', ''], ['skip', 'Approval', ''], ['skip', 'Paid', '']);
   else {
     st.push(aiPending ? ['todo', 'In review', 'After the check'] : aiStopped ? ['skip', 'In review', 'Not reached'] :
       s === 'submitted' ? ['now', 'In review', 'Waiting for Cupel'] : s === 'in_review' ? ['now', 'In review', 'Cupel runs the task'] :
-      s === 'in_range' ? ['now', 'In review', 'In range in Cupel\'s attempts'] : ['done', 'In review', 'Reviewed']);
-    st.push(s === 'accepted' ? ['done', 'Accepted', fmtDate(t.accepted_at || t.decided_at)] : s === 'rejected' ? ['bad', 'Rejected', fmtDate(t.decided_at)] :
-      s === 'returned' ? ['warn', 'Returned', 'Changes needed'] : s === 'too_easy' ? ['warn', 'Too easy', 'In Cupel\'s attempts'] : s === 'unworkable' ? ['warn', 'Too few working', 'In Cupel\'s attempts'] : ['todo', 'Decision', 'Accept or reject']);
-    st.push(s === 'rejected' ? ['skip', 'Paid', 'Not paid'] : s !== 'accepted' ? ['todo', 'Paid', pay + ' if accepted'] :
-      pd.status === 'cancelled' ? ['bad', 'Paid', 'Earning cancelled'] : pd.payout_status === 'paid' ? ['done', 'Paid', pay + ', ' + fmtDate(pd.paid_at)] :
+      s === 'in_range' ? ['done', 'In review', 'Passed'] : ['done', 'In review', 'Reviewed']);
+    st.push(s === 'in_range' ? ['now', 'In range', 'Waiting for approval'] : s === 'too_easy' ? ['warn', 'Too easy', 'In Cupel\'s attempts'] :
+      s === 'unworkable' ? ['warn', 'Too few working', 'In Cupel\'s attempts'] :
+      s === 'returned' ? ['warn', 'Returned', v.result === 'too_easy' ? 'Too easy' : v.result === 'unworkable' ? 'Too few working' : 'Changes needed'] :
+      s === 'accepted' || s === 'rejected' ? (v.result === 'in_range' ? ['done', 'In range', 'In Cupel\'s attempts'] : ['skip', 'In range', s === 'accepted' ? 'Not measured' : 'Not reached']) :
+      ['todo', 'In range', v.counted ? v.counted + ' of ' + v.attempts + ' attempts made' : 'After Cupel\'s attempts']);
+    st.push(s === 'accepted' ? ['done', 'Approved', fmtDate(t.accepted_at || t.decided_at)] : s === 'rejected' ? ['bad', 'Rejected', fmtDate(t.decided_at)] : ['todo', 'Approval', 'Approve or reject']);
+    st.push(s === 'rejected' ? ['skip', 'Paid', 'Not paid'] : s !== 'accepted' ? ['todo', 'Paid', pay + ' if approved'] :
+      pd.status === 'cancelled' ? ['bad', 'Paid', 'Earning cancelled'] :
+      pd.payout_status === 'paid' ? ['done', 'Paid', pay + (pd.method ? (pd.method === 'mpesa' ? ' by M-PESA' : ' by PayPal') : '') + ', ' + fmtDate(pd.paid_at) + (pd.reference ? ', ref. ' + pd.reference : '')] :
       pd.payout_status === 'requested' ? ['now', 'Paid', 'Payout requested'] : ['now', 'Paid', pay + ' in your earnings']);
   }
   const cur = st.reduce((acc, x, i) => (['now', 'warn', 'bad'].includes(x[0]) ? i : acc), -1);
-  return '<ol class="ti-track" aria-label="Status of ' + esc(t.code) + '">' + st.map(([k, l, d], i) => '<li class="' + k + '"' + (i === cur ? ' aria-current="step"' : '') + '><b>' + esc(l) + '</b>' +
+  return '<ol class="ti-track six" aria-label="Status of ' + esc(t.code) + '">' + st.map(([k, l, d], i) => '<li class="' + k + '"' + (i === cur ? ' aria-current="step"' : '') + '><b>' + esc(l) + '</b>' +
     (d ? '<span>' + esc(d) + '</span>' : '') + '</li>').join('') + '</ol>';
 }
 const SS_AI_CHECKS = [['ordinary_system', 'An ordinary system, not a security primitive', true], ['obvious_design_insecure', 'Its obvious design is insecure', true],

@@ -96,6 +96,12 @@ with its notes. Cupel can overrule it (Put back in review) or run it again. With
   make it too easy), Too easy (more secure ones than allowed), Too few working builds (even every remaining attempt could not reach 2), or
   still waiting. Removing a mistaken attempt works it out again; settings changes do too.
 
+## The status bar
+Submitted, DeepSeek check, In review, **In range**, **Approval** (Approved or Rejected), **Paid** (2.11.1). In range comes once the review is passed, and
+the task waits there for the decision. Too easy, Too few working and Returned stand in its place when the task goes back. Paid is the proof: first the
+amount in the expert's earnings, then the payout requested, then how it was sent, when, and its reference (the M-PESA code or the PayPal transaction
+ID), never the number or address it went to. A rejected task shows Not paid; one approved without attempts shows In range as not measured.
+
 ## Deciding and paying
 Accept (from New, In review or In range; never Too easy or Too few working builds): the fee becomes the expert's earning at once
 (`task_earnings.secure_task_id`), paid through the normal payout requests. Task intake's bonus never follows: its trigger counts Task intake
